@@ -40,6 +40,33 @@ describe('selected specialist agent tools', () => {
     expect(tools.tools[0].description).toContain(savedAgent.description);
   });
 
+  it('forwards cancellation to a selected user-created agent', async () => {
+    const controller = new AbortController();
+    const tools = await loadAgentTools(['Writer'], 'E:/project', { signal: controller.signal });
+
+    await tools.tools[0].invoke({ request: 'Draft three concise product taglines.' });
+
+    expect(mocks.runAgent).toHaveBeenCalledWith(expect.objectContaining({
+      config: expect.objectContaining({ signal: controller.signal }),
+    }));
+  });
+
+  it('stops waiting for a selected user-created agent as soon as the parent run is cancelled', async () => {
+    const controller = new AbortController();
+    let resolveAgent!: (value: string) => void;
+    mocks.runAgent.mockImplementationOnce(() => new Promise<string>((resolve) => {
+      resolveAgent = resolve;
+    }));
+    const tools = await loadAgentTools(['Writer'], 'E:/project', { signal: controller.signal });
+
+    const runningAgent = tools.tools[0].invoke({ request: 'Draft a headline.' });
+    await vi.waitFor(() => expect(mocks.runAgent).toHaveBeenCalledOnce());
+    controller.abort();
+
+    await expect(runningAgent).rejects.toMatchObject({ name: 'AbortError' });
+    resolveAgent('Late result');
+  });
+
   it('forwards the main agent assignment, not an implicitly substituted user message', async () => {
     const tools = await loadAgentTools(['Writer'], 'E:/project');
     const assignment = 'Draft three concise product taglines for the launch page.';

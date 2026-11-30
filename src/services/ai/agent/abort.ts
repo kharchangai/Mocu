@@ -73,3 +73,40 @@ export const isAbortError = (
     error.name === "AbortError"
   );
 };
+/** Reject promptly when a parent agent run is cancelled, even if nested work is slow to settle. */
+export const raceWithAbort = async <T>(
+  task: PromiseLike<T> | T,
+  signal?: AbortSignal,
+): Promise<T> => {
+  if (!signal) return await task;
+  throwIfAborted(signal);
+
+  return await new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const cleanup = (): void => signal.removeEventListener("abort", onAbort);
+    const onAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(createAbortError());
+    };
+
+    signal.addEventListener("abort", onAbort, { once: true });
+    Promise.resolve(task).then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (signal.aborted) reject(createAbortError());
+        else resolve(value);
+      },
+      (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(error);
+      },
+    ).catch(() => undefined);
+    if (signal.aborted) onAbort();
+  });
+};

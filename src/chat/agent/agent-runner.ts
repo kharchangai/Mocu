@@ -25,7 +25,7 @@ import {
 import { dispatchAgentToolActivity, getChatIdFromConfig } from '../services/toolActivity';
 import { createAgentModelTrace } from '../services/agentTrace';
 import { streamChatModelWithTrace } from '../../services/ai/model-stream';
-import { isAbortError, throwIfAborted } from '../../services/ai/agent/abort';
+import { isAbortError, raceWithAbort, throwIfAborted } from '../../services/ai/agent/abort';
 import { ToolExecutor } from '../../services/ai/agent/tool-executor';
 import { isFileToolError } from '../../services/ai/agent/file-tool-recovery';
 import { terminalExecutionTool } from '../../services/ai/tools/terminal_execution_tool';
@@ -107,10 +107,16 @@ export async function runAgent(input: AgentRunInput): Promise<string> {
     .addEdge('run_agent', END)
     .compile();
 
-  const result = await graph.invoke(
-    { messages: [buildHumanMessageFromRequest(userMessage, input.sourceMessage)] },
-    input.config,
+  const signal = input.config?.signal as AbortSignal | undefined;
+  throwIfAborted(signal);
+  const result = await raceWithAbort(
+    graph.invoke(
+      { messages: [buildHumanMessageFromRequest(userMessage, input.sourceMessage)] },
+      input.config,
+    ),
+    signal,
   );
+  throwIfAborted(signal);
 
   const response = result.messages[result.messages.length - 1];
   return response ? getTextContent(response.content).trim() : '';
@@ -346,14 +352,18 @@ async function runAgentNode(
       });
       try {
         result = getToolResultText(
-          await executor.execute(
-            toolCall.name,
-            (toolCall.args ?? {}) as ToolArgs,
-            { toolCallId, toolName: toolCall.name, chatId: ownerChatId, signal },
+          await raceWithAbort(
+            executor.execute(
+              toolCall.name,
+              (toolCall.args ?? {}) as ToolArgs,
+              { toolCallId, toolName: toolCall.name, chatId: ownerChatId, signal },
+            ),
+            signal,
           ),
         ).trim();
+        throwIfAborted(signal);
       } catch (error) {
-        if (isAbortError(error)) throw error;
+        if (isAbortError(error) || signal?.aborted) throw error;
         console.error(`[Agent Runner] Tool ${toolCall.name} failed:`, error);
         toolFailed = true;
         result = `The tool ${toolCall.name} failed.`;

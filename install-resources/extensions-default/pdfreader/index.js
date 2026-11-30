@@ -1,5 +1,6 @@
 import { createExtension } from "@mocu/extension-sdk";
 import { getMarkdownCacheStatus, saveMarkdownPages, validatePdfId } from "./markdown-cache.js";
+import { convertPdfToMarkdown } from "./pdf-converter.js";
 
 const TRANSLATION_AGENT_NAME = "Text Translation Agent";
 const SIMPLIFICATION_AGENT_NAME = "PDF Markdown Simplification Agent";
@@ -19,6 +20,13 @@ const extension = createExtension({
         return saveMarkdownPages(extensionRoot, { pdfId, pageCount, pages: input.pages });
       }
       return getMarkdownCacheStatus(extensionRoot, pdfId, pageCount);
+    },
+    async convertPdfToMarkdown(input) {
+      return convertPdfToMarkdown({
+        pdfPath: input?.pdfPath,
+        outputDirectory: input?.outputDirectory,
+        extensionRoot,
+      });
     },
     async translate(input, _context, config) {
       const text = typeof input?.text === "string" ? input.text : "";

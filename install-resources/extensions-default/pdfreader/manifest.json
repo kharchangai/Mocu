@@ -24,6 +24,12 @@
       "title": "Cache PDF Markdown pages",
       "description": "Save or verify locally extracted Markdown pages in the PDF Reader's per-document cache.",
       "timeoutSeconds": 0
+    },
+    {
+      "id": "convertPdfToMarkdown",
+      "title": "Convert a PDF to Markdown files",
+      "description": "Agent tool only: when the user asks, read a local PDF at pdfPath and convert selectable text into one numbered Markdown file per page under outputDirectory/<pdf-id>/. Returns the absolute output folder and page-file details. Does not use or change the PDF Reader app cache.",
+      "timeoutSeconds": 0
     }
   ],
   "app": {

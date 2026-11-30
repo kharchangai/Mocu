@@ -5,7 +5,7 @@
     "type":  "module",
     "description":  "Mocu PDF reader extension with agent-powered translation and cached Markdown-backed simplification.",
     "scripts":  {
-                    "test":  "node tests/ui-smoke.mjs \u0026\u0026 node tests/translation-smoke.mjs \u0026\u0026 node tests/math-render-smoke.mjs \u0026\u0026 node tests/markdown-cache-smoke.mjs \u0026\u0026 node tests/pdfjs-smoke.mjs"
+                    "test":  "node tests/ui-smoke.mjs \u0026\u0026 node tests/translation-smoke.mjs \u0026\u0026 node tests/math-render-smoke.mjs \u0026\u0026 node tests/markdown-cache-smoke.mjs \u0026\u0026 node tests/agent-pdf-conversion-smoke.mjs \u0026\u0026 node tests/pdfjs-smoke.mjs"
                 },
     "dependencies":  {
                          "@mocu/extension-sdk":  "file:./vendor/extension-sdk",

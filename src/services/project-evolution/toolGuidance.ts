@@ -50,7 +50,7 @@ export type ToolGuidanceOptions = {
 const MAX_CANDIDATES_HARD_CAP = 20;
 const MAX_DECISION_BATCH_SIZE = 20;
 const MAX_STORED_TOOL_CANDIDATES = 1000;
-const DECISION_THRESHOLD = 0.60;
+const DECISION_THRESHOLD = 0.50;
 const EMPTY = (reason: GuidanceReason): ToolGuidance => ({ guidance: null, reason });
 
 /** Full, unabridged representation of tool arguments. */

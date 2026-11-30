@@ -1,4 +1,4 @@
-import { isAbortError, throwIfAborted } from "./abort";
+import { isAbortError, raceWithAbort, throwIfAborted } from "./abort";
 
 const FILE_TOOLS = new Set(["read_file", "write_file", "edit_file", "find_file"]);
 
@@ -46,7 +46,8 @@ export class FileToolRecovery {
 
     let result: unknown;
     try {
-      result = await run();
+      result = await raceWithAbort(run(), signal);
+      throwIfAborted(signal);
     } catch (error) {
       if (!isFileTool || isAbortError(error) || signal?.aborted) throw error;
       // Keep schema/path errors visible instead of an unhelpful generic failure.

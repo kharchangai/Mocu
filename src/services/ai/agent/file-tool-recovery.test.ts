@@ -74,6 +74,22 @@ describe("file tool recovery", () => {
     expect(run).toHaveBeenCalledOnce();
   });
 
+  it("interrupts an in-flight specialist-agent tool when its parent run is cancelled", async () => {
+    const controller = new AbortController();
+    const pendingAgent = new Promise<string>(() => undefined);
+    const runningAgent = new FileToolRecovery().execute(
+      "agent_writer",
+      { request: "Draft a headline" },
+      () => pendingAgent,
+      true,
+      controller.signal,
+    );
+
+    controller.abort();
+
+    await expect(runningAgent).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("does not limit successful file calls or other tools", async () => {
     const recovery = new FileToolRecovery();
     const run = vi.fn(async () => "Read complete");

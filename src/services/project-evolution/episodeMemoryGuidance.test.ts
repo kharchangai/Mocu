@@ -19,8 +19,11 @@ const lesson = (overrides: Partial<EpisodeMemoryLesson> = {}): EpisodeMemoryLess
 describe("retrieveEpisodeMemoryGuidance", () => {
   it("searches cause and failed-action indexes independently and ranks high-score matches first", async () => {
     const high = lesson({ id: 2, score: 90 });
-    const decide = vi.fn(async ({ state }: { state: { retrieval_branch: string } }) => ({
-      same_practical_situation: { noul: state.retrieval_branch === "cause" ? 0.94 : 0.01 },
+    const decide = vi.fn(async ({ state }: { state: { candidates: Array<{ retrieval_branch: string }> } }) => ({
+      answers: Object.fromEntries(state.candidates.map((candidate, index) => [
+        "candidate_" + index,
+        { noul: candidate.retrieval_branch === "cause" ? 0.94 : 0.01 },
+      ])),
     }));
     const result = await retrieveEpisodeMemoryGuidance(
       { tool: "write_file", args: { path: "src/new.py" } },
@@ -29,7 +32,7 @@ describe("retrieveEpisodeMemoryGuidance", () => {
     expect(result.reason).toBe("guidance_ready");
     expect(result.matches.map((match) => match.lesson.id)).toEqual([2, 1]);
     expect(result.matches[0].matchedBy).toContain("cause");
-    expect(decide).toHaveBeenCalledTimes(4);
+    expect(decide).toHaveBeenCalledTimes(1);
   });
 
   it("does not return guidance for superficial lexical matches rejected by Decision", async () => {
@@ -37,7 +40,9 @@ describe("retrieveEpisodeMemoryGuidance", () => {
       { tool: "write_file", args: { path: "src/new.py" } },
       {
         listLessons: async () => [lesson()],
-        decide: vi.fn(async () => ({ same_practical_situation: { noul: 0.1 } })) as never,
+        decide: vi.fn(async ({ state }: { state: { candidates: unknown[] } }) => ({
+          answers: Object.fromEntries(state.candidates.map((_, index) => ["candidate_" + index, { noul: 0.1 }])),
+        })) as never,
       },
     );
     expect(result.reason).toBe("no_match");

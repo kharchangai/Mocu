@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { ToolExecutor } from '../../services/ai/agent/tool-executor';
 import { findAvailableAgent, type AvailableAgent } from './agent-loader';
 import { runAgent } from './agent-runner';
+import { raceWithAbort, throwIfAborted } from '../../services/ai/agent/abort';
 
 const MAX_TOOL_NAME_LENGTH = 64;
 
@@ -75,13 +76,20 @@ export async function loadAgentTools(
         throw new Error(`The ${agent.agentName} agent requires a non-empty request.`);
       }
 
-      return runAgent({
-        agent,
-        userMessage: request,
-        projectPath,
-        config: childAgentConfig,
-        sourceMessage,
-      });
+      const signal = childAgentConfig.signal as AbortSignal | undefined;
+      throwIfAborted(signal);
+      const result = await raceWithAbort(
+        runAgent({
+          agent,
+          userMessage: request,
+          projectPath,
+          config: childAgentConfig,
+          sourceMessage,
+        }),
+        signal,
+      );
+      throwIfAborted(signal);
+      return result;
     };
 
     executors.set(toolName, execute);
