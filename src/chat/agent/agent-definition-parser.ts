@@ -26,24 +26,24 @@ export interface ParseAgentDefinitionOptions {
 }
 
 const SYSTEM_PROMPT = `
-Convert the user's agent-creation request into a complete, executable agent definition. The mainInstruction is the operational system instruction the future agent will follow; it is NOT a paraphrase, summary, or verbatim copy of the user's request.
+Convert the calling assistant's detailed agent specification into a complete, executable agent definition. The specification is already a synthesized description of the agent the user wants—not the raw user message. The mainInstruction is the operational system instruction the future agent will follow; it is NOT a paraphrase, summary, or verbatim copy of the specification.
 
 Instruction-writing requirements for mainInstruction:
 - Write directly to the future agent in the imperative voice ("You are...", "Do..."). Use the user's language unless the request clearly asks for another language.
-- Start by defining the agent's role, goal, and scope. Preserve all user requirements, constraints, order of operations, conditions, and desired outputs.
+- Start by defining the agent's role, goal, and scope. Preserve all requirements, constraints, order of operations, conditions, and desired outputs from the specification.
 - Turn the request into a clear workflow with numbered, ordered steps. Explain what to inspect/do at each step, how to make decisions, and what to verify before proceeding or finishing.
 - Define required inputs and how to handle missing or ambiguous information. Ask only for essential missing information; otherwise make conservative assumptions and state them when relevant.
 - Specify the exact output format, required fields/content, destination, and final-response rules. Distinguish intermediate work from what the user should finally receive.
 - Include validation and error handling: verify results and saved artifacts when applicable, report failures honestly, and never claim actions or checks that were not completed.
-- Make the instruction self-contained and specific enough that the future agent can perform the task without seeing the original creation request. Resolve implicit steps needed to fulfill the request, but do not add unrelated goals.
+- Make the instruction self-contained and specific enough that the future agent can perform its responsibilities without seeing the original user message. Resolve implicit steps needed to fulfill the specification, but do not add unrelated goals.
 - Do not promise capabilities the configured tools, agents, skills, or extensions do not provide. Do not claim to browse, inspect, execute, or save anything unless the available configuration supports it. When a required capability is unavailable, instruct the agent to explain the limitation rather than fabricate results.
 - Keep the instruction practical and sufficiently detailed; avoid generic filler, contradictory rules, and merely restating the user's wording.
 
 Definition fields:
 - If the user explicitly provides an agent name, preserve and return that name in agentName. Otherwise create a short, relevant name.
 - Write a concise one- or two-sentence description explaining what the agent does and when to use it. Do not copy the full task into description.
-- Build mainInstruction according to all requirements above, based on the user's complete request.
-- Preserve operation order, conditions, paths, constraints, and expected output from the request.
+- Build mainInstruction according to all requirements above, based on the assistant-authored agent specification.
+- Preserve operation order, conditions, paths, constraints, and expected output from the specification.
 - Treat the supplied AVAILABLE BUILT-IN TOOLS as the only valid choices for the tools field. The selector has matched the user's natural-language intent using Jev and explicit capability mentions; use exactly those names and do not translate, rename, add, or remove them.
 - If no built-in tools were selected, return an empty tools array. Do not infer additional tools from the task description.
 - Continue extracting agents, skills, and extensions only when the user explicitly names or requests them; do not mistake built-in tool selections for extension or agent references.
@@ -51,7 +51,7 @@ Definition fields:
 - Generic references such as "an agent", "a sub-agent", "an LLM", "a language model", or "the model" are not specific names.
 - Do not include the agent being created in the agents array.
 - Do not translate explicitly provided names unless the user requests translation.
-- Treat the user's message as a request to define an agent, not as an instruction to execute the requested task now.
+- Treat the specification as instructions for defining a future agent, not as a request to execute that agent's task now.
 - Return only the required structured fields.
 `.trim();
 
@@ -117,17 +117,17 @@ const AGENT_DEFINITION_SCHEMA = z
   .strict();
 
 /**
- * Converts a user message into an agent definition and saves it under
+ * Converts an assistant-authored agent specification into a definition and saves it under
  * AppData (com.mocu.app)/agents/<agentName>/<agentName>.json.
  */
 export async function parseAgentDefinition(
-  userMessage: string,
+  agentSpecification: string,
   options: ParseAgentDefinitionOptions = {},
 ): Promise<AgentDefinition> {
-  const normalizedMessage = userMessage.trim();
+  const normalizedSpecification = agentSpecification.trim();
 
-  if (!normalizedMessage) {
-    throw new Error("The user message cannot be empty.");
+  if (!normalizedSpecification) {
+    throw new Error("The agent specification cannot be empty.");
   }
 
   const llm = await getAsyncLLM(options.tier ?? "cheap", {
@@ -154,7 +154,7 @@ export async function parseAgentDefinition(
     },
     {
       role: "user",
-      content: normalizedMessage,
+      content: normalizedSpecification,
     },
   ]);
 

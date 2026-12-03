@@ -898,7 +898,7 @@ const createToolExecutor = (
       "create_agent",
 
     description:
-      "Creates a new persistent agent from the user's description.",
+      createAgentTool.description,
 
     execute: async (
       args,
@@ -908,10 +908,10 @@ const createToolExecutor = (
 
       return createAgentTool.invoke(
         {
-          userRequest:
+          agentSpecification:
             requireStringArg(
               toolArgs,
-              "userRequest",
+              "agentSpecification",
               "create_agent",
             ),
         },

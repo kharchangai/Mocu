@@ -64,7 +64,7 @@ function focusPrompt(state: FocusState, toolDescriptions: string, docsContextPro
 
 FOCUS RULES
 - Understand the requested outcome. Ask a concise clarification only when ambiguity would materially change the work; otherwise proceed. When clarification is needed, call ask_user and use the user's answer to continue the task. Use only the necessary tools and stop when the request is complete. If blocked, explain what remains.
-- When explicitly asked to create an agent, call create_agent with the user's complete request unchanged.
+- When explicitly asked to create an agent, first compose a complete, self-contained specification of the agent to create (role, goal, scope, workflow, inputs, constraints, capabilities, and outputs). Preserve the user's requirements, but do not pass the raw user request unchanged or execute the future agent's task.
 - When explicitly asked to edit/update an existing agent, use list_agents and read_agent to inspect the saved definition, then call update_agent with only requested field changes. Preserve every omitted field, and never edit an agent without the user's explicit request.
 - This is section ${state.currentSectionNumber}. Sections are just lightweight boundaries the user controls, not predefined tasks.
 - Previous sections are represented only by compact memories below. If exact details matter, use read_focus_section_memory or read_focus_section_history; do not assume you remember their full conversations.

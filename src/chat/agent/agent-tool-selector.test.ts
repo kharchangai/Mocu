@@ -21,7 +21,7 @@ describe("agent-tool-selector", () => {
     getJevDecision.mockReset();
   });
 
-  it("sends the natural-language request and full tool catalog to Jev, then returns exact matching names", async () => {
+  it("sends the agent specification and full tool catalog to Jev, then returns exact matching names", async () => {
     getJevDecision.mockResolvedValue({
       answers: {
         terminal_executor: { noul: 0.94 },
@@ -32,13 +32,13 @@ describe("agent-tool-selector", () => {
     });
 
     const selected = await selectAgentTools(
-      "Build an agent that inspects a project, runs tests and fixes build failures.",
+      "Role: project test specialist. Inspect the project, run its tests, diagnose failures, and make relevant fixes.",
     );
 
     expect(getJevDecision).toHaveBeenCalledWith(expect.objectContaining({
       state: {
-        agent_creation_request:
-          "Build an agent that inspects a project, runs tests and fixes build failures.",
+        agent_specification:
+          "Role: project test specialist. Inspect the project, run its tests, diagnose failures, and make relevant fixes.",
         available_tools: AGENT_TOOL_CATALOG,
       },
       questions: expect.objectContaining({
@@ -177,17 +177,17 @@ describe("agent-tool-selector", () => {
   it("includes the skill finder by default for every new agent", async () => {
     getJevDecision.mockResolvedValue({ answers: {} });
 
-    const selected = await selectAgentTools("Create a simple helper agent.");
+    const selected = await selectAgentTools("Role: general helper. Answer everyday questions and assist with simple tasks.");
 
     expect(selected).toEqual([{ name: "find_relevant_skills", relevance: 1 }]);
   });
 
-  it("rejects an empty request and forwards the cancellation signal", async () => {
-    await expect(selectAgentTools("  ")).rejects.toThrow("non-empty");
+  it("rejects an empty specification and forwards the cancellation signal", async () => {
+    await expect(selectAgentTools("  ")).rejects.toThrow("non-empty agent specification");
 
     const controller = new AbortController();
     getJevDecision.mockResolvedValue({ answers: {} });
-    await selectAgentTools("Create a helper agent", { signal: controller.signal });
+    await selectAgentTools("Role: helper agent. Assist with everyday questions.", { signal: controller.signal });
     expect(getJevDecision).toHaveBeenCalledWith(expect.objectContaining({
       signal: controller.signal,
     }));

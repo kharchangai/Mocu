@@ -731,7 +731,7 @@ const buildProjectAgentSystemPrompt = (
     // "- In your final answer, report what was done and verified, and state honestly if anything remains.",
     "",
     "SAVED USER AGENT MANAGEMENT",
-    "- When the user asks to create an agent, use create_agent with their complete request unchanged.",
+    "- When the user asks to create an agent, first compose a complete, self-contained specification of the agent (role, goal, scope, workflow, inputs, constraints, capabilities, and outputs). Preserve every requested detail, then pass your specification, not the raw user message, to create_agent. Do not execute the future agent's task.",
     "- When the user asks to edit or update an existing agent, use list_agents/read_agent to identify and inspect it, then update_agent with only the requested fields. Never overwrite fields the user did not ask to change.",
     "- Do not modify saved agents unless the user explicitly requests it. Report success only after the tool confirms the saved definition.",
     "",
@@ -961,7 +961,7 @@ const createProjectToolExecutor = (
       "create_agent",
 
     description:
-      "Creates a new persistent agent from the user's description.",
+      createAgentTool.description,
 
     execute: async (
       args,
@@ -971,10 +971,10 @@ const createProjectToolExecutor = (
 
       return createAgentTool.invoke(
         {
-          userRequest:
+          agentSpecification:
             getStringArg(
               toolArgs,
-              "userRequest",
+              "agentSpecification",
             ),
         },
         config,

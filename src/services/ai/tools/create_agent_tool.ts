@@ -5,19 +5,19 @@ import { parseAgentDefinition } from "../../../chat/agent/agent-definition-parse
 import { selectAgentTools } from "../../../chat/agent/agent-tool-selector";
 
 /**
- * Creates and saves a specialist-agent definition. Tool capabilities are
- * selected from the user's natural-language request by Jev before the LLM
- * generates the structured agent definition.
+ * Creates and saves a specialist-agent definition from the calling assistant's
+ * detailed, self-authored agent specification. Jev selects tool capabilities
+ * from that specification before the LLM generates the structured definition.
  */
 export const createAgentTool = tool(
-  async ({ userRequest }, config: RunnableConfig) => {
-    console.log("[Create Agent Tool] Creating a new agent from user request.");
+  async ({ agentSpecification }, config: RunnableConfig) => {
+    console.log("[Create Agent Tool] Creating a new agent from assistant-authored specification.");
 
     try {
-      const selectedTools = await selectAgentTools(userRequest, {
+      const selectedTools = await selectAgentTools(agentSpecification, {
         signal: config?.signal,
       });
-      const definition = await parseAgentDefinition(userRequest, {
+      const definition = await parseAgentDefinition(agentSpecification, {
         selectedTools: selectedTools.map((selection) => selection.name),
       });
 
@@ -48,14 +48,14 @@ export const createAgentTool = tool(
   {
     name: "create_agent",
     description:
-      "Creates a new persistent agent from the user's description. " +
-      "Call this tool whenever the user asks to create, build, or make a new agent. " +
-      "Pass the user's complete request unchanged; the creator uses Jev plus explicit capability mentions to select exact supported tool names before generating the agent definition.",
+      "Creates and saves a persistent agent from a complete specification composed by the calling assistant. " +
+      "When the user asks for an agent, first write a self-contained, detailed specification of the agent to build, then pass that specification here—not the user's raw request. Preserve all explicitly requested details and define the agent's role, scope, workflow, constraints, capabilities, and expected outputs.",
     schema: z.object({
-      userRequest: z
+      agentSpecification: z
         .string()
+        .trim()
         .min(1)
-        .describe("The user's complete agent-creation request, unchanged."),
+        .describe("The calling assistant's complete, self-authored specification of the agent to create; do not merely copy the user's raw request."),
     }),
   },
 );

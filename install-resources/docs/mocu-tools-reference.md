@@ -90,7 +90,7 @@ The saved-agent tool catalog includes `desktop_notification`. Extensions must de
 
 | Tool | What it does | Key parameters |
 |------|--------------|----------------|
-| `create_agent` | Creates a new persistent specialist agent from the user's description (pass the complete request unchanged; exact supported tool names are selected for the capabilities mentioned). Call whenever the user asks to create/build/make an agent. | `userRequest` |
+| `create_agent` | Creates a persistent specialist agent from the calling assistant's complete, self-authored agent specification. First compose a self-contained description of the agent's role, scope, workflow, constraints, capabilities, and outputs; pass that specification, not the user's raw request. Call when the user asks to create/build/make an agent. | `agentSpecification` |
 | `list_agents` | Lists the user's saved specialist agents and summaries. Use to identify the exact agent before reading or updating it. | — |
 | `read_agent` | Reads the full saved definition of one agent by exact name. Read before updating so unchanged fields are preserved. | `agentName` |
 | `update_agent` | Updates an existing saved agent. Only change fields the user explicitly asked to edit; omitted fields are preserved. Never modify saved agents unless the user asks. Does not create or delete agents. | `agentName`, `updates` (`agentName`, `description`, `mainInstruction`, `agents`, `skills`, `tools`, `toolSelectionConfigured`, `extensions`, `llm`; set `llm` to null for the default model) |

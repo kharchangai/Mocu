@@ -1,7 +1,7 @@
 {
   "id": "com.mocu.markdown-reader",
-  "name": "PDF Reader",
-  "description": "A local page-by-page PDF reader with selectable text, cached per-page Markdown, and agent-powered translation and explanations.",
+  "name": "PDF & Markdown Reader",
+  "description": "A local PDF and Markdown reader with readable right-to-left formatting, persistent highlights, and agent-powered translation and explanations.",
   "version": "0.1",
   "runtime": "node",
   "entry": "index.js",
@@ -9,14 +9,14 @@
   "commands": [
     {
       "id": "translate",
-      "title": "Translate selected PDF text",
-      "description": "Translate only the selected PDF passage into the requested target language using the saved Text Translation Agent.",
+      "title": "Translate selected PDF or Markdown text",
+      "description": "Translate only the selected passage from a PDF or Markdown document into the requested target language using the saved Text Translation Agent.",
       "timeoutSeconds": 0
     },
     {
       "id": "explain",
-      "title": "Explain selected PDF text simply",
-      "description": "Explain the selected passage using the matching page and surrounding context from the cached PDF Markdown files with the saved PDF Markdown Simplification Agent.",
+      "title": "Explain selected document text simply",
+      "description": "Explain selected PDF text using cached page context, or selected Markdown text using its nearby excerpt, with the saved PDF Markdown Simplification Agent.",
       "timeoutSeconds": 0
     },
     {
@@ -34,6 +34,6 @@
   ],
   "app": {
     "entry": "ui/index.html",
-    "title": "PDF Reader"
+    "title": "PDF & Markdown Reader"
   }
 }

@@ -133,10 +133,38 @@ try {
   const explainOutput = await waitFor((message) => message.id === 2);
   if (!explainOutput.result.success) throw new Error(`Extension explain command failed: ${explainOutput.result.error}`);
   assert.equal(explainOutput.result.output.text, "A clear explanation.");
+
+  child.stdin.write(JSON.stringify({
+    jsonrpc: "2.0",
+    id: 3,
+    method: "extension.execute",
+    params: { command: "explain", input: { text: "Markdown selected words", markdownContext: "Nearby Markdown context with formatting.", targetLanguage: "Persian" }, config: {} },
+  }) + "\n");
+
+  const markdownExplainList = await waitFor((message) => message.method === "mocu.agents.list");
+  child.stdin.write(JSON.stringify({
+    jsonrpc: "2.0",
+    id: markdownExplainList.id,
+    result: [{ id: "simplification-agent-id", name: "PDF Markdown Simplification Agent", description: "Test agent" }],
+  }) + "\n");
+
+  const markdownExplainRun = await waitFor((message) => message.method === "mocu.agents.run");
+  assert.match(markdownExplainRun.params.input, /Markdown selected words/);
+  assert.match(markdownExplainRun.params.input, /Nearby Markdown context/);
+  assert.match(markdownExplainRun.params.input, /Persian/);
+  child.stdin.write(JSON.stringify({
+    jsonrpc: "2.0",
+    id: markdownExplainRun.id,
+    result: { agentId: "simplification-agent-id", name: "PDF Markdown Simplification Agent", text: "A clear Markdown explanation." },
+  }) + "\n");
+
+  const markdownExplainOutput = await waitFor((message) => message.id === 3);
+  if (!markdownExplainOutput.result.success) throw new Error(`Markdown explain command failed: ${markdownExplainOutput.result.error}`);
+  assert.equal(markdownExplainOutput.result.output.text, "A clear Markdown explanation.");
 } finally {
   child.kill();
   lines.close();
   await rm(cacheRoot, { recursive: true, force: true });
 }
 
-console.log("PDF Reader translation and Markdown-backed explanation smoke tests passed, including both saved-agent invocations.");
+console.log("PDF Reader translation and Markdown-backed explanation smoke tests passed, including translation, PDF-context, and Markdown-context saved-agent invocations.");

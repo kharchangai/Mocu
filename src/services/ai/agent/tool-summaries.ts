@@ -27,7 +27,7 @@ const SHORT_TOOL_DESCRIPTIONS: Record<string, string> = {
   text_to_speech: "Speak text aloud to the user.",
   speech_control: "Pause, resume, or stop speech output.",
   create_agent:
-    "Create a persistent specialist agent when explicitly requested; pass the user's complete request unchanged.",
+    "Create a persistent specialist agent when explicitly requested. First compose a complete, self-contained specification of the agent (role, scope, workflow, constraints, capabilities, and outputs) and pass that specification, not the user's raw request.",
   list_agents: "List the user's saved specialist agents by name and summary.",
   read_agent: "Read one saved agent's full definition before editing it.",
   update_agent:

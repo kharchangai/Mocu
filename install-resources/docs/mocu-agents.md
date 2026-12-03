@@ -51,7 +51,7 @@ Chat’s `/agent` tool is separate from the extension SDK APIs for discovering a
 
 When asked, the assistant can use agent-management tools:
 
-- **“Create an agent that …”** — `create_agent` builds a structured definition from the requested description, selects exact supported tool names for the requested capabilities, and saves the agent.
+- **“Create an agent that …”** — the assistant first composes a complete, self-contained specification of the requested agent (role, scope, workflow, constraints, capabilities, and outputs), then passes that specification—not the raw user message—to `create_agent`. The tool selects exact supported tool names for the specified capabilities, builds the structured definition, and saves it.
 - **“Show my agents”** — `list_agents` lists saved agents and summaries.
 - **“Read the agent ‘Writer’”** — `read_agent` returns the agent’s full definition.
 - **“Update the agent ‘Writer’ to …”** — `update_agent` changes only the requested fields; omitted fields are preserved.

@@ -22,7 +22,7 @@ vi.mock("@tauri-apps/api/path", () => ({
 
 import { parseAgentDefinition } from "./agent-definition-parser";
 
-describe("parseAgentDefinition Jev tool handoff", () => {
+describe("parseAgentDefinition tool handoff", () => {
   beforeEach(() => {
     invoke.mockReset();
     writeTextFile.mockReset();
@@ -40,11 +40,14 @@ describe("parseAgentDefinition Jev tool handoff", () => {
 
   it("passes Jev-selected tool names and descriptions to the LLM and persists only those exact names", async () => {
     const definition = await parseAgentDefinition(
-      "Create an agent that runs project tests.",
+      "Role: project test specialist. Inspect the project, run its tests, diagnose failures, and report verified results.",
       { selectedTools: ["terminal_executor"] },
     );
 
     const [messages] = invoke.mock.calls[0];
+    expect(messages[1].content).toBe(
+      "Role: project test specialist. Inspect the project, run its tests, diagnose failures, and report verified results.",
+    );
     expect(messages[0].content).toContain("terminal_executor");
     expect(messages[0].content).toContain("Run terminal, shell, or command-line commands");
     expect(definition.tools).toEqual(["terminal_executor"]);
@@ -56,7 +59,7 @@ describe("parseAgentDefinition Jev tool handoff", () => {
   });
 
   it("marks an empty Jev selection as deliberate rather than using implicit defaults", async () => {
-    const definition = await parseAgentDefinition("Create a conversational agent.", {
+    const definition = await parseAgentDefinition("Role: conversational assistant. Answer general questions clearly and helpfully.", {
       selectedTools: [],
     });
 

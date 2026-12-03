@@ -5,7 +5,17 @@
   const landing = $("#landing");
   const dropzone = $("#dropzone");
   const input = $("#file-input");
+  const folderInput = $("#folder-input");
   const chooseButton = $("#choose-file");
+  const chooseFolderButton = $("#choose-folder");
+  const openFolderButton = $("#open-folder");
+  const markdownPreviousButton = $("#markdown-previous");
+  const markdownNextButton = $("#markdown-next");
+  const markdownPosition = $("#markdown-position");
+  const readingTheme = $("#reading-theme");
+  const readingFont = $("#reading-font");
+  const fontSmallerButton = $("#font-smaller");
+  const fontLargerButton = $("#font-larger");
   const status = $("#status");
   const progress = $("#progress");
   const progressFill = $("#progress > span");
@@ -17,6 +27,8 @@
   const activeFileNameLabel = $("#page-label");
   const canvas = $("#pdf-canvas");
   const pageContainer = $("#pdf-page");
+  const pageStage = $("#page-stage");
+  const markdownArticle = $("#markdown-content");
   const textLayerContainer = $("#text-layer");
   const highlightLayer = $("#highlight-layer");
   const pageInput = $("#page-number");
@@ -34,6 +46,7 @@
   const maxTranslationChars = 12000;
   const settingsStorageKey = "mocu.pdfreader.translationSettings.v1";
   const readingStoragePrefix = "mocu.pdfreader.reading.v1:";
+  const markdownReaderSettingsKey = "mocu.markdownreader.readingSettings.v1";
   const pageCount = $("#page-count");
   const previousButton = $("#previous");
   const nextButton = $("#next");
@@ -47,6 +60,12 @@
 
   let pdfjsLib = null;
   let pdfDocument = null;
+  let isMarkdownDocument = false;
+  let activeMarkdownText = "";
+  let markdownHighlights = [];
+  let markdownFolderFiles = [];
+  let markdownFolderIndex = -1;
+  let markdownFontSize = 18;
   let loadingTask = null;
   let activeFile = null;
   let activeDocumentKey = "";
@@ -123,12 +142,15 @@
   }
 
   function getTextDirection(text) {
+    let rtlLetters = 0, otherLetters = 0;
     for (const character of text) {
       if (!/\p{Letter}/u.test(character)) continue;
-      return /\p{Script=Arabic}|\p{Script=Hebrew}|\p{Script=Syriac}|\p{Script=Thaana}|\p{Script=Nko}|\p{Script=Adlam}/u.test(character) ? "rtl" : "ltr";
+      if (/\p{Script=Arabic}|\p{Script=Hebrew}|\p{Script=Syriac}|\p{Script=Thaana}|\p{Script=Nko}|\p{Script=Adlam}/u.test(character)) rtlLetters += 1;
+      else otherLetters += 1;
     }
-    return "ltr";
+    return rtlLetters > otherLetters ? "rtl" : "ltr";
   }
+
   function renderMath(tex, display = false) {
     const namespace = "http://www.w3.org/1998/Math/MathML";
     const make = (name, text = "") => {
@@ -278,6 +300,8 @@
       if (token.startsWith("`")) {
         const code = document.createElement("code");
         code.textContent = token.slice(1, -1);
+        code.dir = "ltr";
+        code.style.unicodeBidi = "isolate";
         parent.append(code);
       } else if (isMathToken(token)) {
         parent.append(renderMath(mathTokenContent(token), token.startsWith("\\[") || token.startsWith("$$")));
@@ -399,6 +423,147 @@
     return fragment;
   }
 
+  function isolateLatinRuns(block) {
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    while (walker.nextNode()) {
+      if (!walker.currentNode.parentElement?.closest("code,pre,math,bdi")) textNodes.push(walker.currentNode);
+    }
+    const latinRun = /[\p{Script=Latin}\p{Number}][\p{Script=Latin}\p{Number}\p{Mark}]*(?:(?:[ \t]+|[ \t]*[\/&+\u2013\u2014-][ \t]*)[\p{Script=Latin}\p{Number}][\p{Script=Latin}\p{Number}\p{Mark}]*)*/gu;
+    for (const textNode of textNodes) {
+      const text = textNode.nodeValue || "";
+      latinRun.lastIndex = 0;
+      const matches = [...text.matchAll(latinRun)];
+      if (!matches.length) continue;
+      const fragment = document.createDocumentFragment();
+      let offset = 0;
+      for (const match of matches) {
+        if (match.index > offset) fragment.append(document.createTextNode(text.slice(offset, match.index)));
+        const isolated = document.createElement("bdi");
+        isolated.dir = "ltr";
+        isolated.textContent = match[0];
+        fragment.append(isolated);
+        offset = match.index + match[0].length;
+      }
+      if (offset < text.length) fragment.append(document.createTextNode(text.slice(offset)));
+      textNode.replaceWith(fragment);
+    }
+  }
+
+  function applyMarkdownDirectionality() {
+    markdownArticle.dir = getTextDirection(markdownArticle.textContent || "");
+    for (const node of markdownArticle.querySelectorAll("h1,h2,h3,h4,h5,h6,p,li,blockquote,td,th")) {
+      node.dir = getTextDirection(node.textContent || "");
+      isolateLatinRuns(node);
+    }
+    for (const node of markdownArticle.querySelectorAll("code,pre,math")) {
+      node.dir = "ltr";
+      node.style.unicodeBidi = "isolate";
+    }
+  }
+
+  function unwrapMarkdownHighlights() {
+    for (const mark of markdownArticle.querySelectorAll("mark.markdown-highlight")) {
+      mark.replaceWith(...mark.childNodes);
+      mark.parentNode?.normalize();
+    }
+  }
+
+  function markdownTextMap() {
+    const walker = document.createTreeWalker(markdownArticle, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        return node.parentElement?.closest("script,style") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    const entries = [];
+    let text = "";
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      entries.push({ node, start: text.length, end: text.length + node.nodeValue.length });
+      text += node.nodeValue;
+    }
+    return { text, entries };
+  }
+
+  function decorateMarkdownHighlights() {
+    unwrapMarkdownHighlights();
+    for (const highlight of markdownHighlights) {
+      const quote = highlight.text;
+      if (!quote) continue;
+      const map = markdownTextMap();
+      let start = -1;
+      const before = highlight.before || "";
+      const after = highlight.after || "";
+      let searchFrom = 0;
+      while (searchFrom <= map.text.length) {
+        const found = map.text.indexOf(quote, searchFrom);
+        if (found < 0) break;
+        const prefixOk = !before || map.text.slice(Math.max(0, found - before.length), found).endsWith(before);
+        const suffixOk = !after || map.text.slice(found + quote.length, found + quote.length + after.length).startsWith(after);
+        if (prefixOk && suffixOk) { start = found; break; }
+        searchFrom = found + 1;
+      }
+      if (start < 0) continue;
+      const end = start + quote.length;
+      const spans = map.entries.filter((entry) => entry.end > start && entry.start < end).map((entry) => ({
+        node: entry.node,
+        from: Math.max(start, entry.start) - entry.start,
+        to: Math.min(end, entry.end) - entry.start,
+      })).reverse();
+      for (const span of spans) {
+        if (!span.node.isConnected || span.to <= span.from) continue;
+        const range = document.createRange();
+        range.setStart(span.node, span.from);
+        range.setEnd(span.node, span.to);
+        const mark = document.createElement("mark");
+        mark.className = "markdown-highlight";
+        try { mark.append(range.extractContents()); range.insertNode(mark); }
+        catch (_) { /* A changed or split text node should not break the document reader. */ }
+      }
+    }
+  }
+
+  function persistMarkdownHighlights() {
+    if (!activeDocumentKey) return;
+    try { window.localStorage.setItem(activeDocumentKey, JSON.stringify(markdownHighlights)); }
+    catch (_) { showReaderStatus("Could not save Markdown highlights. Check this app's storage permissions.", true); }
+  }
+
+  function applyMarkdownSelectionHighlight() {
+    const selection = window.getSelection?.();
+    if (!selection || selection.isCollapsed || !selection.toString().trim() || !markdownArticle.contains(selection.anchorNode) || !markdownArticle.contains(selection.focusNode)) return false;
+    const text = selection.toString().trim().replace(/\s+/gu, " ").slice(0, 2000);
+    const map = markdownTextMap();
+    const range = selection.getRangeAt(0);
+    const beforeRange = document.createRange();
+    beforeRange.selectNodeContents(markdownArticle);
+    beforeRange.setEnd(range.startContainer, range.startOffset);
+    const before = beforeRange.toString().slice(-40).replace(/\s+/gu, " ");
+    const afterRange = document.createRange();
+    afterRange.selectNodeContents(markdownArticle);
+    afterRange.setStart(range.endContainer, range.endOffset);
+    const after = afterRange.toString().slice(0, 40).replace(/\s+/gu, " ");
+    const existing = markdownHighlights.findIndex((item) => item.text === text && item.before === before && item.after === after);
+    if (existing >= 0) markdownHighlights.splice(existing, 1);
+    else markdownHighlights.push({ id: window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`, text, before, after });
+    persistMarkdownHighlights();
+    decorateMarkdownHighlights();
+    selectionAction.hidden = true;
+    selection.removeAllRanges();
+    showReaderStatus(existing >= 0 ? "Highlight removed." : "Highlight saved.");
+    return true;
+  }
+
+  function getMarkdownContext(selectionText) {
+    const text = markdownArticle.textContent || activeMarkdownText;
+    const normalizedText = text.replace(/\s+/gu, " ");
+    const normalizedSelection = selectionText.trim().replace(/\s+/gu, " ");
+    const index = normalizedText.indexOf(normalizedSelection);
+    if (index < 0) return normalizedText.slice(0, 24000);
+    const start = Math.max(0, index - 8000);
+    const end = Math.min(normalizedText.length, index + normalizedSelection.length + 8000);
+    return normalizedText.slice(start, end);
+  }
 
   function showTranslationMessage(message, isError = false) {
     translationContent.classList.remove("markdown-content");
@@ -462,7 +627,7 @@
     translationContent.dir = selectedTextDirection;
     if (!text) {
       selectionAction.hidden = true;
-      showTranslationMessage("Select some text in the PDF first.", true);
+      showTranslationMessage(isMarkdownDocument ? "Select some text in the Markdown file first." : "Select some text in the PDF first.", true);
       return;
     }
     if (!targetLanguage) {
@@ -485,11 +650,13 @@
     showTranslationMessage(progressMessage);
     try {
       let commandInput = { text, targetLanguage };
-      if (commandId === "explain") {
+      if (commandId === "explain" && !isMarkdownDocument) {
         if (!activePdfId || !pdfDocument) throw new Error("The current PDF identity is missing. Reopen the PDF and try again.");
         if (markdownCachePromise) await markdownCachePromise;
         if (sequence !== translationSequence) return;
         commandInput = { ...commandInput, pdfId: activePdfId, pageCount: pdfDocument.numPages };
+      } else if (commandId === "explain" && isMarkdownDocument) {
+        commandInput = { ...commandInput, markdownContext: getMarkdownContext(text) };
       }
       const result = await window.mocu.extension.execute(commandId, commandInput);
       if (sequence !== translationSequence) return;
@@ -514,7 +681,8 @@
 
   function positionSelectionAction() {
     const selection = window.getSelection?.();
-    if (!selection || selection.isCollapsed || !selection.toString().trim() || !textLayerContainer.contains(selection.anchorNode) || !textLayerContainer.contains(selection.focusNode)) {
+    const selectionRoot = isMarkdownDocument ? markdownArticle : textLayerContainer;
+    if (!selection || selection.isCollapsed || !selection.toString().trim() || !selectionRoot.contains(selection.anchorNode) || !selectionRoot.contains(selection.focusNode)) {
       selectionAction.hidden = true;
       selectedTextForTranslation = "";
       return;
@@ -645,6 +813,7 @@
   }
 
   function addSelectionHighlight() {
+    if (isMarkdownDocument && applyMarkdownSelectionHighlight()) return;
     const selection = window.getSelection?.();
     if (!selection || selection.isCollapsed || !selection.toString().trim() || !textLayerContainer.contains(selection.anchorNode) || !textLayerContainer.contains(selection.focusNode) || !documentState) return;
     const pageRect = pageContainer.getBoundingClientRect();
@@ -703,6 +872,7 @@
     progress.classList.toggle("indeterminate", value);
     if (!value) progressFill.style.width = "0%";
     setNavigationState();
+    updateMarkdownFolderNavigation();
   }
 
   function setZoomLabel() {
@@ -733,6 +903,9 @@
     loadingTask = null;
     pdfDocument = null;
     activeFile = null;
+    isMarkdownDocument = false;
+    activeMarkdownText = "";
+    markdownHighlights = [];
     activePdfId = "";
     activePageTexts = [];
     markdownCachePromise = null;
@@ -747,6 +920,11 @@
     translationPanel.hidden = true;
     textLayer = null;
     textLayerContainer.replaceChildren();
+    markdownArticle.replaceChildren();
+    markdownArticle.hidden = true;
+    pageStage.hidden = false;
+    document.querySelectorAll(".pdf-only").forEach((node) => { node.hidden = false; });
+    shell.classList.remove("markdown-reading");
     try {
       if (oldDocument) await oldDocument.destroy();
       else if (oldTask) await oldTask.destroy();
@@ -848,10 +1026,104 @@
     }
   }
 
+  async function openMarkdownFile(file, folderFiles = null, folderIndex = 0) {
+    if (isLoading || !file) return;
+    if (file.size > maxFileBytes) { showStatus("Markdown files must be no larger than 100 MB.", true, Boolean(pdfDocument) || isMarkdownDocument); return; }
+    const sequence = ++loadSequence;
+    setLoading(true, "Opening Markdown on this device?");
+    try {
+      await disposeDocument();
+      if (sequence !== loadSequence) return;
+      const source = await file.text();
+      if (sequence !== loadSequence) return;
+      const keyHash = await hashText(`${file.name.normalize("NFC")}\n${source}`);
+      if (sequence !== loadSequence) return;
+      activeFile = file;
+      if (folderFiles) { markdownFolderFiles = folderFiles; markdownFolderIndex = folderIndex; }
+      else { markdownFolderFiles = []; markdownFolderIndex = -1; }
+      updateMarkdownFolderNavigation();
+      activeMarkdownText = source;
+      activeDocumentKey = `mocu.markdownreader.highlights.v1:${keyHash}`;
+      try {
+        const saved = JSON.parse(window.localStorage.getItem(activeDocumentKey) || "[]");
+        markdownHighlights = Array.isArray(saved) ? saved.filter((item) => item && typeof item.text === "string" && item.text.length <= 2000 && typeof item.before === "string" && typeof item.after === "string").slice(0, 500) : [];
+      } catch (_) { markdownHighlights = []; }
+      isMarkdownDocument = true;
+      markdownArticle.style.setProperty("--reading-size", markdownFontSize + "px");
+      markdownArticle.replaceChildren(renderMarkdown(source));
+      applyMarkdownDirectionality();
+      decorateMarkdownHighlights();
+      $("#doc-name").textContent = file.name;
+      $("#doc-meta").textContent = `${(file.size / (1024 * 1024)).toFixed(file.size < 1024 * 1024 ? 3 : 1)} MB ? Markdown ? local file`;
+      activeFileNameLabel.textContent = file.name;
+      shell.dataset.readingTheme = readingTheme.value || "light";
+      shell.dataset.readingFont = readingFont.value || "vazirmatn";
+      shell.classList.add("markdown-reading");
+      shell.classList.remove("reading");
+      landing.hidden = true;
+      reader.hidden = false;
+      pageStage.hidden = true;
+      markdownArticle.hidden = false;
+      document.querySelectorAll(".pdf-only").forEach((node) => { node.hidden = true; });
+      setLoading(false);
+      showReaderStatus("Markdown opened. Select text to highlight, translate, or explain.");
+    } catch (error) {
+      if (sequence !== loadSequence) return;
+      await disposeDocument();
+      shell.classList.remove("reading", "markdown-reading");
+      reader.hidden = true;
+      landing.hidden = false;
+      showStatus(`Could not open this Markdown file: ${error instanceof Error ? error.message : String(error)}`, true);
+    } finally {
+      if (sequence === loadSequence) { setLoading(false); input.value = ""; }
+    }
+  }
+
+  function updateMarkdownFolderNavigation() {
+    const count = markdownFolderFiles.length, hasFolder = isMarkdownDocument && count > 1 && markdownFolderIndex >= 0;
+    markdownPreviousButton.disabled = !hasFolder || markdownFolderIndex <= 0 || isLoading;
+    markdownNextButton.disabled = !hasFolder || markdownFolderIndex >= count - 1 || isLoading;
+    markdownPosition.textContent = hasFolder ? String(markdownFolderIndex + 1) + " of " + count : "Single file";
+    if (hasFolder) markdownPosition.title = markdownFolderFiles[markdownFolderIndex]?.webkitRelativePath || markdownFolderFiles[markdownFolderIndex]?.name || "";
+  }
+  function sortMarkdownFiles(files) {
+    return Array.from(files || []).filter((file) => ["md","markdown","mdown","mkdn"].includes(file.name.toLowerCase().split(".").pop()))
+      .sort((a,b) => (a.webkitRelativePath || a.name).normalize("NFC").localeCompare((b.webkitRelativePath || b.name).normalize("NFC"), undefined, {numeric:true,sensitivity:"base"}));
+  }
+  async function openMarkdownFolder(files) {
+    const sorted = sortMarkdownFiles(files);
+    if (!sorted.length) { showStatus("No Markdown files were found in that folder.", true, !reader.hidden); return; }
+    markdownFolderFiles = sorted; markdownFolderIndex = 0; await openMarkdownFile(sorted[0], sorted, 0);
+  }
+  async function openFolderMarkdownAt(index) {
+    if (isLoading || index < 0 || index >= markdownFolderFiles.length) return;
+    await openMarkdownFile(markdownFolderFiles[index], markdownFolderFiles, index);
+  }
+  function loadMarkdownReaderSettings() {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(markdownReaderSettingsKey) || "{}");
+      markdownFontSize = Number.isFinite(saved.fontSize) ? Math.max(15, Math.min(24, saved.fontSize)) : 18;
+      readingTheme.value = ["light","warm","dark"].includes(saved.theme) ? saved.theme : "light";
+      readingFont.value = ["vazirmatn","amiri"].includes(saved.font) ? saved.font : "vazirmatn";
+      shell.dataset.readingFont = readingFont.value;
+    } catch (_) { markdownFontSize = 18; readingTheme.value = "light"; readingFont.value = "vazirmatn"; shell.dataset.readingFont = readingFont.value; }
+  }
+  function saveMarkdownReaderSettings() {
+    try { window.localStorage.setItem(markdownReaderSettingsKey, JSON.stringify({fontSize:markdownFontSize,theme:readingTheme.value,font:readingFont.value})); }
+    catch (_) { showReaderStatus("Could not save reading preferences.", true); }
+  }
+  function setMarkdownFontSize(delta) {
+    markdownFontSize = Math.max(15, Math.min(24, markdownFontSize + delta));
+    markdownArticle.style.setProperty("--reading-size", markdownFontSize + "px"); saveMarkdownReaderSettings();
+  }
+  loadMarkdownReaderSettings();
+
   async function openFile(file) {
     if (isLoading || !file) return;
+    const extension = file.name.toLowerCase().split(".").pop();
+    if (["md", "markdown", "mdown", "mkdn"].includes(extension)) { void openMarkdownFile(file); return; }
     if (!file.name.toLowerCase().endsWith(".pdf") && file.type !== "application/pdf" && file.type !== "application/x-pdf") {
-      showStatus("Please choose a PDF file.", true, Boolean(pdfDocument));
+      showStatus("Please choose a PDF or Markdown (.md) file.", true, Boolean(pdfDocument) || isMarkdownDocument);
       return;
     }
     if (!file.size || file.size > maxFileBytes) {
@@ -863,6 +1135,7 @@
       return;
     }
 
+    markdownFolderFiles = []; markdownFolderIndex = -1; updateMarkdownFolderNavigation();
     const sequence = ++loadSequence;
     setLoading(true, "Opening your PDF on this device…");
     try {
@@ -912,6 +1185,10 @@
       $("#doc-meta").textContent = `${(file.size / (1024 * 1024)).toFixed(file.size < 1024 * 1024 ? 3 : 1)} MB · rendered from the original PDF`;
       reader.hidden = false;
       landing.hidden = true;
+      shell.classList.remove("markdown-reading");
+      pageStage.hidden = false;
+      markdownArticle.hidden = true;
+      document.querySelectorAll(".pdf-only").forEach((node) => { node.hidden = false; });
       shell.classList.add("reading");
       setControlsHidden(false);
       scheduleControlsHide();
@@ -951,6 +1228,15 @@
     if (!isLoading) input.click();
   }
   chooseButton.addEventListener("click", choosePdf);
+  chooseFolderButton.addEventListener("click", () => { if (!isLoading) folderInput.click(); });
+  openFolderButton.addEventListener("click", () => { if (!isLoading) folderInput.click(); });
+  folderInput.addEventListener("change", () => { const files=folderInput.files; if(files?.length) void openMarkdownFolder(files); folderInput.value=""; });
+  markdownPreviousButton.addEventListener("click", () => void openFolderMarkdownAt(markdownFolderIndex - 1));
+  markdownNextButton.addEventListener("click", () => void openFolderMarkdownAt(markdownFolderIndex + 1));
+  fontSmallerButton.addEventListener("click", () => setMarkdownFontSize(-1));
+  fontLargerButton.addEventListener("click", () => setMarkdownFontSize(1));
+  readingTheme.addEventListener("change", () => { shell.dataset.readingTheme=readingTheme.value; saveMarkdownReaderSettings(); });
+  readingFont.addEventListener("change", () => { shell.dataset.readingFont=readingFont.value; saveMarkdownReaderSettings(); });
   $("#open-another").addEventListener("click", choosePdf);
   input.addEventListener("change", () => {
     const file = input.files?.[0];
@@ -978,8 +1264,9 @@
     });
   }
   shell.addEventListener("drop", (event) => {
-    const file = event.dataTransfer?.files?.[0];
-    if (file) void openFile(file);
+    const files=Array.from(event.dataTransfer?.files || []);
+    if(files.length>1){void openMarkdownFolder(files);return;}
+    if(files[0]) void openFile(files[0]);
   });
 
   previousButton.addEventListener("click", () => {
@@ -1030,8 +1317,11 @@
   const refreshSelectionAction = () => window.requestAnimationFrame(positionSelectionAction);
   window.addEventListener("selectionchange", refreshSelectionAction);
   textLayerContainer.addEventListener("pointerup", refreshSelectionAction);
+  markdownArticle.addEventListener("pointerup", refreshSelectionAction);
   textLayerContainer.addEventListener("mouseup", refreshSelectionAction);
+  markdownArticle.addEventListener("mouseup", refreshSelectionAction);
   textLayerContainer.addEventListener("touchend", refreshSelectionAction, { passive: true });
+  markdownArticle.addEventListener("touchend", refreshSelectionAction, { passive: true });
   readerBody.addEventListener("scroll", () => { if (!selectionAction.hidden) positionSelectionAction(); }, { passive: true });
   window.addEventListener("resize", () => { if (!selectionAction.hidden) positionSelectionAction(); });
   for (const button of [highlightSelectionButton, translateSelectionButton, explainSelectionButton]) button.addEventListener("mousedown", (event) => event.preventDefault());
@@ -1064,6 +1354,10 @@
   });
 
   window.addEventListener("keydown", (event) => {
+    if(isMarkdownDocument && markdownFolderFiles.length>1 && !isLoading && !(event.target instanceof HTMLInputElement) && !event.altKey && !event.ctrlKey && !event.metaKey){
+      if(event.key==="PageUp"){event.preventDefault();void openFolderMarkdownAt(markdownFolderIndex-1);return;}
+      if(event.key==="PageDown"){event.preventDefault();void openFolderMarkdownAt(markdownFolderIndex+1);return;}
+    }
     if (!pdfDocument || isLoading || event.altKey || event.metaKey) return;
     if (event.ctrlKey && (event.key === "+" || event.key === "=" || event.key === "-")) {
       event.preventDefault();
@@ -1094,6 +1388,7 @@
 
   window.addEventListener("beforeunload", saveDocumentState);
   setNavigationState();
+  updateMarkdownFolderNavigation();
   import(new URL("./vendor/pdfjs/pdf.min.mjs", document.baseURI).href)
     .then((library) => {
       pdfjsLib = library;

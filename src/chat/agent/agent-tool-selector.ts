@@ -77,18 +77,18 @@ export function probabilityOfToolRelevance(answer: JevAnswer | undefined): numbe
 }
 
 /**
- * Match a natural-language agent-creation request to the exact, supported
+ * Match an assistant-authored agent specification to the exact, supported
  * built-in tool names using Jev's typed decisions API.
  */
 export async function selectAgentTools(
-  userRequest: string,
+  agentSpecification: string,
   options: {
     threshold?: number;
     signal?: AbortSignal;
   } = {},
 ): Promise<AgentToolSelection[]> {
-  const request = userRequest.trim();
-  if (!request) throw new Error("A non-empty agent-creation request is required.");
+  const specification = agentSpecification.trim();
+  if (!specification) throw new Error("A non-empty agent specification is required.");
 
   const threshold = Math.max(0, Math.min(1,
     options.threshold ?? DEFAULT_AGENT_TOOL_RELEVANCE_THRESHOLD,
@@ -111,7 +111,7 @@ export async function selectAgentTools(
 
   const explicitlyRequested = new Set(
     AGENT_TOOL_CATALOG
-      .filter((candidate) => isExplicitlyRequested(candidate.name, request))
+      .filter((candidate) => isExplicitlyRequested(candidate.name, specification))
       .map((candidate) => candidate.name),
   );
 
@@ -119,7 +119,7 @@ export async function selectAgentTools(
   try {
     response = await getJevDecision({
       state: {
-        agent_creation_request: request,
+        agent_specification: specification,
         available_tools: AGENT_TOOL_CATALOG,
       },
       questions,

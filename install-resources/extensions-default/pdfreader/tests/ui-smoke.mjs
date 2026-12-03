@@ -20,7 +20,13 @@ for (const id of [
 ]) {
   assert.ok(actualIds.has(id), `reader includes ${id}`);
 }
-assert.match(html, /type="file" accept="application\/pdf,\.pdf"/, "the app opens PDFs using its native file picker");
+assert.match(html, /type="file" accept="application\/pdf,\.pdf,text\/markdown,\.md,\.markdown,text\/plain"/, "the app opens PDFs and Markdown using its native file picker");
+assert.ok(actualIds.has("markdown-content"), "reader includes its rendered Markdown document surface");
+assert.ok(actualIds.has("page-stage"), "reader keeps a separate PDF page surface");
+assert.match(html, /\.markdown-document \{[^}]*font-size:[^}]*line-height:[^}]*text-align:\s*start/, "Markdown has a readable document style");
+assert.match(html, /\.shell\.markdown-reading \.reader \{[^}]*height:\s*auto;\s*flex:\s*1 1 auto;[^}]*overflow:\s*hidden;/, "Markdown reading mode fills the app window without collapsing the reader");
+assert.match(html, /\.markdown-document \{[^}]*text-align:\s*start/, "Markdown prose follows its detected text direction");
+assert.match(html, /id="highlight-selection"/, "Markdown and PDF share the selection highlight action");
 assert.match(script, /file\.arrayBuffer\(\)/, "PDF input is read as binary data locally");
 assert.match(script, /pdf\.worker\.min\.mjs/, "the bundled PDF.js worker is configured");
 assert.match(script, /new pdfjsLib\.TextLayer/, "PDF text is rendered in a selectable overlay over the page canvas");
@@ -43,6 +49,27 @@ assert.match(script, /hashText\(textParts\.join\("\\n"\)\)/, "PDF text is hashed
 assert.match(script, /readingStoragePrefix/, "reading position and highlights use document-specific storage");
 assert.match(script, /renderSavedHighlights\(pageNumber\)/, "saved highlights render on their original PDF page");
 assert.match(script, /highlightSelectionButton\.addEventListener\("click", addSelectionHighlight\)/, "selected text can be toggled as a persistent highlight");
+assert.match(script, /function openMarkdownFile\(file, folderFiles = null, folderIndex = 0\)/, "the reader opens Markdown files directly and retains folder navigation context");
+assert.match(script, /renderMarkdown\(source\)/, "Markdown documents use the structured Markdown renderer");
+assert.match(script, /function decorateMarkdownHighlights\(\)/, "Markdown highlights are restored from local storage");
+assert.match(script, /function openMarkdownFolder\(files\)/, "the reader opens a selected folder as a Markdown book");
+assert.match(script, /PageDown/, "PageDown navigates to the next Markdown file");
+assert.match(script, /webkitRelativePath \|\| a.name/, "folder files retain their relative paths for ordering");
+assert.match(script, /numeric:true,sensitivity:"base"/, "folder navigation naturally sorts numbered Markdown filenames");
+assert.match(html, /webkitdirectory directory multiple/, "the reader provides folder selection for Markdown files");
+assert.match(html, /id="font-larger"/, "Markdown font size is adjustable");
+assert.match(html, /id="reading-theme"/, "Markdown reading theme can be changed");
+assert.match(html, /id="reading-font"/, "Markdown reading font can be changed");
+assert.match(html, /font-family:\s*"Vazirmatn"[^}]*font-weight:\s*100 900/, "Vazirmatn is bundled for Arabic-script reading");
+assert.match(html, /font-family:\s*"Literata"[^}]*font-weight:\s*400 900/, "Literata is bundled for Latin-script reading");
+assert.match(script, /font:readingFont\.value/, "selected reading font is persisted");
+assert.match(script, /markdownPosition.textContent = hasFolder/, "folder navigation displays the current Markdown file position");
+assert.match(script, /markdownContext: getMarkdownContext\(text\)/, "Markdown explanations receive local surrounding context");
+assert.match(script, /node\.dir = getTextDirection\(node\.textContent \|\| ""\)/, "each Markdown block resolves direction from its own text");
+assert.match(script, /return rtlLetters > otherLetters \? "rtl" : "ltr"/, "paragraph direction follows its dominant script when English terms are mixed into RTL text");
+assert.match(script, /function isolateLatinRuns\(block\)/, "Latin words and phrases are isolated inside RTL Markdown text");
+assert.match(script, /isolated\.dir = "ltr"/, "isolated mixed-script runs retain their correct left-to-right order");
+assert.match(html, /\.shell\.markdown-reading \.reader-actions \{[^}]*border:1px solid var\(--md-line\)/, "Markdown controls use a compact floating island like PDF controls");
 assert.match(html, /id="highlight-selection"[^>]*>\s*<svg/, "highlight action displays an icon instead of a text label");
 assert.match(script, /documentState\.highlights\.findIndex\(/, "clicking the same selected text finds its existing highlight");
 assert.match(script, /documentState\.highlights\.splice\(existingIndex, 1\)/, "clicking highlight again removes the existing highlight");
