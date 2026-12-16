@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { confirm } from '@tauri-apps/plugin-dialog';
-import { LoaderCircle } from 'lucide-react';
+import { LoaderCircle, Plus, RefreshCw, Upload } from 'lucide-react';
+import { IntegrationActions, IntegrationEmpty, IntegrationSearch } from '../../components/IntegrationControls';
 import { ResourceDeleteDialog } from '../../components/ResourceDeleteDialog';
 
 import { importMcpServers } from '../manager';
@@ -136,6 +137,8 @@ function formToDraft(form: FormState): { config: McpServerConfig; secrets: Recor
 
 export function McpPage() {
   const [servers, setServers] = useState<McpServerSummary[]>([]);
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState<string | null>(null);
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
@@ -431,18 +434,20 @@ export function McpPage() {
     [servers],
   );
 
+  const search = query.trim().toLocaleLowerCase();
+  const visibleServers = sortedServers.filter(({ config, status }) => {
+    const matchesStatus = statusFilter === 'all' ||
+      (statusFilter === 'disabled' ? !config.enabled : config.enabled && status === statusFilter);
+    return matchesStatus && [config.name, config.id, config.description ?? '', config.transport]
+      .some((value) => value.toLocaleLowerCase().includes(search));
+  });
+
   return (
-    <section className="mcp-page">
+    <section className="mcp-page integration-page">
       <header className="mcp-header">
         <div className="mcp-heading">
           <h1>MCP Servers</h1>
-          <p>
-            Add and connect Model Context Protocol servers. Select a server with{' '}
-            <code>/mcp</code> in chat when you want Mocu to use its tools for one
-            request. MCP access is never granted to agents automatically.
-            Importing a server never runs anything: connecting a stdio server starts a
-            local process and always asks for approval first.
-          </p>
+          <p>Connect tool servers and choose them in chat with <code>/mcp</code>.</p>
         </div>
 
         <div className="mcp-header-actions">
@@ -452,41 +457,60 @@ export function McpPage() {
             disabled={loading}
             onClick={() => void refresh()}
           >
-            Refresh
+            <RefreshCw size={16} aria-hidden="true" /> Refresh
           </button>
           <button
             type="button"
             className="mcp-button"
             onClick={() => {
+              setPageError(null);
               setImportWarnings([]);
               setShowImport(true);
             }}
           >
-            Import JSON
+            <Upload size={16} aria-hidden="true" /> Import JSON
           </button>
           <button
             type="button"
             className="mcp-button mcp-button--primary"
             onClick={openAdd}
           >
-            Add Server
+            <Plus size={16} aria-hidden="true" /> Add Server
           </button>
         </div>
       </header>
 
-      {pageError && <pre className="mcp-error">{pageError}</pre>}
+      <div className="integration-toolbar">
+        <IntegrationSearch label="Search servers" query={query} onChange={setQuery} resultLabel={loading ? undefined : `${visibleServers.length} found`} />
+        <label className="integration-filter">
+          <span>Status</span>
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+            <option value="all">All servers</option>
+            <option value="connected">Connected</option>
+            <option value="disconnected">Disconnected</option>
+            <option value="connecting">Connecting</option>
+            <option value="error">Needs attention</option>
+            <option value="disabled">Disabled</option>
+          </select>
+        </label>
+      </div>
+      <details className="integration-help">
+        <summary>How server access works</summary>
+        <p>Agents can use a server after you select it with <code>/mcp</code> in chat. Importing saves the settings. Connecting a local server starts a process after you approve it.</p>
+      </details>
+
+      {pageError && !showImport && !editorTarget && <pre className="mcp-error" role="alert">{pageError}</pre>}
       {loading && <p className="mcp-status">Loading MCP servers…</p>}
       {Object.keys(busyMessages).length > 0 && <div className="mcp-operation-status" role="status" aria-live="polite"><LoaderCircle size={16} />{Object.values(busyMessages)[0]}</div>}
 
-      {!loading && sortedServers.length === 0 && (
-        <p className="mcp-empty">
-          No MCP servers configured yet. Import an mcpServers JSON document or add a
-          server manually.
-        </p>
+      {!loading && visibleServers.length === 0 && (
+        <IntegrationEmpty title={sortedServers.length ? 'No matching servers' : 'No servers configured'}>
+          {!sortedServers.length && <button type="button" className="mcp-button mcp-button--primary" onClick={openAdd}>Add a server</button>}
+        </IntegrationEmpty>
       )}
 
       <div className="mcp-grid">
-        {sortedServers.map((summary) => {
+        {visibleServers.map((summary) => {
           const { config } = summary;
           const busy = busyIds.has(config.id);
           const tools = toolCache[config.id] ?? [];
@@ -495,53 +519,44 @@ export function McpPage() {
             <article key={config.id} className="mcp-card">
               <header className="mcp-card-header">
                 <h3>
-                  <span className={`mcp-status-dot mcp-status-dot--${summary.status}`} />
                   {config.name}
                 </h3>
-
                 <div className="mcp-card-badges">
-                  <span className="mcp-badge">{config.transport}</span>
-                  {!config.enabled && (
-                    <span className="mcp-badge mcp-badge--disabled">disabled</span>
-                  )}
+                  <span className="mcp-badge">{config.transport === 'stdio' ? 'Local' : 'Remote'}</span>
+                  <span className={`integration-status integration-status--${config.enabled ? summary.status : 'disabled'}`}>
+                    <span className={`mcp-status-dot mcp-status-dot--${config.enabled ? summary.status : 'disconnected'}`} aria-hidden="true" />
+                    {!config.enabled ? 'Disabled' : summary.status === 'error' ? 'Needs attention' : summary.status}
+                  </span>
                 </div>
               </header>
 
-              <p className="mcp-card-description">
-                {config.description?.trim() ||
-                  (config.transport === 'stdio'
-                    ? `${config.command} ${(config.args ?? []).join(' ')}`
-                    : config.url)}
-              </p>
+              {config.description?.trim() && (
+                <p className="mcp-card-description">{config.description}</p>
+              )}
 
-              <div className="mcp-card-meta">
-                <span>
-                  {summary.status === 'connected'
-                    ? `${summary.toolCount} tool${summary.toolCount === 1 ? '' : 's'}`
-                    : summary.status}
-                </span>
-                <span>
-                  tools {summary.capabilities.tools ? '✓' : '—'} · resources{' '}
-                  {summary.capabilities.resources ? '✓' : '—'} · prompts{' '}
-                  {summary.capabilities.prompts ? '✓' : '—'}
-                </span>
-              </div>
+              {summary.status === 'connected' && (
+                <div className="mcp-card-meta">
+                  <span>{summary.toolCount} {summary.toolCount === 1 ? 'tool' : 'tools'}</span>
+                  {summary.capabilities.resources && <span>Resources</span>}
+                  {summary.capabilities.prompts && <span>Prompts</span>}
+                </div>
+              )}
 
               {summary.error && <pre className="mcp-error">{summary.error}</pre>}
 
-              {config.notes && config.notes.length > 0 && (
-                <pre className="mcp-card-notes">{config.notes.join('\n')}</pre>
-              )}
-
               <div className="mcp-card-actions">
-                {summary.status !== 'connected' ? (
+                {!config.enabled ? (
+                  <button type="button" className="mcp-button mcp-button--small mcp-button--primary" disabled={busy} onClick={() => void handleToggleEnabled(summary)}>
+                    Enable
+                  </button>
+                ) : summary.status !== 'connected' ? (
                   <button
                     type="button"
                     className="mcp-button mcp-button--small mcp-button--primary"
-                    disabled={busy || !config.enabled}
+                    disabled={busy || summary.status === 'connecting'}
                     onClick={() => void handleTest(summary)}
                   >
-                    {busy ? 'Connecting…' : summary.status === 'error' ? 'Retry' : 'Connect'}
+                    {busy ? 'Connecting?' : summary.status === 'error' ? 'Retry connection' : 'Connect'}
                   </button>
                 ) : (
                   <button
@@ -554,41 +569,29 @@ export function McpPage() {
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  className="mcp-button mcp-button--small"
-                  disabled={busy}
-                  onClick={() => void handleToggleEnabled(summary)}
-                >
-                  {config.enabled ? 'Disable' : 'Enable'}
+                <button type="button" className="mcp-button mcp-button--small" disabled={busy} onClick={() => openEdit(summary)}>
+                  Edit server
                 </button>
-
-                <button
-                  type="button"
-                  className="mcp-button mcp-button--small"
-                  disabled={busy}
-                  onClick={() => openEdit(summary)}
-                >
-                  Edit
-                </button>
-
-                <button
-                  type="button"
-                  className="mcp-button mcp-button--small"
-                  disabled={busy}
-                  onClick={() => void handleLoadDiagnostics(summary)}
-                >
-                  Diagnostics
-                </button>
-
-                <button
-                  type="button"
-                  className="mcp-button mcp-button--small mcp-button--danger"
-                  disabled={busy}
-                  onClick={() => handleRemove(summary)}
-                >
-                  Remove
-                </button>
+                <IntegrationActions>
+                  {config.enabled && (
+                    <button type="button" className="mcp-button mcp-button--small" disabled={busy} onClick={() => void handleToggleEnabled(summary)}>
+                      Disable
+                    </button>
+                  )}
+                  <button type="button" className="mcp-button mcp-button--small" disabled={busy} onClick={() => void handleLoadDiagnostics(summary)}>
+                    Diagnostics
+                  </button>
+                  <button type="button" className="mcp-button mcp-button--small mcp-button--danger" disabled={busy} onClick={() => handleRemove(summary)}>
+                    Remove
+                  </button>
+                  <details className="integration-help">
+                    <summary>{config.transport === 'stdio' ? 'Command and notes' : 'Endpoint and notes'}</summary>
+                    <pre className="mcp-card-notes">{config.transport === 'stdio'
+                      ? [config.command, ...(config.args ?? [])].join(' ')
+                      : config.url}</pre>
+                    {!!config.notes?.length && <pre className="mcp-card-notes">{config.notes.join('\n')}</pre>}
+                  </details>
+                </IntegrationActions>
               </div>
 
               {diagnostics[config.id]?.length > 0 && (
@@ -602,6 +605,7 @@ export function McpPage() {
                   <button
                     type="button"
                     className="mcp-button mcp-button--small"
+                    aria-expanded={expandedTools.has(config.id)}
                     onClick={() => void handleToggleTools(summary)}
                   >
                     {expandedTools.has(config.id)
@@ -646,12 +650,14 @@ export function McpPage() {
       {/* Import modal */}
       {showImport && (
         <div className="mcp-modal-backdrop">
-          <div className="mcp-modal">
-            <h2>Import MCP servers</h2>
+          <div className="mcp-modal" role="dialog" aria-modal="true" aria-labelledby="mcp-import-title">
+            <h2 id="mcp-import-title">Import MCP servers</h2>
+            {pageError && <pre className="mcp-error" role="alert">{pageError}</pre>}
             <div className="mcp-field">
               <label htmlFor="mcp-import">mcpServers JSON</label>
               <textarea
                 id="mcp-import"
+                autoFocus
                 value={importText}
                 onChange={(event) => setImportText(event.target.value)}
                 placeholder={`{\n  "mcpServers": {\n    "chrome-devtools": {\n      "command": "npx",\n      "args": ["-y", "chrome-devtools-mcp@latest"]\n    },\n    "remote-tools": {\n      "transport": "streamable-http",\n      "url": "https://example.com/mcp"\n    }\n  }\n}`}
@@ -691,10 +697,11 @@ export function McpPage() {
       {/* Add / edit modal */}
       {editorTarget && (
         <div className="mcp-modal-backdrop">
-          <div className="mcp-modal">
-            <h2>
+          <div className="mcp-modal" role="dialog" aria-modal="true" aria-labelledby="mcp-editor-title">
+            <h2 id="mcp-editor-title">
               {editorTarget.mode === 'add' ? 'Add MCP server' : `Edit ${editorTarget.serverId}`}
             </h2>
+            {pageError && <pre className="mcp-error" role="alert">{pageError}</pre>}
 
             <div className="mcp-field-row">
               <div className="mcp-field">
@@ -714,6 +721,7 @@ export function McpPage() {
                 <label htmlFor="mcp-name">Display name</label>
                 <input
                   id="mcp-name"
+                  autoFocus
                   value={form.name}
                   onChange={(event) =>
                     setForm((current) => ({ ...current, name: event.target.value }))

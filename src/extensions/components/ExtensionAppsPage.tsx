@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { ArrowLeft, FileCode2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, FileCode2 } from "lucide-react";
+import { IntegrationEmpty, IntegrationSearch } from "../../components/IntegrationControls";
 import type { ExtensionManifest } from "../types/extension";
 
 import "./extension-apps.css";
@@ -55,7 +56,8 @@ const toAssetUrl = (filePath: string): string => {
   return `${origin}/${path}`;
 };
 
-export function ExtensionAppsPage() {
+export function ExtensionAppsPage({ onBrowseExtensions }: { onBrowseExtensions: () => void }) {
+  const [query, setQuery] = useState("");
   const [apps, setApps] = useState<AppLaunchItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -428,28 +430,54 @@ export function ExtensionAppsPage() {
     );
   }
 
+  const search = query.trim().toLocaleLowerCase();
+  const visibleApps = apps.filter((app) =>
+    [app.title, app.extensionName, app.description].some((value) => value.toLocaleLowerCase().includes(search)),
+  );
+
   return (
-    <section className="extension-apps-page">
+    <section className="extension-apps-page integration-page">
       <header className="extension-apps-heading">
-        <h1>Apps</h1>
-        <p>Extension apps run in an isolated frame. Mocu APIs require a manifest permission and your approval.</p>
+        <div>
+          <h1>Apps</h1>
+          <p>Open apps provided by your installed extensions.</p>
+        </div>
+        <button type="button" className="extension-apps-open integration-secondary-button" onClick={onBrowseExtensions}>Browse extensions</button>
       </header>
-      {loading ? <p className="extension-apps-status">Loading extension apps…</p> : null}
-      {error ? <p className="extension-apps-error" role="alert">{error}</p> : null}
-      {!loading && apps.length === 0 ? <p className="extension-apps-status">No installed extensions provide an app UI yet.</p> : null}
+      <div className="integration-toolbar">
+        <IntegrationSearch label="Search apps" query={query} onChange={setQuery} resultLabel={loading ? undefined : `${visibleApps.length} found`} />
+      </div>
+      {loading && <p className="extension-apps-status" role="status">Loading apps?</p>}
+      {error && <p className="extension-apps-error" role="alert">{error}</p>}
+      {!loading && !error && !visibleApps.length && (
+        <IntegrationEmpty title={search ? "No matching apps" : "No apps installed"}>
+          {!search && <p>Install an extension that includes an app to open it here.</p>}
+        </IntegrationEmpty>
+      )}
       <div className="extension-apps-grid">
-        {apps.map((app) => (
+        {visibleApps.map((app) => (
           <article className="extension-apps-card" key={app.extensionId}>
-            <span className="extension-apps-icon" aria-hidden="true"><FileCode2 size={23} /></span>
-            <h2>{app.title}</h2>
-            <p>{app.description || app.extensionName}</p>
-            {app.permissions.includes(FILESYSTEM_READ_PERMISSION) ? (
-              <span className="extension-apps-permission">filesystem.read declared</span>
-            ) : null}
-            {app.permissions.includes(FILESYSTEM_WRITE_PERMISSION) ? (
-              <span className="extension-apps-permission">filesystem.write declared</span>
-            ) : null}
-            <button type="button" className="extension-apps-open" onClick={() => void openApp(app)}>Open app</button>
+            <div className="integration-card-heading">
+              <span className="extension-apps-icon" aria-hidden="true"><FileCode2 size={22} /></span>
+              <div>
+                <h2>{app.title}</h2>
+                {app.extensionName !== app.title && <p>{app.extensionName}</p>}
+              </div>
+            </div>
+            {app.description && <p>{app.description}</p>}
+            {app.permissions.some((permission) => [SELECTION_PERMISSION, ...FILESYSTEM_FOLDER_PERMISSIONS].includes(permission)) && (
+              <details className="integration-help">
+                <summary>Access this app may request</summary>
+                <ul>
+                  {app.permissions.includes(SELECTION_PERMISSION) && <li>Read text you select in the app</li>}
+                  {app.permissions.includes(FILESYSTEM_READ_PERMISSION) && <li>Read files in a folder you share</li>}
+                  {app.permissions.includes(FILESYSTEM_WRITE_PERMISSION) && <li>Write files in a folder you share</li>}
+                </ul>
+              </details>
+            )}
+            <button type="button" className="extension-apps-open" onClick={() => void openApp(app)}>
+              Open app <ArrowUpRight size={15} aria-hidden="true" />
+            </button>
           </article>
         ))}
       </div>

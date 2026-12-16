@@ -1,0 +1,533 @@
+/* Shared visual language for the desktop surfaces. The avatar window stays transparent. */
+:root {
+  --mocu-font: "Segoe UI Variable", "Segoe UI", Inter, system-ui, sans-serif;
+  --mocu-canvas: #fafaf9;
+  --mocu-surface: #fff;
+  --mocu-subtle: #f2f3f1;
+  --mocu-border: #e6e7e4;
+  --mocu-border-strong: #d2d6d1;
+  --mocu-text: #202322;
+  --mocu-secondary: #404642;
+  --mocu-muted: #59615d;
+  --mocu-accent: #256553;
+  --mocu-accent-hover: #1c5142;
+  --mocu-accent-ink: #235847;
+  --mocu-accent-soft: #eaf3ee;
+  --mocu-accent-border: #cfe2d7;
+  --mocu-focus: #347c66;
+  --mocu-rail: #f6f7f5;
+  --mocu-rail-muted: #606862;
+  --mocu-rail-text: #383f3b;
+  --mocu-rail-hover: #edf0ec;
+  --mocu-rail-active: #e8ede8;
+  --mocu-card-radius: 16px;
+  --mocu-control-radius: 10px;
+  --mocu-card-shadow: 0 2px 6px #1d282108, 0 12px 30px #1d282107;
+  --mocu-dialog-shadow: 0 24px 70px #17231d29, 0 4px 12px #17231d0d;
+  --mocu-gutter: clamp(22px, 4vw, 56px);
+}
+
+.chat-page,
+.settings-page,
+.first-run-page,
+.first-run-settings-shell {
+  color: var(--mocu-text);
+  font-family: var(--mocu-font);
+  accent-color: var(--mocu-accent);
+}
+
+:is(.chat-page, .settings-page, .first-run-page, .first-run-settings-shell)
+  :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--mocu-focus);
+  outline-offset: 3px;
+}
+
+:is(.chat-page, .settings-page) ::selection {
+  color: var(--mocu-text);
+  background: #d9ebe1;
+}
+
+/* Navigation */
+.chat-sidebar {
+  flex-basis: 226px;
+  width: 226px;
+  color: var(--mocu-rail-text);
+  border: 0;
+  background: var(--mocu-rail);
+  border-inline-end: 1px solid var(--mocu-border);
+}
+
+.chat-sidebar-top {
+  justify-content: flex-start;
+  gap: 3px;
+  padding: 18px 12px 13px;
+}
+
+.chat-sidebar-brand {
+  flex: 1 1 auto;
+  gap: 10px;
+  padding: 2px;
+}
+
+.chat-sidebar-logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--mocu-accent-ink);
+  background: var(--mocu-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--mocu-accent-border);
+}
+
+.chat-sidebar-brand-name {
+  color: var(--mocu-text);
+  font-size: 19px;
+  font-weight: 720;
+  letter-spacing: -.04em;
+}
+
+.chat-sidebar-icon-button,
+.chat-sidebar-item-end-icon {
+  color: var(--mocu-rail-muted);
+}
+
+.chat-sidebar-icon-button:hover,
+.chat-sidebar-brand:hover,
+.chat-sidebar-chat-item:hover,
+.chat-sidebar-project-open:hover {
+  color: var(--mocu-text);
+  background: var(--mocu-rail-hover);
+}
+
+.chat-sidebar-main-nav {
+  gap: 3px;
+  padding: 6px 11px 15px;
+  scrollbar-color: var(--mocu-border-strong) transparent;
+}
+
+.chat-sidebar-main-nav::-webkit-scrollbar-thumb,
+.chat-sidebar-chats-list::-webkit-scrollbar-thumb {
+  background: var(--mocu-border-strong);
+}
+
+.chat-sidebar-item {
+  flex-shrink: 0;
+  height: 35px;
+  padding-inline: 10px;
+  border-radius: var(--mocu-control-radius);
+  color: var(--mocu-rail-text);
+  font-size: 13px;
+}
+
+.chat-sidebar-item:hover {
+  color: var(--mocu-text);
+  background: var(--mocu-rail-hover);
+}
+
+.chat-sidebar-item-active,
+.chat-sidebar-chat-item-active,
+.chat-sidebar-chat-item-active:hover {
+  color: var(--mocu-text);
+  background: var(--mocu-rail-active);
+}
+
+.chat-sidebar-item-active .chat-sidebar-item-icon,
+.chat-sidebar-item-active .chat-sidebar-item-end-icon {
+  color: var(--mocu-accent-ink);
+}
+
+.chat-sidebar-item-primary,
+.chat-sidebar-item-primary.chat-sidebar-item-active {
+  height: 40px;
+  margin-bottom: 5px;
+  color: var(--mocu-accent-ink);
+  background: var(--mocu-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--mocu-accent-border);
+  font-weight: 650;
+}
+
+.chat-sidebar-item-primary:hover {
+  background: #ddeee5;
+}
+
+.chat-sidebar-section-label {
+  margin: 16px 10px 4px;
+  color: var(--mocu-rail-muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+
+.chat-sidebar-chats-list {
+  border-inline-start-color: var(--mocu-border);
+}
+
+.chat-sidebar :is(.chat-sidebar-chats-empty, .chat-sidebar-project-icon) {
+  color: var(--mocu-rail-muted);
+}
+
+.chat-sidebar :is(.chat-sidebar-chat-open, .chat-sidebar-project-open, .chat-sidebar-agent-item),
+.chat-sidebar-chat-item:hover .chat-sidebar-chat-open,
+.chat-sidebar-chat-item-active .chat-sidebar-chat-open {
+  color: var(--mocu-rail-text);
+}
+
+.chat-sidebar :is(.chat-sidebar-chat-action, .chat-sidebar-project-delete) {
+  color: var(--mocu-rail-muted);
+}
+
+.chat-sidebar-chat-action:hover:not(:disabled) {
+  color: var(--mocu-text);
+  background: var(--mocu-rail-active);
+}
+
+.chat-sidebar-chat-edit-input {
+  border-color: var(--mocu-border-strong);
+  color: var(--mocu-text);
+  background: var(--mocu-surface);
+}
+
+.chat-sidebar-footer {
+  padding: 9px 11px 13px;
+  border-top: 1px solid var(--mocu-border);
+}
+
+.chat-sidebar-collapsed .chat-sidebar-section-label {
+  width: 22px;
+  height: 1px;
+  margin: 10px auto;
+  overflow: hidden;
+  color: transparent;
+  background: var(--mocu-border);
+}
+
+.chat-sidebar-collapsed .chat-sidebar-top .chat-sidebar-search-icon {
+  display: flex;
+}
+
+/* Conversation search */
+.chat-search-dialog {
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(560px, calc(100dvh - 48px));
+  margin: min(12vh, 90px) auto auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--mocu-border);
+  border-radius: 20px;
+  color: var(--mocu-text);
+  background: var(--mocu-surface);
+  box-shadow: var(--mocu-dialog-shadow);
+}
+
+.chat-search-dialog::backdrop {
+  background: #17231d60;
+  backdrop-filter: blur(3px);
+}
+
+.chat-search-content { display: flex; flex-direction: column; max-height: inherit; padding: 16px; }
+.chat-search-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.chat-search-header h2 { margin: 0; font-size: 17px; font-weight: 700; }
+.chat-search-header button { display: grid; width: 32px; height: 32px; border-radius: 8px; color: var(--mocu-muted); place-items: center; }
+.chat-search-field { display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 1px solid var(--mocu-border-strong); border-radius: var(--mocu-control-radius); color: var(--mocu-muted); }
+.chat-search-field:focus-within { border-color: var(--mocu-focus); box-shadow: 0 0 0 3px var(--mocu-accent-soft); }
+.chat-search-field input { width: 100%; min-width: 0; height: 43px; outline: none; color: var(--mocu-text); background: transparent; }
+.chat-search-field input:focus-visible { outline: none; }
+.chat-search-results { min-height: 0; overflow: auto; margin: 11px -4px 0; padding: 4px; }
+.chat-search-results button { display: grid; width: 100%; grid-template-columns: 16px minmax(0, 1fr) 15px; align-items: center; gap: 11px; padding: 11px; border-radius: 9px; color: var(--mocu-secondary); text-align: start; }
+.chat-search-results button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-search-results button:hover,
+.chat-search-header button:hover { color: var(--mocu-accent-ink); background: var(--mocu-accent-soft); }
+.chat-search-results p { margin: 12px 8px; color: var(--mocu-muted); font-size: 13px; }
+
+/* Home and project library */
+.project-landing {
+  padding: clamp(24px, 5vh, 48px) var(--mocu-gutter) 40px;
+  background: var(--mocu-canvas);
+}
+
+.project-landing-content { width: min(100%, 1120px); margin-block: 0 auto; }
+
+.project-landing-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(25px, 5vw, 49px);
+  border: 1px solid var(--mocu-border);
+  border-radius: 24px;
+  color: var(--mocu-text);
+  background: linear-gradient(115deg, var(--mocu-surface) 24%, #edf4ef 100%);
+  box-shadow: var(--mocu-card-shadow);
+}
+
+.project-landing-hero::after {
+  position: absolute;
+  z-index: -1;
+  inset: -125px -55px auto auto;
+  width: 385px;
+  aspect-ratio: 1;
+  border: 1px solid #69988232;
+  border-radius: 50%;
+  box-shadow: 0 0 0 35px #69988216, 0 0 0 71px #6998820e, 0 0 0 107px #69988208;
+  content: "";
+  pointer-events: none;
+}
+
+.project-landing-hero .project-landing-mark { width: 42px; height: 42px; color: var(--mocu-accent-ink); background: var(--mocu-accent-soft); border: 1px solid var(--mocu-accent-border); border-radius: 12px; }
+.project-landing-hero h1 { margin: 18px 0 9px; color: var(--mocu-text); font-size: clamp(34px, 5vw, 60px); font-weight: 710; letter-spacing: -.057em; }
+.project-landing-hero p { color: var(--mocu-muted); font-size: 14px; }
+.project-landing-choice-grid { margin-top: 18px; }
+.landing-choice { min-height: 109px; align-items: center; border-color: var(--mocu-border); border-radius: var(--mocu-card-radius); background: var(--mocu-surface); box-shadow: var(--mocu-card-shadow); }
+.landing-choice:hover { border-color: var(--mocu-accent-border); box-shadow: 0 10px 25px #24362c14; transform: translateY(-2px); }
+.landing-choice .landing-choice-icon,
+.landing-choice-project .landing-choice-icon,
+.chat-card-icon,
+.project-card-icon,
+.project-empty-icon { color: var(--mocu-accent-ink); background: var(--mocu-accent-soft); }
+.landing-choice-copy strong { color: var(--mocu-text); font-weight: 710; }
+.landing-choice-copy > span:last-child { color: var(--mocu-muted); }
+.landing-choice-arrow,
+.project-card-arrow { color: var(--mocu-accent-ink); }
+.project-library-heading h2 { color: var(--mocu-text); font-weight: 700; }
+.project-library-heading h2 span { color: var(--mocu-accent-ink); background: var(--mocu-accent-soft); }
+
+/* App pages */
+:is(.skills-page, .docs-page, .agents-page, .notes-page, .mcp-page, .extensions-page,
+    .extension-apps-page, .schedule-page, .settings-page, .first-run-page) {
+  color: var(--mocu-text);
+  background: var(--mocu-canvas);
+  scrollbar-color: var(--mocu-border-strong) transparent;
+}
+
+:is(.skills-page-header, .docs-page-header, .agents-page-header, .notes-page-header,
+    .mcp-header, .extensions-header, .schedule-page-header, .settings-header) {
+  border-color: var(--mocu-border);
+}
+
+:is(.skills-page-header, .docs-page-header, .agents-page-header, .notes-page-header,
+    .mcp-heading, .extensions-heading, .extension-apps-heading, .schedule-page-header,
+    .settings-header) :is(h1, .settings-title) {
+  color: var(--mocu-text);
+  font-size: clamp(29px, 3.6vw, 44px);
+  font-weight: 710;
+  letter-spacing: -.045em;
+  line-height: 1.16;
+}
+
+:is(.settings-subtitle, .skills-page-subtitle, .docs-page-subtitle, .notes-page-subtitle,
+    .extensions-heading p, .mcp-heading p, .extension-apps-heading p,
+    .agents-page-header p:last-child) {
+  color: var(--mocu-muted);
+}
+
+:is(.settings-card, .skill-card, .docs-card, .notes-card, .agent-card, .extensions-card,
+    .mcp-card, .extension-apps-card, .schedule-calendar-card, .schedule-day-panel,
+    .schedule-logs-section, .chat-library-card, .project-library-card, .first-run-card) {
+  border-color: var(--mocu-border);
+  border-radius: var(--mocu-card-radius);
+  background: var(--mocu-surface);
+  box-shadow: var(--mocu-card-shadow);
+}
+
+:is(.skill-card, .docs-card, .notes-card, .agent-card, .extensions-card, .mcp-card, .extension-apps-card,
+    .chat-library-card, .project-library-card):hover {
+  border-color: var(--mocu-accent-border);
+}
+
+:is(.skill-primary-button, .docs-primary-button, .notes-primary-button, .extensions-button.is-primary,
+    .mcp-button--primary, .extension-apps-open, .extension-apps-consent button.is-primary,
+    .settings-button-primary, .project-create-button, .first-run-primary) {
+  border-color: var(--mocu-accent);
+  border-radius: var(--mocu-control-radius);
+  color: white;
+  background: var(--mocu-accent);
+  font-weight: 650;
+}
+
+:is(.skill-primary-button, .docs-primary-button, .notes-primary-button, .extensions-button.is-primary,
+    .mcp-button--primary, .extension-apps-open, .extension-apps-consent button.is-primary,
+    .settings-button-primary, .project-create-button, .first-run-primary):hover:not(:disabled) {
+  border-color: var(--mocu-accent-hover);
+  color: white;
+  background: var(--mocu-accent-hover);
+}
+
+:is(.settings-input, .skills-search, .docs-search, .notes-search, .extensions-config-field input,
+    .mcp-field input, .mcp-field select, .mcp-field textarea, .project-form-field input,
+    .project-form-field textarea, .project-location-picker) {
+  border-color: var(--mocu-border-strong);
+  border-radius: var(--mocu-control-radius);
+  color: var(--mocu-text);
+  background: var(--mocu-surface);
+}
+
+:is(.settings-input, .skills-search, .docs-search, .notes-search, .extensions-config-field input,
+    .mcp-field input, .mcp-field select, .mcp-field textarea, .project-form-field input,
+    .project-form-field textarea):focus-within {
+  border-color: var(--mocu-focus);
+  box-shadow: 0 0 0 3px var(--mocu-accent-soft);
+}
+
+:is(.project-create-modal, .project-delete-dialog, .mcp-modal, .schedule-editor-modal,
+    .extension-apps-consent, .chat-delete-dialog, .resource-delete-dialog) {
+  border-color: var(--mocu-border);
+  border-radius: 20px;
+  color: var(--mocu-text);
+  background: var(--mocu-surface);
+  box-shadow: var(--mocu-dialog-shadow);
+}
+
+.settings-header { padding-top: clamp(22px, 5vh, 39px); }
+.settings-card { padding: clamp(15px, 2vw, 22px); }
+.settings-card-title { color: var(--mocu-text); font-weight: 700; }
+.settings-label,
+.settings-card-description { color: var(--mocu-muted); }
+.settings-footer { border-color: var(--mocu-border); background: var(--mocu-surface); }
+.schedule-calendar-day-selected { background: var(--mocu-accent-soft); box-shadow: inset 0 0 0 1px var(--mocu-accent-border); }
+.extension-apps-toolbar { border-color: var(--mocu-border); background: var(--mocu-surface); }
+
+/* Conversation */
+.chat-main,
+.chat-conversation-layout { background: var(--mocu-canvas); }
+
+.chat-conversation-layout { gap: 12px; padding-inline-end: 12px; }
+
+.chat-conversation-main { background: var(--mocu-surface); }
+
+.chat-header {
+  min-height: 57px;
+  padding-inline: clamp(15px, 3vw, 34px);
+  border-bottom: 1px solid var(--mocu-border);
+  background: var(--mocu-surface);
+}
+
+.chat-header-title { color: var(--mocu-text); font-weight: 700; }
+.chat-project-context { color: var(--mocu-muted); }
+.chat-input-shell { padding-inline: clamp(10px, 2.8vw, 27px); }
+.chat-composer { border-color: var(--mocu-border-strong); border-radius: 20px; box-shadow: var(--mocu-card-shadow); }
+.chat-composer:focus-within { border-color: var(--mocu-focus); box-shadow: 0 0 0 3px var(--mocu-accent-soft), var(--mocu-card-shadow); }
+.chat-composer textarea:focus-visible { outline: none; }
+.send-button:not(:disabled):not(.send-button--stop) { color: white; background: var(--mocu-accent); }
+.send-button:not(:disabled):not(.send-button--stop):hover { background: var(--mocu-accent-hover); }
+.model-selector-menu { border-color: var(--mocu-border); box-shadow: var(--mocu-dialog-shadow); }
+
+@media (max-width: 820px) {
+  .chat-sidebar:not(.chat-sidebar-collapsed) { flex-basis: 190px; width: 190px; }
+  .project-landing-choice-grid { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  .landing-choice { min-height: 88px; }
+  .chat-conversation-layout { gap: 8px; padding-inline-end: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.landing-choice, .chat-sidebar-item, .chat-composer, .model-selector-menu) {
+    animation: none;
+    transition: none;
+  }
+
+  .landing-choice:hover { transform: none; }
+}
+
+.settings-section-nav {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 5px;
+  width: min(100%, 910px);
+  margin: 0 auto;
+  padding: 8px 26px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--mocu-border);
+  scrollbar-width: thin;
+}
+
+.settings-section-nav button {
+  flex: 0 0 auto;
+  padding: 7px 11px;
+  border-radius: 8px;
+  color: var(--mocu-muted);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.settings-section-nav button:hover,
+.settings-section-nav button:focus-visible {
+  color: var(--mocu-accent-ink);
+  background: var(--mocu-accent-soft);
+}
+
+.settings-section [data-settings-section] { scroll-margin-block-start: 16px; }
+.settings-section [data-settings-section]:focus { color: var(--mocu-accent-ink); }
+
+:is(.agents-install-button, .schedule-new-button, .schedule-save-button) {
+  border-color: var(--mocu-accent);
+  color: #fff;
+  background: var(--mocu-accent);
+  box-shadow: none;
+}
+
+:is(.agents-install-button, .schedule-new-button, .schedule-save-button):hover:not(:disabled) {
+  background: var(--mocu-accent-hover);
+}
+
+:is(.agents-edit-modal, .extension-interaction-card) {
+  border-color: var(--mocu-border);
+  border-radius: var(--mocu-card-radius);
+}
+
+:is(.skill-card-icon, .agent-card-icon, .extensions-card-badge, .extension-apps-icon) {
+  color: var(--mocu-accent-ink);
+  background: var(--mocu-accent-soft);
+}
+
+.extensions-tabs { border-color: var(--mocu-border); }
+.extensions-tab.is-active { color: var(--mocu-accent-ink); border-color: var(--mocu-accent); }
+
+.chat-box-empty .chat-box-empty-title { color: var(--mocu-text); font-weight: 700; }
+.chat-box-empty .chat-box-empty-description { color: var(--mocu-muted); }
+
+:is(.focus-panel, .step-workflow-panel, .tool-activity-feed) {
+  border-color: var(--mocu-border);
+  border-radius: var(--mocu-card-radius);
+}
+
+@media (max-width: 720px) {
+  .settings-section-nav { padding-inline: 14px; }
+  .project-landing { padding-inline: 17px; }
+}
+
+.chat-sidebar-chats-group,
+.chat-sidebar-section-label { flex-shrink: 0; }
+
+.chat-box-empty .chat-box-empty-icon {
+  border-color: var(--mocu-accent-border);
+  color: var(--mocu-accent-ink);
+  background: var(--mocu-accent-soft);
+  box-shadow: var(--mocu-card-shadow);
+}
+
+.chat-input-disclaimer { color: var(--mocu-muted); }
+
+.chat-input-disclaimer kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--mocu-border);
+  border-radius: 4px;
+  background: var(--mocu-subtle);
+  font-size: 10px;
+}
+
+.schedule-layout { grid-template-columns: minmax(0, 1.65fr) minmax(225px, .85fr); }
+
+.schedule-calendar-day-today .schedule-day-number { background: var(--mocu-accent); }
+
+:is(.schedule-page-eyebrow, .schedule-empty-day svg, .schedule-empty-logs svg, .schedule-empty-day button) {
+  color: var(--mocu-accent-ink);
+}
+
+.schedule-icon-button {
+  border-color: var(--mocu-accent-border);
+  color: var(--mocu-accent-ink);
+  background: var(--mocu-accent-soft);
+}
+
+@media (max-width: 860px) {
+  .schedule-layout { grid-template-columns: minmax(0, 1fr); }
+}

@@ -6,7 +6,6 @@ import {
   Folder,
   FolderPlus,
   MessageCircle,
-  Plus,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -122,24 +121,18 @@ export function ProjectLanding({
 
   return (
     <section className="project-landing" aria-labelledby="landing-title">
-      <div className="project-landing-orb project-landing-orb-one" aria-hidden="true" />
-      <div className="project-landing-orb project-landing-orb-two" aria-hidden="true" />
 
       <div className="project-landing-content">
-        <div className="project-landing-eyebrow">
-          <span className="project-landing-mark"><Sparkles size={14} /></span>
-          YOUR SPACE TO THINK & MAKE
-        </div>
-        <h1 id="landing-title">What would you like<br />to work on today?</h1>
-        <p className="project-landing-intro">
-          Start with a quick conversation, or give your work a dedicated project space.
-        </p>
+        <header className="project-landing-hero">
+          <span className="project-landing-mark" aria-hidden="true"><Sparkles size={21} /></span>
+          <h1 id="landing-title">Your workspace</h1>
+          <p className="project-landing-intro">Start a conversation or open a project to work with your files.</p>
+        </header>
 
         <div className="project-landing-choice-grid">
           <button className="landing-choice landing-choice-chat" type="button" onClick={onStartChat}>
             <span className="landing-choice-icon"><MessageCircle size={21} /></span>
             <span className="landing-choice-copy">
-              <span className="landing-choice-kicker">QUICK & FLEXIBLE</span>
               <strong>Start a chat</strong>
               <span>Ask anything, brainstorm, or get help with a one-off task.</span>
             </span>
@@ -149,7 +142,6 @@ export function ProjectLanding({
           <button className="landing-choice landing-choice-project" type="button" onClick={() => { setError(''); setIsCreateOpen(true); }}>
             <span className="landing-choice-icon"><FolderPlus size={21} /></span>
             <span className="landing-choice-copy">
-              <span className="landing-choice-kicker">BUILT AROUND YOUR FILES</span>
               <strong>Create a project</strong>
               <span>Keep conversations, context, and project memory together.</span>
             </span>
@@ -160,7 +152,6 @@ export function ProjectLanding({
         <div className="project-landing-library chat-landing-library">
           <div className="project-library-heading">
             <div>
-              <span className="project-section-eyebrow">RECENT CONVERSATIONS</span>
               <h2>Your chats <span>{chats.length}</span></h2>
             </div>
           </div>
@@ -178,7 +169,6 @@ export function ProjectLanding({
                   <span className="chat-card-icon"><MessageCircle size={18} /></span>
                   <span className="chat-card-content">
                     <strong>{chat.title}</strong>
-                    <span>Continue this conversation</span>
                   </span>
                   <ArrowUpRight className="project-card-arrow" size={17} />
                 </button>
@@ -188,7 +178,6 @@ export function ProjectLanding({
             <div className="chat-library-empty">
               <span className="chat-card-icon"><MessageCircle size={17} /></span>
               <span><strong>No chats yet</strong><small>Start a chat and it will show up here.</small></span>
-              <button type="button" onClick={onStartChat}>Start a chat</button>
             </div>
           )}
         </div>
@@ -196,7 +185,6 @@ export function ProjectLanding({
         <div className="project-landing-library">
           <div className="project-library-heading">
             <div>
-              <span className="project-section-eyebrow">PICK UP WHERE YOU LEFT OFF</span>
               <h2>Your projects <span>{projects.length}</span></h2>
             </div>
             <button type="button" className="project-open-existing" onClick={() => void handleOpenExisting()} disabled={isBusy}>
@@ -229,15 +217,10 @@ export function ProjectLanding({
             <div className="project-library-empty">
               <span className="project-empty-icon"><Folder size={18} /></span>
               <span><strong>No projects yet</strong><small>Create a project or open a folder you already work in.</small></span>
-              <button type="button" onClick={() => { setError(''); setIsCreateOpen(true); }} aria-label="Create your first project"><Plus size={17} /></button>
             </div>
           )}
         </div>
 
-        <div className="project-landing-footnote">
-          <span className="landing-footnote-dot" />
-          <span>Project files stay on your device. Mocu never moves or deletes your work.</span>
-        </div>
       </div>
 
       {isCreateOpen ? (
@@ -248,7 +231,6 @@ export function ProjectLanding({
             <header className="project-modal-header">
               <span className="project-modal-icon"><FolderPlus size={20} /></span>
               <button className="project-modal-close" type="button" onClick={closeCreate} disabled={isBusy} aria-label="Close"><X size={18} /></button>
-              <span className="project-section-eyebrow">A HOME FOR YOUR WORK</span>
               <h2 id="project-modal-title">Create a project</h2>
               <p>Mocu will create a new folder for this project and keep its chat and memory there.</p>
             </header>

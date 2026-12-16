@@ -1,5 +1,7 @@
 // src/services/ai/model-catalog.ts
 
+import { isTauri } from "@tauri-apps/api/core";
+import { getChatGptStatus } from "./chatgpt-account";
 import { readSettings } from "../../store";
 
 export type GatewayReasoningEffort =
@@ -62,6 +64,10 @@ export const getMainGatewayBaseUrl = (
 
 /** The configured model used by the main chat and project agents by default. */
 export const getMainAgentDefaultModel = async (): Promise<string> => {
+  if (isTauri()) {
+    const { model } = await getChatGptStatus();
+    if (model) return model;
+  }
   const config = await readSettings();
 
   return config.llmModel.trim();
@@ -222,6 +228,10 @@ export const parseGatewayModels = (
  */
 export const listGatewayModels =
   async (): Promise<GatewayModel[]> => {
+    if (isTauri()) {
+      const { model, models } = await getChatGptStatus();
+      if (model) return models.map(({ slug, display_name }) => ({ id: slug, name: display_name }));
+    }
     const config =
       await readSettings();
 

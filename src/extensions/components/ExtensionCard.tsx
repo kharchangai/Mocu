@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { LoaderCircle } from "lucide-react";
+import { ChevronDown, LoaderCircle, Settings2 } from "lucide-react";
+
+import { IntegrationActions } from "../../components/IntegrationControls";
 
 import type {
   ExtensionConfigField,
@@ -205,9 +207,11 @@ export function ExtensionCard({
           <button
             type="button"
             className="extensions-config-toggle"
+            aria-expanded={settingsOpen}
             onClick={() => setSettingsOpen((open) => !open)}
           >
-            {settingsOpen ? "▾" : "▸"} Settings
+            <Settings2 size={15} aria-hidden="true" /> {settingsOpen ? "Hide configuration" : "Configure"}
+            <ChevronDown size={14} aria-hidden="true" />
           </button>
 
           {settingsOpen && (
@@ -272,7 +276,7 @@ export function ExtensionCard({
                 <button
                   type="button"
                   className="extensions-button is-primary"
-                  disabled={configBusy}
+                  disabled={configBusy || !configLoaded}
                   onClick={() => void handleSaveConfig()}
                 >
                   {configBusy ? "Saving…" : "Save settings"}
@@ -304,20 +308,10 @@ export function ExtensionCard({
             {updateBusy ? <><LoaderCircle size={14} /> Updating…</> : `Update to ${updateVersion ?? "new version"}`}
           </button>
         )}
-        <button
-          type="button"
-          className="extensions-button"
-          onClick={() => void handleOpenLog()}
-        >
-          View diagnostics
-        </button>
-        <button
-          type="button"
-          className="extensions-button is-danger"
-          onClick={handleUninstall}
-        >
-          Uninstall
-        </button>
+        <IntegrationActions>
+          <button type="button" className="extensions-button" onClick={() => void handleOpenLog()}>View diagnostics</button>
+          <button type="button" className="extensions-button is-danger" onClick={handleUninstall}>Uninstall</button>
+        </IntegrationActions>
       </div>
 
       {error && <pre className="extensions-error">{error}</pre>}

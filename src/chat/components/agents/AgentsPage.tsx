@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { Bot, Download, LoaderCircle, Pencil, RefreshCw, Trash2, Upload, X } from 'lucide-react';
+import { IntegrationActions, IntegrationEmpty, IntegrationSearch } from '../../../components/IntegrationControls';
 import { ResourceDeleteDialog } from '../../../components/ResourceDeleteDialog';
 import { listAvailableAgents, type AvailableAgent } from '../../agent/agent-loader';
 import type { AgentDefinition } from '../../agent/agent-definition-parser';
@@ -10,6 +11,7 @@ import {
   installAgentPackage,
   saveEditedAgent,
 } from '../../agent/agent-storage';
+import { listGatewayModels, type GatewayModel } from '../../../services/ai/model-catalog';
 import './agents.css';
 
 type AgentForm = {
@@ -60,6 +62,8 @@ function getError(error: unknown): string {
 }
 
 export function AgentsPage() {
+  const [modelSuggestions, setModelSuggestions] = useState<GatewayModel[]>([]);
+  const [query, setQuery] = useState('');
   const [agents, setAgents] = useState<AvailableAgent[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -83,6 +87,17 @@ export function AgentsPage() {
   }, []);
 
   useEffect(() => { void loadAgents(); }, [loadAgents]);
+
+  useEffect(() => {
+    if (!editing) return;
+    let active = true;
+    setModelSuggestions([]);
+    void listGatewayModels().then(
+      (models) => { if (active) setModelSuggestions(models); },
+      () => { if (active) setModelSuggestions([]); },
+    );
+    return () => { active = false; };
+  }, [editing]);
 
   const installAgent = async () => {
     setError(null);
@@ -190,13 +205,17 @@ export function AgentsPage() {
     }
   };
 
+  const search = query.trim().toLocaleLowerCase();
+  const visibleAgents = agents.filter((agent) =>
+    [agent.agentName, agent.description, agent.llm ?? ''].some((value) => value.toLocaleLowerCase().includes(search)),
+  );
+
   return (
-    <section className="agents-page">
+    <section className="agents-page integration-page">
       <header className="agents-page-header">
         <div>
-          <p className="agents-page-eyebrow">Specialists</p>
           <h1>Agents</h1>
-          <p>Manage saved agents or install an agent package from a ZIP file.</p>
+          <p>Find your agents and edit their instructions, models and tools.</p>
         </div>
         <div className="agents-page-header-actions">
           <button type="button" className="agents-install-button" onClick={() => void installAgent()} disabled={busy}>
@@ -208,35 +227,44 @@ export function AgentsPage() {
         </div>
       </header>
 
-      {error ? <p className="agents-message agents-message-error" role="alert">{error}</p> : null}
+      <div className="integration-toolbar">
+        <IntegrationSearch label="Search agents" query={query} onChange={setQuery} resultLabel={isLoading ? undefined : `${visibleAgents.length} found`} />
+      </div>
+
+      {error && !editing ? <p className="agents-message agents-message-error" role="alert">{error}</p> : null}
       {notice ? <p className="agents-message agents-message-success" role="status">{notice}</p> : null}
       {busyMessage ? <p className="agents-operation-status" role="status" aria-live="polite"><LoaderCircle size={15} />{busyMessage}</p> : null}
       {isLoading ? (
         <p className="agents-message">Loading agents...</p>
-      ) : agents.length === 0 ? (
-        <div className="agents-empty-state">
-          <Bot size={28} />
-          <h2>No agents yet</h2>
-          <p>Install an agent from a ZIP package to get started.</p>
-        </div>
+      ) : visibleAgents.length === 0 ? (
+        <IntegrationEmpty title={search ? 'No matching agents' : 'No agents installed'}>
+          {!search && (
+            <button type="button" className="agents-install-button" onClick={() => void installAgent()} disabled={busy}>
+              <Upload size={15} aria-hidden="true" /> Install agent ZIP
+            </button>
+          )}
+        </IntegrationEmpty>
       ) : (
         <div className="agents-grid">
-          {agents.map((agent) => (
+          {visibleAgents.map((agent) => (
             <article className="agent-card" key={agent.path}>
-              <div className="agent-card-icon"><Bot size={18} /></div>
-              <div className="agent-card-content">
+              <div className="integration-card-heading">
+                <div className="agent-card-icon"><Bot size={19} aria-hidden="true" /></div>
                 <h2>{agent.agentName}</h2>
-                <p>{agent.description}</p>
-                <div className="agent-card-meta">
-                  <span>{agent.skills.length} skills</span>
-                  <span>{agent.extensions.length} extensions</span>
-                  <span>{agent.agents.length} child agents</span>
-                </div>
-                <div className="agent-card-actions">
-                  <button type="button" onClick={() => beginEdit(agent)} disabled={busy} aria-label={`Edit ${agent.agentName}`}><Pencil size={14} /> Edit</button>
-                  <button type="button" className="agent-delete-button" onClick={() => void removeAgent(agent)} disabled={busy} aria-label={`Delete ${agent.agentName}`}><Trash2 size={14} /> Delete</button>
-                  <button type="button" className="agent-export-button" onClick={() => void exportAgent(agent)} aria-label={`Export ${agent.agentName}`} title="Export agent package"><Download size={14} /> Export ZIP</button>
-                </div>
+              </div>
+              {agent.description && <p>{agent.description}</p>}
+              <div className="agent-card-meta">
+                <span className="integration-chip" title={agent.llm ?? undefined}>{agent.llm ?? 'Default model'}</span>
+                {agent.skills.length > 0 && <span>{agent.skills.length} {agent.skills.length === 1 ? 'skill' : 'skills'}</span>}
+                {agent.extensions.length > 0 && <span>{agent.extensions.length} {agent.extensions.length === 1 ? 'extension' : 'extensions'}</span>}
+                {agent.agents.length > 0 && <span>{agent.agents.length} {agent.agents.length === 1 ? 'child agent' : 'child agents'}</span>}
+              </div>
+              <div className="agent-card-actions">
+                <button type="button" className="integration-primary-button" onClick={() => beginEdit(agent)} disabled={busy} aria-label={`Edit ${agent.agentName}`}><Pencil size={14} aria-hidden="true" /> Edit agent</button>
+                <IntegrationActions>
+                  <button type="button" className="agent-export-button" onClick={() => void exportAgent(agent)} aria-label={`Export ${agent.agentName}`}><Download size={14} aria-hidden="true" /> Export ZIP</button>
+                  <button type="button" className="agent-delete-button" onClick={() => void removeAgent(agent)} disabled={busy} aria-label={`Delete ${agent.agentName}`}><Trash2 size={14} aria-hidden="true" /> Delete</button>
+                </IntegrationActions>
               </div>
             </article>
           ))}
@@ -245,21 +273,29 @@ export function AgentsPage() {
 
       {editing ? (
         <div className="agents-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setEditing(null); }}>
-          <form className="agents-edit-modal" onSubmit={(event) => void saveEdit(event)}>
+          <form className="agents-edit-modal" role="dialog" aria-modal="true" aria-labelledby="edit-agent-title" onSubmit={(event) => void saveEdit(event)}>
             <header>
-              <div><p className="agents-page-eyebrow">Agent settings</p><h2>Edit agent</h2></div>
+              <h2 id="edit-agent-title">Edit agent</h2>
               <button type="button" className="agents-modal-close" onClick={() => setEditing(null)} disabled={busy} aria-label="Close"><X size={18} /></button>
             </header>
-            <label>Agent name<input value={form.agentName} onChange={(event) => updateForm('agentName', event.target.value)} required /></label>
+            {error && <p className="agents-message agents-message-error" role="alert">{error}</p>}
+            <label>Agent name<input autoFocus value={form.agentName} onChange={(event) => updateForm('agentName', event.target.value)} required /></label>
             <label>Description<textarea rows={2} value={form.description} onChange={(event) => updateForm('description', event.target.value)} /></label>
             <label>Main instruction<textarea rows={7} value={form.mainInstruction} onChange={(event) => updateForm('mainInstruction', event.target.value)} required /></label>
-            <div className="agents-edit-fields">
-              <label>Child agents (comma-separated)<input value={form.agents} onChange={(event) => updateForm('agents', event.target.value)} /></label>
-              <label>Skills (comma-separated)<input value={form.skills} onChange={(event) => updateForm('skills', event.target.value)} /></label>
-              <label>Tools (comma-separated)<input value={form.tools} onChange={(event) => updateForm('tools', event.target.value)} /></label>
-              <label>Extensions (comma-separated)<input value={form.extensions} onChange={(event) => updateForm('extensions', event.target.value)} /></label>
-              <label>Model (optional)<input value={form.llm} onChange={(event) => updateForm('llm', event.target.value)} /></label>
-            </div>
+            <label>Model <input value={form.llm} placeholder="Use the default model" list="agent-model-options" onChange={(event) => updateForm('llm', event.target.value)} /></label>
+            <datalist id="agent-model-options">
+              {modelSuggestions.map((model) => <option key={model.id} value={model.id} label={model.name} />)}
+            </datalist>
+            <details className="integration-help">
+              <summary>Skills, tools and other resources</summary>
+              <p>Separate multiple names with commas.</p>
+              <div className="agents-edit-fields">
+                <label>Child agents<input value={form.agents} onChange={(event) => updateForm('agents', event.target.value)} /></label>
+                <label>Skills<input value={form.skills} onChange={(event) => updateForm('skills', event.target.value)} /></label>
+                <label>Tools<input value={form.tools} onChange={(event) => updateForm('tools', event.target.value)} /></label>
+                <label>Extensions<input value={form.extensions} onChange={(event) => updateForm('extensions', event.target.value)} /></label>
+              </div>
+            </details>
             <footer>
               <button type="button" className="agents-cancel-button" onClick={() => setEditing(null)} disabled={busy}>Cancel</button>
               <button type="submit" className="agents-install-button" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>

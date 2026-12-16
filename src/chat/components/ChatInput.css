@@ -1441,3 +1441,47 @@
     text-align: left;
   }
 }
+
+.model-selector-button--chatgpt {
+  max-width: min(250px, 42vw);
+  gap: 7px;
+  padding-inline: 8px;
+  color: #1d4936;
+  background: #edf7f1;
+  border: 1px solid #d5ebdf;
+  border-radius: 999px;
+  font-weight: 550;
+}
+
+.model-selector-button--chatgpt:hover,
+.model-selector-button--chatgpt[aria-expanded='true'] {
+  color: #153c2c;
+  background: #e2f2e8;
+  border-color: #b7dac6;
+}
+
+.model-selector-button--chatgpt:focus-visible {
+  outline: 2px solid #2f8f5b;
+  outline-offset: 2px;
+}
+
+.model-selector-provider {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  padding-inline-end: 7px;
+  color: #246746;
+  border-inline-end: 1px solid #c6e1d1;
+  font-weight: 700;
+}
+
+.model-selector-button--chatgpt .model-selector-chevron {
+  color: #478366;
+}
+
+@media (max-width: 460px) {
+  .model-selector-provider > span {
+    display: none;
+  }
+}

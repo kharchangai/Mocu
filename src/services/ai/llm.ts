@@ -1,3 +1,5 @@
+import { isTauri } from "@tauri-apps/api/core";
+import { chatGptResponseFetch, getChatGptStatus } from "./chatgpt-account";
 import { ChatOpenAI } from "@langchain/openai";
 import { readSettings } from "../../store";
 import {
@@ -139,6 +141,46 @@ export const getAsyncLLMByModel = async (
   });
 };
 
+function createChatGptLlm(model: string): ChatOpenAI {
+  return new ChatOpenAI({
+    apiKey: "chatgpt-plan",
+    model,
+    useResponsesApi: true,
+    streaming: true,
+    zdrEnabled: true,
+    maxRetries: 0,
+    configuration: {
+      baseURL: "https://api.openai.com/v1",
+      fetch: chatGptResponseFetch(model),
+    },
+  });
+}
+
+export const getSavedAgentLlm = async (savedModel?: string | null): Promise<ChatOpenAI> => {
+  const requestedModel = savedModel?.trim() ?? "";
+  if (isTauri()) {
+    const { model: defaultModel, models } = await getChatGptStatus();
+    if (defaultModel) {
+      if (!requestedModel) return createChatGptLlm(defaultModel);
+
+      // Saved gateway models can use the OpenRouter-style openai/ prefix.
+      const slug = requestedModel.replace(/^openai\//, "");
+      if (models.some((model) => model.slug === slug)) {
+        return createChatGptLlm(slug);
+      }
+      const isChatGptModel =
+        !/^gpt-oss(?:-|$)/.test(slug) && /^(?:gpt-|chatgpt-|o[1-9](?:-|$))/.test(slug);
+      if (isChatGptModel) {
+        throw new Error(
+          `Model "${requestedModel}" is unavailable for your ChatGPT account. Choose an available model or switch to API gateway in Settings.`,
+        );
+      }
+    }
+  }
+
+  return requestedModel ? getAsyncLLMByModel(requestedModel) : getAsyncLLM("expensive");
+};
+
 /*
  * Builds the LLM for the two main agents (chat agent and project agent)
  * honoring a per-request model override chosen in the chat composer.
@@ -153,6 +195,15 @@ export const getMainAgentLlm = async (
   options: LlmGenerationOptions = {},
   fallbackTier: LlmTier = "expensive",
 ): Promise<ChatOpenAI> => {
+  if (isTauri()) {
+    const { model: defaultModel, models } = await getChatGptStatus();
+    if (defaultModel) {
+      const requestedModel = selectedModel.trim();
+      const model = models.some(({ slug }) => slug === requestedModel) ? requestedModel : defaultModel;
+      return createChatGptLlm(model);
+    }
+  }
+
   const trimmedModel = selectedModel.trim();
 
   if (trimmedModel) {

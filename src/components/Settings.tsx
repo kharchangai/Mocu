@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import { ChatGptSettings } from "./ChatGptSettings";
+import React, { useEffect, useRef, useState } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -30,6 +31,7 @@ export const Settings: React.FC<SettingsProps> = ({
   onSaved,
 }) => {
   // Shared LLM gateway settings
+  const settingsScroll = useRef<HTMLDivElement>(null);
   const [apiKey, setApiKey] = useState("");
   const [gatewayProvider, setGatewayProvider] = useState<"openrouter" | "custom">("openrouter");
   const [gatewayBaseUrl, setGatewayBaseUrl] = useState(OPENROUTER_GATEWAY_URL);
@@ -409,12 +411,29 @@ export const Settings: React.FC<SettingsProps> = ({
         </div>
       </header>
 
-      <div className="settings-scroll">
+      <nav className="settings-section-nav" aria-label="Settings sections">
+        {[
+          { id: "models", label: "Models" },
+          { id: "speech", label: "Speech" },
+          { id: "media", label: "Media" },
+          { id: "research", label: "Research" },
+          { id: "updates", label: "Updates" },
+        ].map(({ id, label }) => (
+          <button key={id} type="button" onClick={() => {
+            const heading = settingsScroll.current?.querySelector<HTMLElement>(`[data-settings-section="${id}"]`);
+            heading?.scrollIntoView({ block: "start" });
+            heading?.focus({ preventScroll: true });
+          }}>{label}</button>
+        ))}
+      </nav>
+
+      <div className="settings-scroll" ref={settingsScroll}>
         {/* ---------- Models ---------- */}
         <section className="settings-section">
-          <h5 className="settings-section-title">Models</h5>
+          <h5 className="settings-section-title" data-settings-section="models" tabIndex={-1}>Models</h5>
 
           <div className="settings-model-configuration">
+            <ChatGptSettings />
             <div className="settings-card">
               <div className="settings-card-header">
                 <h4 className="settings-card-title">AI Gateway</h4>
@@ -484,7 +503,7 @@ export const Settings: React.FC<SettingsProps> = ({
 
         {/* ---------- Speech ---------- */}
         <section className="settings-section">
-          <h5 className="settings-section-label">Speech</h5>
+          <h5 className="settings-section-label" data-settings-section="speech" tabIndex={-1}>Speech</h5>
 
           <div className="settings-card">
             <div className="settings-field">
@@ -548,7 +567,7 @@ export const Settings: React.FC<SettingsProps> = ({
         </section>
 
         {/* ---------- Vision ---------- */}
-        <section className="settings-section"><h5 className="settings-section-label">Vision Model</h5><div className="settings-card"><p className="settings-card-description">Uses the shared gateway URL and API key configured above.</p><div className="settings-field"><label className="settings-label">Model</label><input value={visionModel} disabled={isSaving} onChange={(event)=>setVisionModel(event.target.value)} className="settings-input"/></div></div></section>
+        <section className="settings-section"><h5 className="settings-section-label" data-settings-section="media" tabIndex={-1}>Vision Model</h5><div className="settings-card"><p className="settings-card-description">Uses the shared gateway URL and API key configured above.</p><div className="settings-field"><label className="settings-label">Model</label><input value={visionModel} disabled={isSaving} onChange={(event)=>setVisionModel(event.target.value)} className="settings-input"/></div></div></section>
 
         {/* ---------- Image generation ---------- */}
         <section className="settings-section"><h5 className="settings-section-label">Image Generation</h5><div className="settings-card"><p className="settings-card-description">Uses the shared gateway URL and API key configured above to generate and save images.</p><div className="settings-field"><label className="settings-label">Image Generation Model</label><input value={imageModel} disabled={isSaving} onChange={(event) => setImageModel(event.target.value)} className="settings-input" placeholder="qwen/qwen-image-2.1-turbo" /></div></div></section>
@@ -556,7 +575,7 @@ export const Settings: React.FC<SettingsProps> = ({
         <section className="settings-section"><h5 className="settings-section-label">Video Generation</h5><div className="settings-card"><p className="settings-card-description">Uses the shared gateway URL and API key configured above to generate, play, and save videos.</p><div className="settings-field"><label className="settings-label">Video Generation Model</label><input value={videoModel} disabled={isSaving} onChange={(event) => setVideoModel(event.target.value)} className="settings-input" placeholder="tbc/mischief-1" /></div></div></section>
 
         {/* ---------- Perplexity ---------- */}
-        <section className="settings-section"><h5 className="settings-section-label">Perplexity (Research Engine)</h5><div className="settings-card"><p className="settings-card-description">Uses the shared gateway URL and API key configured above.</p><div className="settings-grid-2"><div className="settings-field"><label className="settings-label">Model</label><input value={perplexityModel} disabled={isSaving} onChange={(event)=>setPerplexityModel(event.target.value)} className="settings-input"/></div><div className="settings-field"><label className="settings-label">Search Depth</label><input type="number" min="1" max="10" value={searchDepth} disabled={isSaving} onChange={(event)=>setSearchDepth(Number(event.target.value)||3)} className="settings-input"/></div></div></div></section>
+        <section className="settings-section"><h5 className="settings-section-label" data-settings-section="research" tabIndex={-1}>Perplexity (Research Engine)</h5><div className="settings-card"><p className="settings-card-description">Uses the shared gateway URL and API key configured above.</p><div className="settings-grid-2"><div className="settings-field"><label className="settings-label">Model</label><input value={perplexityModel} disabled={isSaving} onChange={(event)=>setPerplexityModel(event.target.value)} className="settings-input"/></div><div className="settings-field"><label className="settings-label">Search Depth</label><input type="number" min="1" max="10" value={searchDepth} disabled={isSaving} onChange={(event)=>setSearchDepth(Number(event.target.value)||3)} className="settings-input"/></div></div></div></section>
 
         {/* ---------- Decision (Jev) ---------- */}
         <section className="settings-section">
@@ -839,7 +858,7 @@ export const Settings: React.FC<SettingsProps> = ({
 
         {/* ---------- App updates ---------- */}
         <section className="settings-section">
-          <h5 className="settings-section-label">Software Updates</h5>
+          <h5 className="settings-section-label" data-settings-section="updates" tabIndex={-1}>Software Updates</h5>
           <div className="settings-card">
             <div className="settings-card-header">
               <h4 className="settings-card-title">Keep Mocu up to date</h4>

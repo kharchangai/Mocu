@@ -42,6 +42,7 @@ export type ChatResourceSelection = {
    * configured default model, and other chats never see this value.
    */
   model: string | null;
+  chatGptModel?: string | null;
   /** Optional gateway reasoning level selected for this conversation. */
   reasoningEffort?: GatewayReasoningEffort | null;
 };
@@ -84,6 +85,9 @@ function isSelection(value: unknown): value is ChatResourceSelection {
     (candidate.model === undefined ||
       candidate.model === null ||
       typeof candidate.model === 'string') &&
+    (candidate.chatGptModel === undefined ||
+      candidate.chatGptModel === null ||
+      typeof candidate.chatGptModel === 'string') &&
     (candidate.reasoningEffort === undefined ||
       candidate.reasoningEffort === null ||
       candidate.reasoningEffort === 'minimal' ||
@@ -173,6 +177,7 @@ export function setChatResourceSelection(
     selection.mcpServers.length === 0 &&
     selection.agent === null &&
     !selection.model &&
+    !selection.chatGptModel &&
     !selection.reasoningEffort;
 
   if (isEmpty) {
@@ -184,6 +189,7 @@ export function setChatResourceSelection(
       mcpServers: [...selection.mcpServers],
       agent: selection.agent,
       model: selection.model?.trim() || null,
+      ...(selection.chatGptModel ? { chatGptModel: selection.chatGptModel.trim() } : {}),
       reasoningEffort: selection.reasoningEffort ?? null,
     });
   }

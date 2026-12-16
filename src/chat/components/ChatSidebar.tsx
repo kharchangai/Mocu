@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
+  Box,
   Check,
   ChevronLeft,
   ChevronRight,
   Folder,
   FolderOpen,
+  MessageSquare,
+  Search,
   Pencil,
   Trash2,
   X,
@@ -39,6 +42,7 @@ type ChatSidebarProps = {
   isProjectsOpen: boolean;
   hasProjectFolder: boolean;
   chats: RecentChat[];
+  searchableChats: RecentChat[];
   projects: ProjectWorkspace[];
   onSelect: (item: ChatSidebarItemId) => void;
   onSelectChat: (chatId: string) => void;
@@ -55,6 +59,7 @@ type NavButtonProps = {
   label: string;
   active?: boolean;
   expanded?: boolean;
+  primary?: boolean;
   endIcon?: ReactNode;
   onClick: () => void;
 };
@@ -64,15 +69,14 @@ function NavButton({
   label,
   active = false,
   expanded,
+  primary = false,
   endIcon,
   onClick,
 }: NavButtonProps) {
   return (
     <button
       type="button"
-      className={`chat-sidebar-item ${
-        active ? 'chat-sidebar-item-active' : ''
-      }`}
+      className={`chat-sidebar-item${active ? ' chat-sidebar-item-active' : ''}${primary ? ' chat-sidebar-item-primary' : ''}`}
       aria-label={label}
       title={label}
       onClick={onClick}
@@ -516,6 +520,7 @@ export function ChatSidebar({
   isProjectsOpen,
   hasProjectFolder,
   chats,
+  searchableChats,
   projects,
   onSelect,
   onSelectChat,
@@ -539,6 +544,35 @@ export function ChatSidebar({
   const [isCollapsed, setIsCollapsed] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 720px)').matches,
   );
+  const searchDialog = useRef<HTMLDialogElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
+  const matchingChats = searchableChats.filter(({ title }) => title.toLocaleLowerCase().includes(normalizedSearch));
+
+  const openChatSearch = useCallback(() => {
+    const dialog = searchDialog.current;
+    if (!dialog || dialog.open) return;
+    setSearchQuery('');
+    dialog.showModal();
+    searchInput.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 'k') return;
+      event.preventDefault();
+      openChatSearch();
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, [openChatSearch]);
+
+  const openSearchResult = (chatId: string) => {
+    searchDialog.current?.close();
+    onSelectChat(chatId);
+  };
+
   const handleDeleteChat = useCallback(
     (chatId: string, chatTitle: string) => {
       if (!onDeleteChat) {
@@ -590,17 +624,6 @@ export function ChatSidebar({
   return (
     <aside
       className={`chat-sidebar ${isCollapsed ? 'chat-sidebar-collapsed' : ''}`}
-      onClickCapture={(event) => {
-        if (!isCollapsed) return;
-        const target = event.target;
-        if (
-          target instanceof Element &&
-          target.closest('button') &&
-          !target.closest('.chat-sidebar-collapse-toggle')
-        ) {
-          setIsCollapsed(false);
-        }
-      }}
     >
       <div className="chat-sidebar-top">
         <button
@@ -609,7 +632,7 @@ export function ChatSidebar({
           onClick={() => onSelect('home')}
           aria-label="Mocu home"
         >
-          <span className="chat-sidebar-logo">M</span>
+          <span className="chat-sidebar-logo"><Box size={18} aria-hidden="true" /></span>
 
           <span className="chat-sidebar-brand-name">
             Mocu
@@ -618,24 +641,13 @@ export function ChatSidebar({
 
         <button
           type="button"
-          className="chat-sidebar-icon-button"
+          className="chat-sidebar-icon-button chat-sidebar-search-icon"
+          onClick={openChatSearch}
           aria-label="Search chats"
-          title="Search chats"
+          aria-haspopup="dialog"
+          title="Search chats (Ctrl+K)"
         >
-          <svg
-            viewBox="0 0 24 24"
-            width="16"
-            height="16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <circle cx="11" cy="11" r="7" />
-            <path d="m21 21-4.3-4.3" />
-          </svg>
+          <Search size={16} aria-hidden="true" />
         </button>
 
         <button
@@ -659,19 +671,8 @@ export function ChatSidebar({
         aria-label="Main navigation"
       >
         <NavButton
-          label="Home"
-          active={activeItem === 'home'}
-          onClick={() => onSelect('home')}
-          icon={
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="m3 10 9-7 9 7" />
-              <path d="M5 9v11h14V9M9 20v-7h6v7" />
-            </svg>
-          }
-        />
-
-        <NavButton
           label="New chat"
+          primary
           active={
             activeItem === 'new-chat' &&
             activeChatId === null
@@ -695,12 +696,27 @@ export function ChatSidebar({
           }
         />
 
+        <NavButton
+          label="Home"
+          active={activeItem === 'home'}
+          onClick={() => onSelect('home')}
+          icon={
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m3 10 9-7 9 7" />
+              <path d="M5 9v11h14V9M9 20v-7h6v7" />
+            </svg>
+          }
+        />
+
         <div className="chat-sidebar-chats-group">
           <NavButton
             label="Chats"
             active={isChatsButtonActive}
             expanded={isChatsOpen}
-            onClick={onToggleChats}
+            onClick={() => {
+              setIsCollapsed(false);
+              if (!isCollapsed || !isChatsOpen) onToggleChats();
+            }}
             endIcon={
               <svg
                 className={`chat-sidebar-chevron ${
@@ -757,7 +773,10 @@ export function ChatSidebar({
             label="Projects"
             active={isProjectsButtonActive}
             expanded={isProjectsOpen}
-            onClick={onToggleProjects}
+            onClick={() => {
+              setIsCollapsed(false);
+              if (!isCollapsed || !isProjectsOpen) onToggleProjects();
+            }}
             endIcon={
               <svg
                 className={`chat-sidebar-chevron ${
@@ -829,6 +848,8 @@ export function ChatSidebar({
           }
         />
 
+        <div className="chat-sidebar-section-label">Workspace tools</div>
+
         <NavButton
           label="Skills"
           active={activeItem === 'skills'}
@@ -895,6 +916,8 @@ export function ChatSidebar({
             </svg>
           }
         />
+
+        <div className="chat-sidebar-section-label">Integrations</div>
 
         <NavButton
           label="Extensions"
@@ -968,7 +991,7 @@ export function ChatSidebar({
         />
 
         <NavButton
-          label="App"
+          label="Apps"
           active={activeItem === 'app'}
           onClick={() => onSelect('app')}
           icon={
@@ -1015,6 +1038,51 @@ export function ChatSidebar({
           }
         />
       </div>
+
+      <dialog
+        ref={searchDialog}
+        className="chat-search-dialog"
+        aria-labelledby="chat-search-title"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) searchDialog.current?.close();
+        }}
+      >
+        <div className="chat-search-content">
+          <header className="chat-search-header">
+            <h2 id="chat-search-title">Search chats</h2>
+            <button type="button" onClick={() => searchDialog.current?.close()} aria-label="Close search">
+              <X size={18} aria-hidden="true" />
+            </button>
+          </header>
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            if (matchingChats[0]) openSearchResult(matchingChats[0].id);
+          }}>
+            <label className="chat-search-field">
+              <Search size={18} aria-hidden="true" />
+              <input
+                ref={searchInput}
+                type="search"
+                aria-label="Search by chat title"
+                placeholder="Search by title"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+              />
+            </label>
+          </form>
+          <div className="chat-search-results">
+            {matchingChats.length ? matchingChats.map((chat) => (
+              <button type="button" key={chat.id} onClick={() => openSearchResult(chat.id)}>
+                <MessageSquare size={16} aria-hidden="true" />
+                <span>{chat.title}</span>
+                <ChevronRight size={15} aria-hidden="true" />
+              </button>
+            )) : (
+              <p role="status">{searchQuery.trim() ? 'No matching chats' : 'No conversations yet'}</p>
+            )}
+          </div>
+        </div>
+      </dialog>
 
       {chatToDelete ? (
         <ChatDeleteDialog

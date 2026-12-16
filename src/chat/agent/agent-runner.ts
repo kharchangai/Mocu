@@ -15,7 +15,7 @@ import type { RunnableConfig } from '@langchain/core/runnables';
 import { assertImageModelSupport, buildHumanMessageFromRequest } from '../../services/ai/agent/image-content';
 import { z } from 'zod';
 
-import { getAsyncLLM, getAsyncLLMByModel } from '../../services/ai/llm';
+import { getSavedAgentLlm } from '../../services/ai/llm';
 import { buildGlobalDirectoryPrompt } from '../../services/ai/global-directory-prompt';
 import {
   dispatchAgentActivity,
@@ -307,9 +307,7 @@ async function runAgentNode(
     mcpTools.prompt,
     childAgents.prompt,
   );
-  const llm = input.agent.llm
-    ? await getAsyncLLMByModel(input.agent.llm)
-    : await getAsyncLLM('expensive');
+  const llm = await getSavedAgentLlm(input.agent.llm);
   const llmWithTools = llm.bindTools(bindableTools);
   const currentUserMessage = buildHumanMessageFromRequest(input.userMessage.trim(), input.sourceMessage);
   await assertImageModelSupport(llm.model, currentUserMessage);
@@ -405,15 +403,12 @@ async function runAgentNode(
   }
 
   if (toolResults.length > 0) {
-    const finalLlm = input.agent.llm
-      ? await getAsyncLLMByModel(input.agent.llm)
-      : await getAsyncLLM('expensive');
     const finalTrace = createAgentModelTrace(
       getChatIdFromConfig(runnableConfig),
       { mode: 'answer' },
     );
     response = await streamChatModelWithTrace({
-      model: finalLlm,
+      model: llm,
       messages: [
         new SystemMessage(systemPrompt),
         buildHumanMessageFromRequest(

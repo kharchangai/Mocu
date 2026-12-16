@@ -7,6 +7,7 @@ use tauri::{
 };
 
 // Module for the previous Mocu commands
+mod chatgpt_account;
 mod commands;
 
 // Extension host module (manages Node.js / Python extension processes)
@@ -138,8 +139,14 @@ pub fn run() {
         .manage(commands::notifications::DesktopNotificationState::default())
         .manage(ExtensionFileAccess::default())
         .manage(McpStdioHost::default())
+        .manage(chatgpt_account::ChatGptAccount::default())
         // Register all Tauri commands
         .invoke_handler(tauri::generate_handler![
+            chatgpt_account::chatgpt_status,
+            chatgpt_account::chatgpt_sign_in,
+            chatgpt_account::chatgpt_sign_out,
+            chatgpt_account::chatgpt_select_model,
+            chatgpt_account::chatgpt_access_token,
             greet,
             toggle_mocu,
             check_system_runtimes,

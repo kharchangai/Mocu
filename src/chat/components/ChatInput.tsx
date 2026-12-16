@@ -6,6 +6,7 @@ import {
   Blocks,
   Check,
   ChevronDown,
+  CircleUserRound,
   RefreshCw,
   Search,
   X,
@@ -72,6 +73,8 @@ import type {
 } from '../../services/ai/model-catalog';
 import { readDir, readFile } from '@tauri-apps/plugin-fs';
 import { isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { CHATGPT_CONNECTION_CHANGED, getChatGptStatus } from '../../services/ai/chatgpt-account';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { join } from '@tauri-apps/api/path';
 import { FileMentionMenu, type ProjectFileEntry } from './FileMentionMenu';
@@ -292,6 +295,8 @@ export function ChatInput({
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [modelSearchQuery, setModelSearchQuery] = useState('');
   const [defaultMainAgentModel, setDefaultMainAgentModel] = useState('');
+  const [usesChatGpt, setUsesChatGpt] = useState(false);
+  const modelLoadVersion = useRef(0);
   const [isEffortMenuOpen, setIsEffortMenuOpen] = useState(false);
 
   /*
@@ -309,14 +314,20 @@ export function ChatInput({
    * remounts the composer, which reads that chat's own model; the
    * selection is never shared between conversations.
    */
-  const selectedModel = pinnedResources.model ?? null;
+  const selectedModel = usesChatGpt
+    ? availableModels.find(({ id }) => id === pinnedResources.chatGptModel)?.id ?? null
+    : pinnedResources.model ?? null;
   const activeModelId = selectedModel ?? defaultMainAgentModel;
   const activeModel = availableModels.find(
     (model) => model.id === activeModelId,
   );
+  const defaultModelLabel = usesChatGpt
+    ? availableModels.find(({ id }) => id === defaultMainAgentModel)?.name ?? defaultMainAgentModel
+    : modelLabel;
+  const activeModelLabel = activeModel?.name ?? selectedModel ?? defaultModelLabel;
   const supportsImages = modelSupportsImageInput(activeModelId, availableModels);
   const supportedReasoningEfforts =
-    activeModel?.supportedReasoningEfforts ?? [];
+    usesChatGpt ? [] : activeModel?.supportedReasoningEfforts ?? [];
   const hasReasoningSupport = supportedReasoningEfforts.length > 0;
   const selectedReasoningEffort =
     pinnedResources.reasoningEffort &&
@@ -772,28 +783,41 @@ export function ChatInput({
   }, []);
 
   const loadModels = useCallback(async () => {
+    const version = ++modelLoadVersion.current;
     setIsLoadingModels(true);
     setModelsError(null);
 
     try {
+      const account = isTauri() ? await getChatGptStatus() : null;
+      if (version !== modelLoadVersion.current) return;
+      setUsesChatGpt(Boolean(account?.model));
+      if (account?.model) {
+        setIsEffortMenuOpen(false);
+        setDefaultMainAgentModel(account.model);
+        setAvailableModels(account.models.map(({ slug, display_name }) => ({ id: slug, name: display_name })));
+        return;
+      }
+
       const [modelsResult, defaultResult] = await Promise.allSettled([
         listGatewayModels(),
         getMainAgentDefaultModel(),
       ]);
+      if (version !== modelLoadVersion.current) return;
       if (defaultResult.status === 'fulfilled') setDefaultMainAgentModel(defaultResult.value);
       if (modelsResult.status === 'rejected') throw modelsResult.reason;
       setAvailableModels(modelsResult.value);
     } catch (error) {
-      console.error('Failed to load gateway models:', error);
+      if (version !== modelLoadVersion.current) return;
+      console.error('Failed to load models:', error);
 
       setAvailableModels([]);
       setModelsError(
         error instanceof Error
           ? error.message
-          : 'Failed to load models from the gateway.',
+          : String(error || 'Failed to load models.'),
       );
     } finally {
-      setIsLoadingModels(false);
+      if (version === modelLoadVersion.current) setIsLoadingModels(false);
     }
   }, []);
 
@@ -802,7 +826,17 @@ export function ChatInput({
   }, [loadSkills]);
 
   useEffect(() => {
+    const subscription = isTauri()
+      ? listen(CHATGPT_CONNECTION_CHANGED, () => {
+          setModelSearchQuery('');
+          void loadModels();
+        })
+      : null;
     void loadModels();
+    return () => {
+      modelLoadVersion.current += 1;
+      void subscription?.then((unlisten) => unlisten()).catch(console.error);
+    };
   }, [loadModels]);
 
   useEffect(() => {
@@ -1506,7 +1540,7 @@ export function ChatInput({
      */
     persistPinnedResources({
       ...pinnedResources,
-      model: modelId,
+      ...(usesChatGpt ? { chatGptModel: modelId } : { model: modelId }),
     });
     setModelSearchQuery('');
     setIsModelMenuOpen(false);
@@ -2321,14 +2355,20 @@ export function ChatInput({
                   type="button"
                   className={`composer-menu-button model-selector-button${
                     selectedModel ? ' composer-menu-button--active' : ''
-                  }`}
+                  }${usesChatGpt ? ' model-selector-button--chatgpt' : ''}`}
                   onClick={handleToggleModelMenu}
-                  aria-label="Choose the model for the main agents"
+                  aria-label={usesChatGpt ? `Choose a ChatGPT model, current model ${activeModelLabel}` : 'Choose the model for the main agents'}
                   aria-expanded={isModelMenuOpen}
-                  title="Choose the model for the main agents"
+                  title={usesChatGpt ? activeModelLabel : 'Choose the model for the main agents'}
                 >
+                  {usesChatGpt && (
+                    <span className="model-selector-provider">
+                      <CircleUserRound size={14} aria-hidden="true" />
+                      <span>ChatGPT</span>
+                    </span>
+                  )}
                   <span className="model-selector-button-label">
-                    {selectedModel ?? modelLabel}
+                    {usesChatGpt ? activeModelLabel : selectedModel ?? modelLabel}
                   </span>
                   <ChevronDown
                     size={13}
@@ -2353,13 +2393,13 @@ export function ChatInput({
                           <span className="model-selector-heading-icon">
                             <Search size={13} strokeWidth={2.4} />
                           </span>
-                          <span>Choose a model</span>
+                          <span>{usesChatGpt ? 'ChatGPT models' : 'Choose a model'}</span>
                         </div>
-                        <span className="model-selector-count">
-                          {availableModels.length > 0
-                            ? `${availableModels.length} available`
-                            : 'Gateway models'}
-                        </span>
+                        {!usesChatGpt && (
+                          <span className="model-selector-count">
+                            {availableModels.length > 0 ? `${availableModels.length} available` : 'Gateway models'}
+                          </span>
+                        )}
                       </div>
 
                       <div className="model-selector-search">
@@ -2405,10 +2445,10 @@ export function ChatInput({
                         </span>
                         <span className="model-selector-item-copy">
                           <span className="model-selector-item-name">
-                            {modelLabel}
+                            {usesChatGpt ? 'Account default' : modelLabel}
                           </span>
                           <span className="model-selector-item-description">
-                            Use the configured default model
+                            {usesChatGpt ? defaultModelLabel : 'Use the configured default model'}
                           </span>
                         </span>
                         {selectedModel === null && (
@@ -2425,7 +2465,7 @@ export function ChatInput({
                       {isLoadingModels && (
                         <div className="model-selector-status">
                           <RefreshCw size={14} className="model-selector-spinner" />
-                          <span>Loading gateway models…</span>
+                          <span>Loading models&hellip;</span>
                         </div>
                       )}
 
@@ -2474,9 +2514,9 @@ export function ChatInput({
                               <span className="model-selector-item-name">
                                 {model.name ?? model.id}
                               </span>
-                              <span className="model-selector-item-description">
-                                {model.id}
-                              </span>
+                              {(!usesChatGpt || !model.name) && (
+                                <span className="model-selector-item-description">{model.id}</span>
+                              )}
                             </span>
                             {selectedModel === model.id && (
                               <Check
@@ -2710,10 +2750,7 @@ export function ChatInput({
         ) : null}
 
         <p className="chat-input-disclaimer">
-          Use the blocks button to keep resources active for this chat, or type
-          /skill, /extension, /mcp, or /agent to select resources for a single
-          request. MCP tools are available only for requests where a server is
-          selected. Mocu can make mistakes. Check important information.
+          Type <kbd>/</kbd> for commands. Check important information.
         </p>
       </div>
     </div>

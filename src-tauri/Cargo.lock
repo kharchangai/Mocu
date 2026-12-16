@@ -2813,6 +2813,7 @@ dependencies = [
  "rayon",
  "rdev",
  "regex",
+ "ring",
  "screenshots",
  "serde",
  "serde_json",

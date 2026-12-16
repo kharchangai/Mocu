@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { LoaderCircle } from "lucide-react";
+import { Check, FolderPlus, LoaderCircle, PackagePlus, RefreshCw } from "lucide-react";
 import { isNewerExtensionVersion } from "../services/extension-version";
+import { IntegrationEmpty, IntegrationSearch } from "../../components/IntegrationControls";
 import { ResourceDeleteDialog } from "../../components/ResourceDeleteDialog";
 import { open } from "@tauri-apps/plugin-dialog";
 import { ExtensionCard } from "./ExtensionCard";
@@ -22,6 +23,7 @@ export function ExtensionsPage() {
     uninstall,
   } = useExtensions();
 
+  const [query, setQuery] = useState("");
   const [view, setView] = useState<ExtensionsView>("browse");
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
   const [busyMessages, setBusyMessages] = useState<Record<string, string>>({});
@@ -29,6 +31,15 @@ export function ExtensionsPage() {
   const [extensionToDelete, setExtensionToDelete] = useState<{ id: string; name: string } | null>(null);
 
   const installedIds = new Set(extensions.map((extension) => extension.manifest.id));
+  const search = query.trim().toLocaleLowerCase();
+  const catalogMatches = catalog.filter((entry) =>
+    [entry.name, entry.description, entry.id, ...entry.tags].some((value) => value.toLocaleLowerCase().includes(search)),
+  );
+  const installedMatches = extensions.filter(({ manifest }) =>
+    [manifest.name, manifest.description, manifest.id].some((value) => value.toLocaleLowerCase().includes(search)),
+  );
+  const resultCount = view === "browse" ? catalogMatches.length : installedMatches.length;
+
 
   const withBusy = async (
     id: string,
@@ -110,29 +121,31 @@ export function ExtensionsPage() {
   };
 
   return (
-    <section className="extensions-page">
+    <section className="extensions-page integration-page">
       <header className="extensions-header">
         <div className="extensions-heading">
           <h1>Extensions</h1>
-          <p>Install, delete, and run Python &amp; Node.js extensions on demand from chat.</p>
+          <p>Find extensions for your chats, install packages and manage their settings.</p>
         </div>
         <div className="extensions-header-actions">
-          <button className="extensions-button" disabled={loading} onClick={() => void refresh()}>
-            Refresh
+          <button type="button" className="extensions-button" disabled={loading} onClick={() => void refresh()}>
+            <RefreshCw size={15} aria-hidden="true" /> Refresh
           </button>
-          <button className="extensions-button" disabled={loading} onClick={() => void handleInstallFolder()}>
-            Install from Folder
+          <button type="button" className="extensions-button" disabled={loading} onClick={() => void handleInstallFolder()}>
+            <FolderPlus size={16} aria-hidden="true" /> Install folder
           </button>
-          <button className="extensions-button" disabled={loading} onClick={() => void handleInstallZip()}>
-            Install from ZIP
+          <button type="button" className="extensions-button is-primary" disabled={loading} onClick={() => void handleInstallZip()}>
+            <PackagePlus size={16} aria-hidden="true" /> Install ZIP
           </button>
         </div>
       </header>
 
+      <div className="integration-toolbar">
       <nav className="extensions-tabs" aria-label="Extension views">
         <button
           type="button"
           className={`extensions-tab ${view === "browse" ? "is-active" : ""}`}
+          aria-pressed={view === "browse"}
           onClick={() => setView("browse")}
         >
           Browse
@@ -140,12 +153,15 @@ export function ExtensionsPage() {
         <button
           type="button"
           className={`extensions-tab ${view === "installed" ? "is-active" : ""}`}
+          aria-pressed={view === "installed"}
           onClick={() => setView("installed")}
         >
           Installed
           <span className="extensions-tab-count">{installedIds.size}</span>
         </button>
       </nav>
+      <IntegrationSearch label="Search extensions" query={query} onChange={setQuery} resultLabel={loading ? undefined : `${resultCount} found`} />
+      </div>
 
       {loading && <p className="extensions-status">Loading extensions…</p>}
       {error && <pre className="extensions-error">{error}</pre>}
@@ -158,10 +174,10 @@ export function ExtensionsPage() {
 
       {!loading && view === "browse" && (
         <section className="extensions-grid">
-          {catalog.length === 0 && (
-            <p className="extensions-empty">No bundled extensions found in extensions-default.</p>
+          {catalogMatches.length === 0 && (
+            <IntegrationEmpty title={search ? "No matching extensions" : "No bundled extensions available"} />
           )}
-          {catalog.map((entry) => {
+          {catalogMatches.map((entry) => {
             const isInstalled = installedIds.has(entry.id);
             const isBusy = busyIds.has(entry.id);
             return (
@@ -180,7 +196,9 @@ export function ExtensionsPage() {
                 </div>
                 <div className="extensions-card-actions">
                   {isInstalled ? (
-                    <button type="button" className="extensions-button" disabled>✓ Installed</button>
+                    <button type="button" className="extensions-button" onClick={() => { setQuery(entry.id); setView("installed"); }}>
+                      <Check size={15} aria-hidden="true" /> Manage installed
+                    </button>
                   ) : (
                     <button
                       type="button"
@@ -200,7 +218,12 @@ export function ExtensionsPage() {
 
       {!loading && view === "installed" && (
         <section className="extensions-grid">
-          {extensions.map((extension) => {
+          {installedMatches.length === 0 && (
+            <IntegrationEmpty title={search ? "No matching installed extensions" : "No extensions installed"}>
+              {!search && <button type="button" className="extensions-button is-primary" onClick={() => setView("browse")}>Browse extensions</button>}
+            </IntegrationEmpty>
+          )}
+          {installedMatches.map((extension) => {
             const bundledUpdate = catalog.find((candidate) =>
               candidate.id === extension.manifest.id &&
               isNewerExtensionVersion(candidate.version, extension.manifest.version),

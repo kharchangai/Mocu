@@ -349,21 +349,19 @@ function ChatPage() {
   /*
    * Conversations without a project folder are displayed under Chats.
    */
-  const regularChats = useMemo<RecentChat[]>(() => {
+  const recentChats = useMemo(() => {
     const seenChatIds = new Set<string>();
-
-    return chats
-      .filter((chat) => {
-        const isRegularChat = !chat.projectPath || chat.projectPath.trim() === '';
-        if (!isRegularChat || seenChatIds.has(chat.id)) return false;
-        seenChatIds.add(chat.id);
-        return true;
-      })
-      .sort((firstChat, secondChat) =>
-        new Date(secondChat.updatedAt).getTime() - new Date(firstChat.updatedAt).getTime(),
-      )
-      .map((chat) => ({ id: chat.id, title: chat.title }));
+    return chats.filter(({ id }) => {
+      if (seenChatIds.has(id)) return false;
+      seenChatIds.add(id);
+      return true;
+    }).sort((first, second) =>
+      new Date(second.updatedAt).getTime() - new Date(first.updatedAt).getTime(),
+    );
   }, [chats]);
+  const regularChats = useMemo<RecentChat[]>(() => recentChats
+    .filter((chat) => !chat.projectPath?.trim())
+    .map(({ id, title }) => ({ id, title })), [recentChats]);
 
   /*
    * An existing chat uses its own project path.
@@ -826,7 +824,7 @@ function ChatPage() {
         );
 
       case 'app':
-        return <ExtensionAppsPage />;
+        return <ExtensionAppsPage onBrowseExtensions={() => handleSidebarSelect('extensions')} />;
 
       case 'agents':
         return <AgentsPage />;
@@ -867,6 +865,7 @@ function ChatPage() {
           hasProjectFolder
         }
         chats={regularChats}
+        searchableChats={recentChats}
         projects={projectWorkspaces}
         onSelectProject={(path) => void handleOpenProject(path)}
         onDeleteProject={handleDeleteProject}
