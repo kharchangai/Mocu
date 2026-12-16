@@ -139,7 +139,6 @@ pub fn run() {
         .manage(commands::notifications::DesktopNotificationState::default())
         .manage(ExtensionFileAccess::default())
         .manage(McpStdioHost::default())
-        .manage(chatgpt_account::ChatGptAccount::default())
         // Register all Tauri commands
         .invoke_handler(tauri::generate_handler![
             chatgpt_account::chatgpt_status,
@@ -175,6 +174,7 @@ pub fn run() {
             mcp_stdio::mcp_stdio_stop
         ])
         .setup(|app| {
+            assert!(app.manage(chatgpt_account::ChatGptAccount::restore(app.handle())));
             install_resources::initialize(app.handle())?;
 
             // Build the tray menu items

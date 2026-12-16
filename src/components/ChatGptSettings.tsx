@@ -90,7 +90,7 @@ export function ChatGptSettings() {
           {busy ? "Waiting for ChatGPT…" : "Continue with ChatGPT"}
         </button>
       )}
-      <p className="settings-card-description">The ChatGPT connection lasts until Mocu exits.</p>
+      <p className="settings-card-description">On Windows, Mocu remembers your ChatGPT connection until you sign out or access expires.</p>
       {error && <p className="settings-card-description" role="alert">{error}</p>}
     </div>
   );

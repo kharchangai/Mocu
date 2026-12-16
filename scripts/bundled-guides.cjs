@@ -81,7 +81,7 @@ emit(path.join(docs,'mocu-bundled-resources.md'),[
   '---','id: mocu-bundled-resources','title: Mocu bundled agents and extensions',
   'description: Find the saved specialist, app or extension for a user task and locate its command guide.',
   'keywords:', '  - built-in agents','  - bundled extensions','  - apps','  - integrations','---',
-  '# Bundled resources in Mocu 0.3.5','',
+  '# Bundled resources in Mocu 0.3.6','',
   '## Extensions','',
   'Bundled defaults are available to install. Check the installed version and permissions before relying on one. Open the linked guide for the command contract. A guide does not grant tool access.','',
   ...catalog.sort(),'','## Saved specialists','',

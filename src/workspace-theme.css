@@ -37,7 +37,7 @@
 }
 
 :is(.chat-page, .settings-page, .first-run-page, .first-run-settings-shell)
-  :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+  :is(button, a, input, select, textarea, [tabindex]):not(:where(.chat-composer textarea)):focus-visible {
   outline: 2px solid var(--mocu-focus);
   outline-offset: 3px;
 }
@@ -405,8 +405,6 @@
 .chat-project-context { color: var(--mocu-muted); }
 .chat-input-shell { padding-inline: clamp(10px, 2.8vw, 27px); }
 .chat-composer { border-color: var(--mocu-border-strong); border-radius: 20px; box-shadow: var(--mocu-card-shadow); }
-.chat-composer:focus-within { border-color: var(--mocu-focus); box-shadow: 0 0 0 3px var(--mocu-accent-soft), var(--mocu-card-shadow); }
-.chat-composer textarea:focus-visible { outline: none; }
 .send-button:not(:disabled):not(.send-button--stop) { color: white; background: var(--mocu-accent); }
 .send-button:not(:disabled):not(.send-button--stop):hover { background: var(--mocu-accent-hover); }
 .model-selector-menu { border-color: var(--mocu-border); box-shadow: var(--mocu-dialog-shadow); }

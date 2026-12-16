@@ -28,7 +28,7 @@ The **Settings** page in the sidebar controls how Mocu connects to AI providers 
 
 ## ChatGPT plan or API gateway
 
-In Settings, open Chat and project model connection. Choose Continue with ChatGPT, complete sign-in in the browser, then check Connection and ChatGPT model. Select API gateway to use your configured provider instead. Signing out disconnects ChatGPT. The connection lasts until Mocu exits. Do not put a password or access token into chat.
+In Settings, open Chat and project model connection. Choose Continue with ChatGPT, complete sign-in in the browser, then check Connection and ChatGPT model. Select API gateway to use your configured provider instead. Signing out disconnects ChatGPT. On Windows, Mocu restores your connection after restart. Sign in again if access expires or is revoked. Do not put a password or access token into chat.
 
 In plan mode, ordinary chat and project requests use the account model. Saved agents with no model override inherit the selected model. Saved models matching the account list use the plan, including names with the openai/ prefix. This also applies to scheduled agents. An unavailable ChatGPT model produces an error in plan mode. Choose an available model or switch to API gateway. Other model families use their configured gateway. Check the current connection after a restart.
 

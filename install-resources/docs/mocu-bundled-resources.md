@@ -8,7 +8,7 @@ keywords:
   - apps
   - integrations
 ---
-# Bundled resources in Mocu 0.3.5
+# Bundled resources in Mocu 0.3.6
 
 ## Extensions
 

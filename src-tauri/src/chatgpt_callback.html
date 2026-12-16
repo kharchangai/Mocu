@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{{title}} · Mocu</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      min-height: 100svh;
+      margin: 0;
+      padding: 24px;
+      color: #172823;
+      background: radial-gradient(ellipse at 50% 20%, #e0eee6, #f8faf8 72%);
+      font: 16px/1.6 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    }
+    main {
+      width: min(100%, 480px);
+      padding: clamp(24px, 7vw, 46px);
+      border: 1px solid #dce8df;
+      border-radius: 28px;
+      background: #fff;
+      box-shadow: 0 24px 72px #183d2920;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 700; }
+    .mark {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: #214f40;
+      color: #fff;
+      font-weight: 600;
+    }
+    .status {
+      display: grid;
+      place-items: center;
+      width: 56px;
+      height: 56px;
+      margin-top: 32px;
+      border-radius: 18px;
+      color: #216649;
+      background: #e6f4eb;
+      font-size: 26px;
+      font-weight: 650;
+    }
+    .failed .status { background: #fff1e0; color: #8e471c; }
+    h1 { margin: 16px 0 10px; font-size: clamp(27px, 6vw, 36px); letter-spacing: -.04em; line-height: 1.15; }
+    p { margin: 0; color: #4a5b53; }
+    .next { margin-top: 28px; padding: 13px 15px; border-radius: 13px; color: #254136; background: #f0f5f1; }
+  </style>
+</head>
+<body>
+  <main class="{{state}}">
+    <div class="brand"><span class="mark" aria-hidden="true">M</span>Mocu</div>
+    <span class="status" aria-hidden="true">{{icon}}</span>
+    <h1>{{title}}</h1>
+    <p>{{message}}</p>
+    <p class="next">{{next}}</p>
+  </main>
+</body>
+</html>

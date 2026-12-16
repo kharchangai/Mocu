@@ -7,9 +7,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     io::{BufRead, BufReader, Write},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+#[cfg(windows)]
+#[path = "chatgpt_vault.rs"]
+mod vault;
+
 use tauri::{async_runtime::Mutex, AppHandle, Manager, State, Url};
 use tauri_plugin_http::reqwest::{Client, Response};
 use tauri_plugin_opener::OpenerExt;
@@ -51,7 +55,7 @@ struct Tokens {
 struct Model {
     slug: String,
     display_name: String,
-    #[serde(skip_serializing)]
+    #[serde(skip_serializing, default)]
     visibility: String,
 }
 
@@ -63,7 +67,70 @@ pub struct AccountStatus {
     models: Vec<Model>,
 }
 
+#[cfg(windows)]
+#[derive(Deserialize, Serialize)]
+struct SavedSession {
+    client_id: String,
+    email: Option<String>,
+    refresh_token: String,
+    models: Vec<Model>,
+    model: Option<String>,
+}
+
+impl ChatGptAccount {
+    pub fn restore(_app: &AppHandle) -> Self {
+        #[cfg(windows)]
+        if let Ok(Some(saved)) = vault::load::<SavedSession>(_app) {
+            let model = saved
+                .model
+                .filter(|slug| saved.models.iter().any(|entry| &entry.slug == slug));
+            return Self {
+                state: Mutex::new(AccountState {
+                    model,
+                    session: Some(Session {
+                        client_id: saved.client_id,
+                        email: saved.email,
+                        tokens: Tokens {
+                            access_token: String::new(),
+                            refresh_token: Some(saved.refresh_token),
+                            id_token: None,
+                            scope: None,
+                            expires_in: 0,
+                        },
+                        expires_at: Instant::now(),
+                        models: saved.models,
+                    }),
+                }),
+                sign_in: Mutex::new(()),
+            };
+        }
+        Self::default()
+    }
+}
+
 impl AccountState {
+    fn persist(&self, _app: &AppHandle) -> Result<(), String> {
+        #[cfg(windows)]
+        match &self.session {
+            Some(session) => vault::save(
+                _app,
+                &SavedSession {
+                    client_id: session.client_id.clone(),
+                    email: session.email.clone(),
+                    refresh_token: session
+                        .tokens
+                        .refresh_token
+                        .clone()
+                        .ok_or("ChatGPT did not provide a refresh token.")?,
+                    models: session.models.clone(),
+                    model: self.model.clone(),
+                },
+            )?,
+            None => vault::clear(_app)?,
+        }
+        Ok(())
+    }
+
     fn status(&self) -> AccountStatus {
         AccountStatus {
             connected: self.session.is_some(),
@@ -219,11 +286,43 @@ async fn validate_identity(
     Ok(identity)
 }
 
+fn show_callback_result(stream: &mut TcpStream, connected: bool) {
+    let (state, icon, title, message, next) = if connected {
+        (
+            "connected",
+            "✓",
+            "ChatGPT connected",
+            "Your ChatGPT plan is ready to use in Mocu.",
+            "You can close this tab and return to Mocu.",
+        )
+    } else {
+        (
+            "failed",
+            "!",
+            "Connection incomplete",
+            "Mocu couldn’t finish connecting your ChatGPT account.",
+            "Return to Settings in Mocu to see what happened or try again.",
+        )
+    };
+    let page = include_str!("chatgpt_callback.html")
+        .replace("{{state}}", state)
+        .replace("{{icon}}", icon)
+        .replace("{{title}}", title)
+        .replace("{{message}}", message)
+        .replace("{{next}}", next);
+    let _ = write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+        page.len(),
+        page
+    );
+}
+
 fn callback(
     listener: TcpListener,
     redirect: &str,
     state: &str,
-) -> Result<(String, String), String> {
+) -> Result<(TcpStream, String, String), String> {
     let deadline = Instant::now() + Duration::from_secs(180);
     listener
         .set_nonblocking(true)
@@ -259,20 +358,25 @@ fn callback(
             );
             continue;
         }
-        let message = "Return to Mocu to check your ChatGPT connection.";
-        let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}", message.len(), message);
         if fields.contains_key("error") {
+            show_callback_result(&mut stream, false);
             return Err("ChatGPT sign-in or plan access was declined.".into());
         }
         let code = fields
             .get("code")
             .filter(|code| !code.is_empty())
-            .ok_or("Missing authorization code.")?;
+            .ok_or_else(|| {
+                show_callback_result(&mut stream, false);
+                "Missing authorization code."
+            })?;
         let client_id = fields
             .get("client_id")
             .filter(|id| id.starts_with("oaiapp_"))
-            .ok_or("Missing ChatGPT client registration.")?;
-        return Ok((code.clone(), client_id.clone()));
+            .ok_or_else(|| {
+                show_callback_result(&mut stream, false);
+                "Missing ChatGPT client registration."
+            })?;
+        return Ok((stream, code.clone(), client_id.clone()));
     }
     Err("ChatGPT sign-in timed out. Try again in Settings.".into())
 }
@@ -345,66 +449,76 @@ pub async fn chatgpt_sign_in(
         .open_url(url.as_str(), None::<&str>)
         .map_err(|_| "Could not open the sign-in page.")?;
     let callback_uri = redirect.clone();
-    let (code, client_id) =
+    let (mut stream, code, client_id) =
         tauri::async_runtime::spawn_blocking(move || callback(listener, &callback_uri, &state))
             .await
             .map_err(|_| "The sign-in listener stopped.")??;
-    let client = client()?;
-    let tokens = exchange(
-        &client,
-        &[
-            ("grant_type", "authorization_code"),
-            ("client_id", &client_id),
-            ("code", &code),
-            ("code_verifier", &verifier),
-            ("redirect_uri", &redirect),
-            ("resource", API),
-        ],
-    )
-    .await?;
-    let expires_at = Instant::now() + Duration::from_secs(tokens.expires_in.min(86400));
-    let identity = validate_identity(
-        &client,
-        tokens
-            .id_token
-            .as_deref()
-            .ok_or("OpenAI did not return an ID token.")?,
-        &client_id,
-        &nonce,
-    )
-    .await?;
-    if !has_plan(tokens.scope.as_deref()) {
-        return Err("Authorize ChatGPT plan usage to continue.".into());
+    let result = async {
+        let client = client()?;
+        let tokens = exchange(
+            &client,
+            &[
+                ("grant_type", "authorization_code"),
+                ("client_id", &client_id),
+                ("code", &code),
+                ("code_verifier", &verifier),
+                ("redirect_uri", &redirect),
+                ("resource", API),
+            ],
+        )
+        .await?;
+        let expires_at = Instant::now() + Duration::from_secs(tokens.expires_in.min(86400));
+        let identity = validate_identity(
+            &client,
+            tokens
+                .id_token
+                .as_deref()
+                .ok_or("OpenAI did not return an ID token.")?,
+            &client_id,
+            &nonce,
+        )
+        .await?;
+        if !has_plan(tokens.scope.as_deref()) {
+            return Err("Authorize ChatGPT plan usage to continue.".into());
+        }
+        #[derive(Deserialize)]
+        struct ModelList {
+            models: Vec<Model>,
+        }
+        let response: ModelList = json(
+            client
+                .get(format!("{API}/models"))
+                .bearer_auth(&tokens.access_token)
+                .send()
+                .await,
+        )
+        .await?;
+        let models: Vec<_> = response
+            .models
+            .into_iter()
+            .filter(|model| model.visibility == "list")
+            .collect();
+        if models.is_empty() {
+            return Err("This ChatGPT account has no models available for Mocu.".into());
+        }
+        let mut account = account.state.lock().await;
+        account.model = models.first().map(|model| model.slug.clone());
+        account.session = Some(Session {
+            client_id,
+            email: identity.email,
+            tokens,
+            expires_at,
+            models,
+        });
+        if let Err(error) = account.persist(&app) {
+            *account = AccountState::default();
+            return Err(error);
+        }
+        Ok(account.status())
     }
-    #[derive(Deserialize)]
-    struct ModelList {
-        models: Vec<Model>,
-    }
-    let response: ModelList = json(
-        client
-            .get(format!("{API}/models"))
-            .bearer_auth(&tokens.access_token)
-            .send()
-            .await,
-    )
-    .await?;
-    let models: Vec<_> = response
-        .models
-        .into_iter()
-        .filter(|model| model.visibility == "list")
-        .collect();
-    if models.is_empty() {
-        return Err("This ChatGPT account has no models available for Mocu.".into());
-    }
-    let mut account = account.state.lock().await;
-    account.session = Some(Session {
-        client_id,
-        email: identity.email,
-        tokens,
-        expires_at,
-        models,
-    });
-    Ok(account.status())
+    .await;
+    show_callback_result(&mut stream, result.is_ok());
+    result
 }
 
 #[tauri::command]
@@ -414,6 +528,7 @@ pub async fn chatgpt_status(account: State<'_, ChatGptAccount>) -> Result<Accoun
 
 #[tauri::command]
 pub async fn chatgpt_select_model(
+    app: AppHandle,
     account: State<'_, ChatGptAccount>,
     model: Option<String>,
 ) -> Result<AccountStatus, String> {
@@ -430,22 +545,36 @@ pub async fn chatgpt_select_model(
             return Err("This model is unavailable for your ChatGPT account.".into());
         }
     }
-    account.model = model;
+    let previous = std::mem::replace(&mut account.model, model);
+    if let Err(error) = account.persist(&app) {
+        account.model = previous;
+        return Err(error);
+    }
     Ok(account.status())
 }
 
 #[tauri::command]
-pub async fn chatgpt_sign_out(account: State<'_, ChatGptAccount>) -> Result<AccountStatus, String> {
+pub async fn chatgpt_sign_out(
+    app: AppHandle,
+    account: State<'_, ChatGptAccount>,
+) -> Result<AccountStatus, String> {
+    let _attempt = account
+        .sign_in
+        .try_lock()
+        .map_err(|_| "ChatGPT sign-in is in progress.")?;
     let mut account = account
         .state
         .try_lock()
         .map_err(|_| "A ChatGPT operation is already in progress.")?;
-    *account = AccountState::default();
+    let empty = AccountState::default();
+    empty.persist(&app)?;
+    *account = empty;
     Ok(account.status())
 }
 
 #[tauri::command]
 pub async fn chatgpt_access_token(
+    app: AppHandle,
     account: State<'_, ChatGptAccount>,
     model: String,
 ) -> Result<String, String> {
@@ -485,6 +614,9 @@ pub async fn chatgpt_access_token(
         }
         session.expires_at = Instant::now() + Duration::from_secs(tokens.expires_in.min(86400));
         session.tokens = tokens;
+        let token = session.tokens.access_token.clone();
+        account.persist(&app)?;
+        return Ok(token);
     }
     Ok(session.tokens.access_token.clone())
 }

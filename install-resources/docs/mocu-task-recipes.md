@@ -14,7 +14,7 @@ keywords:
   - ChatGPT plan
   - integrations
 ---
-# Personal AI systems in Mocu 0.3.5
+# Personal AI systems in Mocu 0.3.6
 
 ## Before acting
 

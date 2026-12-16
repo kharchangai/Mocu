@@ -1,6 +1,6 @@
 [package]
 name = "mocu"
-version = "0.3.5"
+version = "0.3.6"
 description = "Design personal AI systems with agents, tools, memory and schedules."
 authors = ["Mocu contributors"]
 edition = "2021"
