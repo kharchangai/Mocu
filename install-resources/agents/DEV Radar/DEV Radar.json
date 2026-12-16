@@ -12,8 +12,6 @@
     "terminal_executor"
   ],
   "toolSelectionConfigured": true,
-  "extensions": [
-    "DEV Radar Low-Engagement Scout"
-  ],
+  "extensions": [],
   "llm": null
 }

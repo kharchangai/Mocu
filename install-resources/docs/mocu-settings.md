@@ -7,6 +7,8 @@ description: Explains Mocu’s locally saved provider, model, speech, vision, we
 keywords:
   - Mocu settings
   - settings page
+  - ChatGPT plan
+  - Continue with ChatGPT
   - API key
   - provider
   - OpenRouter
@@ -23,6 +25,14 @@ keywords:
 # Mocu Settings
 
 The **Settings** page in the sidebar controls how Mocu connects to AI providers and how its features behave. Settings are saved locally.
+
+## ChatGPT plan or API gateway
+
+In Settings, open Chat and project model connection. Choose Continue with ChatGPT, complete sign-in in the browser, then check Connection and ChatGPT model. Select API gateway to use your configured provider instead. Signing out disconnects ChatGPT. The connection lasts until Mocu exits. Do not put a password or access token into chat.
+
+In plan mode, ordinary chat and project requests use the account model. Saved agents with no model override inherit the selected model. Saved models matching the account list use the plan, including names with the openai/ prefix. This also applies to scheduled agents. An unavailable ChatGPT model produces an error in plan mode. Choose an available model or switch to API gateway. Other model families use their configured gateway. Check the current connection after a restart.
+
+API model tiers and gateway-only reasoning controls do not select an account model. Media generation, speech, embeddings, Perplexity and dedicated extraction or decision services require their respective API settings. Account limits and API charges are separate.
 
 ## Shared LLM gateway
 
@@ -42,7 +52,7 @@ Mocu uses separate models for different kinds of work. Set a model name for each
 - **Medium** — balanced everyday work.
 - **Expensive** — stronger reasoning for difficult tasks and the main agent.
 
-You can also choose a specific model for an individual message in the chat input.
+In API mode you can also choose a specific model for an individual message in the chat input.
 
 ## Optional dedicated credentials
 

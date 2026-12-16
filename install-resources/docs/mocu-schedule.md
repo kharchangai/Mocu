@@ -19,6 +19,8 @@ keywords:
 ---
 # Mocu Schedule
 
+For task examples and tool selection see [Task recipes](mocu-task-recipes.md). Find extension commands, apps and saved specialists in [Bundled resources](mocu-bundled-resources.md). For ChatGPT plan and API routing see [Settings](mocu-settings.md). The account connection ends when Mocu exits.
+
 ## What scheduling does
 
 The **Schedule** page, available from the sidebar, manages two kinds of scheduled items:

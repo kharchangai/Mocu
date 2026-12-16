@@ -41,7 +41,7 @@ Start with a weekly project brief. All you need for the first run is a file of p
 
 Mocu is free under Apache 2.0. Model usage and external services may cost extra. Some extensions require Node.js or Python, and built-in Perplexity search requires its own key.
 
-**On the main branch, after v0.3.2**, you can also sign in with ChatGPT. In account mode, supported ChatGPT models use your plan for chat and saved agents, including scheduled runs. Other models and API-only features still use your configured APIs.
+**In v0.3.5**, you can also sign in with ChatGPT. In account mode, supported ChatGPT models use your plan for chat and saved agents, including scheduled runs. Other models and API-only features still use your configured APIs.
 
 Projects and memory live on your computer. When you use a hosted model or an external tool, relevant content can leave your device. Read the [privacy policy](PRIVACY.md) before connecting sensitive files.
 

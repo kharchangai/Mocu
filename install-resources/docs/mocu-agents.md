@@ -24,6 +24,8 @@ keywords:
 ---
 # Mocu Agents
 
+For task examples and tool selection see [Task recipes](mocu-task-recipes.md). Find extension commands, apps and saved specialists in [Bundled resources](mocu-bundled-resources.md). For ChatGPT plan and API routing see [Settings](mocu-settings.md). The account connection ends when Mocu exits.
+
 ## What an agent is
 
 A **saved specialist agent** is a reusable AI persona defined once and invoked from chat or, with permission, from an extension. Each agent has a definition with these fields:

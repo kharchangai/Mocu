@@ -12,7 +12,6 @@ keywords:
   - extension.summarize
   - extension.summarize.text
   - extension summarization
-  - خلاصه‌سازی اکستنشن
   - host LLM and Jev
   - Summarize model
   - Extract model
@@ -24,6 +23,8 @@ keywords:
   - global extension folders
 ---
 # Mocu Extension Docs Map
+
+For task examples and tool selection see [Task recipes](mocu-task-recipes.md). Find extension commands, apps and saved specialists in [Bundled resources](mocu-bundled-resources.md).
 
 ## Choose the focused guide
 

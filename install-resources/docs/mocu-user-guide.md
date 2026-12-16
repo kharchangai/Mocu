@@ -23,7 +23,7 @@ keywords:
 ---
 # Mocu User Guide
 
-Mocu is a personal AI desktop assistant for Windows, macOS, and Linux, built with Tauri 2 (Rust backend) and React + TypeScript (frontend). It brings chat, projects, scheduling, memory, agents, skills, extensions, and MCP support together in one app. Mocu is model-agnostic: you provide an API key from an OpenAI-compatible provider.
+Mocu is an open-source desktop app for designing personal AI systems. Combine saved agents, reusable skills, project memory, tools and schedules. Windows installers are published on GitHub. See [Task recipes](mocu-task-recipes.md) and [Bundled resources](mocu-bundled-resources.md).
 
 ## Choose a conversation type
 
@@ -65,7 +65,7 @@ You can ask Mocu in chat to perform a task that uses an available tool. The gene
 
 ## First-run setup
 
-On first launch, Mocu checks whether Node.js and Python are installed because some extensions need them. Configure an AI provider in **Settings** by entering an API key, base URL, and model names. Add a Perplexity API key in Settings if you want to use the web search tool.
+On first launch, Mocu checks whether Node.js and Python are installed because some extensions need them. In Settings choose Continue with ChatGPT or configure an API gateway with your key, base URL and model names. Add a Perplexity API key in Settings if you want to use the web search tool.
 
 ## Related guides
 

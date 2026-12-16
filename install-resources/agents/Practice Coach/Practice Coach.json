@@ -6,8 +6,6 @@
   "skills": [],
   "tools": [],
   "toolSelectionConfigured": true,
-  "extensions": [
-    "extension"
-  ],
+  "extensions": [],
   "llm": null
 }

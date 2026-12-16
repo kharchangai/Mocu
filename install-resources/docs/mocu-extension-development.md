@@ -21,7 +21,6 @@ keywords:
   - filesystem.write
   - filesystem bridge
   - agents.invoke
-  - اکستنشن
 ---
 # Mocu Extension Development
 
@@ -251,4 +250,4 @@ For more detail, see [Runtime and installation](mocu-extension-runtime.md) and [
 
 ## When to use this document
 
-Retrieve this document when an agent needs to build, package, distribute, install, or debug a Mocu extension; choose between the Node and Python SDKs; understand `manifest.json`, JSON-RPC, child-process behavior, or installation requirements; or resolve SDK availability, npm E404, and local-vendoring questions. Also use it to locate global Mocu resource folders safely, inspect bundled defaults, understand an extension-provided App UI and its read/write filesystem permissions, or determine how an extension can list and run saved Mocu agents with the `agents.invoke` permission. It is relevant to searches such as اکستنشن or ساخت اکستنشن.
+Retrieve this document when an agent needs to build, package, distribute, install, or debug a Mocu extension; choose between the Node and Python SDKs; understand `manifest.json`, JSON-RPC, child-process behavior, or installation requirements; or resolve SDK availability, npm E404, and local-vendoring questions. Also use it to locate global Mocu resource folders safely, inspect bundled defaults, understand an extension-provided App UI and its read/write filesystem permissions, or determine how an extension can list and run saved Mocu agents with the `agents.invoke` permission.

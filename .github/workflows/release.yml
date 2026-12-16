@@ -29,6 +29,9 @@ jobs:
       - name: Set up stable Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Validate bundled guides and agent references
+        run: node scripts/bundled-guides.cjs --check
+
       - name: Install frontend dependencies
         run: npm ci
 

@@ -8,18 +8,9 @@
   "skills": [],
   "tools": [
     "terminal_executor",
-    "read_file",
-    "write_file",
-    "edit_file",
-    "find_file",
-    "create_knowledge_doc",
-    "read_knowledge_doc",
-    "update_knowledge_doc",
-    "list_knowledge_docs",
-    "save_note",
-    "read_note",
-    "update_note",
-    "list_notes"
+    "filesystem",
+    "documents",
+    "notes"
   ],
   "toolSelectionConfigured": true,
   "extensions": [],

@@ -22,6 +22,8 @@ keywords:
 ---
 # Mocu Docs Map
 
+For task examples and tool selection see [Task recipes](mocu-task-recipes.md). Find extension commands, apps and saved specialists in [Bundled resources](mocu-bundled-resources.md).
+
 ## Choose the focused guide
 
 Use the guide that matches the question. Read the linked guide explicitly when you need its details; links are navigation, not automatic document loading.

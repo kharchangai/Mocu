@@ -28,6 +28,24 @@ Mocu's agents call **tools** to act. Most tools are available by default—the a
 
 This reference covers file, terminal, web, desktop vision, speech, skills, schedules, saved agents, knowledge docs, notes, project and specialist memory, and run-graph tools.
 
+## Choosing a tool
+
+The available schema for this run is authoritative. Saved-agent tool groups such as filesystem, documents and notes expand to individual actions. For user goals see [Task recipes](mocu-task-recipes.md). For extension IDs, inputs and required settings see [Bundled resources](mocu-bundled-resources.md).
+
+## Text analysis and discovery
+
+- `summarize_text` takes the full text and optional instructions for length, format and language. Configure the Summarize model. Read a file before summarizing it.
+- `extract_entities` takes text and a nonempty entities object mapping labels to descriptions. Optionally supply threshold (0?1) and top_n (positive integer). Check uncertain matches against the source.
+- `extract_typed_fields` takes state (text, object or array), fields and optional reference_date. Example fields: {"deadline":{"type":"date"},"quantity":{"type":"number"}}. Types include text, number, date, datetime, time, duration, list, estimate and forecast. Requires the OpenRouter API key. Keep estimates distinct from observed facts.
+- `find_relevant_skills` takes userRequest and returns candidate names and descriptions. Use load_skill with an exact skillName before applying instructions.
+
+## Media and previews
+
+- `generate_image` takes prompt and optional resolution (1K, 2K, 4K), aspect_ratio and input_references. Use the configured image API and only relevant reference images.
+- `generate_video` takes prompt and optional duration (1?30 seconds subject to provider limits), size such as 854x480, and frame_images with first_frame or last_frame roles. Wait for the saved result.
+- Return the exact display_markdown from a successful media call to display the asset. Do not construct paths or claim a failed generation succeeded.
+- `run_javascript_demo` is legacy only. For a new interactive preview use the mocu-js fence described in Task recipes.
+
 ## File tools
 
 Use absolute paths. Search inside the project path unless the user specifies another location; never guess paths.

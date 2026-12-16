@@ -8,8 +8,6 @@
     "find_relevant_skills"
   ],
   "toolSelectionConfigured": true,
-  "extensions": [
-    "PDF Reader"
-  ],
+  "extensions": [],
   "llm": null
 }

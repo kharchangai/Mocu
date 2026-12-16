@@ -20,7 +20,6 @@ keywords:
   - extensions-default
   - appDataDir
   - SDK source location
-  - اکستنشن
 ---
 # Mocu SDK Local Packaging
 

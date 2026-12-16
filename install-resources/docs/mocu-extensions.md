@@ -23,6 +23,8 @@ keywords:
 ---
 # Mocu Extensions
 
+For task examples and tool selection see [Task recipes](mocu-task-recipes.md). Find extension commands, apps and saved specialists in [Bundled resources](mocu-bundled-resources.md).
+
 ## What an extension is
 
 An **extension** is an independent **Node.js or Python** program that adds callable tools to Mocu's agents. Extensions communicate with Mocu over JSON-RPC 2.0 using stdin and stdout. Each command an extension exposes becomes an agent tool.

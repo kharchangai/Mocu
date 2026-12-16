@@ -10,5 +10,5 @@
   ],
   "toolSelectionConfigured": true,
   "extensions": [],
-  "llm": "deepseek/deepseek-v4.1-flash"
+  "llm": null
 }

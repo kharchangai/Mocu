@@ -199,6 +199,7 @@ async function runAgentNode(
     ...(includeTool('find_relevant_skills') ? [findRelevantSkillsTool] : []),
     ...(includeTool('desktop_vision_action') ? [desktopVisionTool] : []),
     ...(includeTool('desktop_notification') ? [desktopNotificationTool] : []),
+    ...(includeTool('summarize_text') ? [summarizeTextTool] : []),
     ...(includeTool('extract_entities') ? [extractEntitiesTool] : []),
     ...(includeTool('extract_typed_fields') ? [extractTypedFieldsTool] : []),
     ...(includeTool('schedule_action') ? [scheduleTool] : []),
@@ -222,11 +223,9 @@ async function runAgentNode(
       execute: (args) => perplexitySearchTool.invoke(args as { query: string }, runnableConfig),
     });
   }
-  executor.registerTool({
-    name: summarizeTextTool.name,
-    description: summarizeTextTool.description,
-    execute: (args) => summarizeTextTool.invoke(args as { text: string; instructions?: string }, runnableConfig),
-  });
+  if (includeTool('summarize_text')) {
+    registerStructuredTools(executor, [summarizeTextTool], runnableConfig);
+  }
   if (includeTool('extract_entities')) {
     executor.registerTool({
       name: extractEntitiesTool.name,

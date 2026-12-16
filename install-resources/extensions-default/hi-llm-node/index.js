@@ -10,7 +10,7 @@ const extension = createExtension({
       return result.text;
     },
 
-    async agentPipeline(input) {
+    async "agent-pipeline"(input) {
       const agents = await extension.agents.list();
       const structure = agents.find((agent) => agent.name === "Structure");
       const planning = agents.find((agent) => agent.name === "Planning");

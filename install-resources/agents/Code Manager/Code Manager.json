@@ -11,5 +11,5 @@
   "extensions": [
     "Plan Code Runner"
   ],
-  "llm": "openai/gpt-6-luna"
+  "llm": null
 }

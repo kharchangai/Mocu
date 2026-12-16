@@ -48,15 +48,20 @@ export async function loadInstallableExtensions(): Promise<ExtensionCatalogEntry
   });
   const extensions: ExtensionCatalogEntry[] = [];
 
-  for (const directory of directories) {
-    if (!directory.isDirectory) continue;
-
-    const manifestRelativePath = `extensions-default/${directory.name}/manifest.json`;
-    if (!(await exists(manifestRelativePath, { baseDir: BaseDirectory.AppData }))) {
-      continue;
-    }
-
+  // Allow one category level, but never scan inside an extension (e.g. Chrome manifests).
+  const candidates = directories.filter(d => d.isDirectory && !d.isSymlink).map(d => d.name);
+  for (const folder of candidates) {
+    const root = `extensions-default/${folder}`;
+    const manifestRelativePath = `${root}/manifest.json`;
     try {
+      if (!(await exists(manifestRelativePath, { baseDir: BaseDirectory.AppData }))) {
+        if (!folder.includes("/")) {
+          for (const child of await readDir(root, { baseDir: BaseDirectory.AppData })) {
+            if (child.isDirectory && !child.isSymlink) candidates.push(`${folder}/${child.name}`);
+          }
+        }
+        continue;
+      }
       const manifestText = await readTextFile(manifestRelativePath, { baseDir: BaseDirectory.AppData });
       const value: unknown = JSON.parse(manifestText.replace(/^\uFEFF/, ""));
       if (!value || typeof value !== "object") continue;
@@ -95,10 +100,10 @@ export async function loadInstallableExtensions(): Promise<ExtensionCatalogEntry
           : [],
         commands,
         app,
-        sourcePath: await join(appDataPath, "extensions-default", directory.name),
+        sourcePath: await join(appDataPath, "extensions-default", ...folder.split("/")),
       });
     } catch (error) {
-      console.warn(`Could not read bundled extension '${directory.name}':`, error);
+      console.warn(`Could not read bundled extension '${folder}':`, error);
     }
   }
 

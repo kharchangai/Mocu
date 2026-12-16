@@ -1,8 +1,8 @@
 [package]
 name = "mocu"
-version = "0.3.2"
-description = "A Tauri App"
-authors = ["you"]
+version = "0.3.5"
+description = "Design personal AI systems with agents, tools, memory and schedules."
+authors = ["Mocu contributors"]
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
