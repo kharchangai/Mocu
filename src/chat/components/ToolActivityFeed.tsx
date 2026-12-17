@@ -268,7 +268,9 @@ const TraceToolImpl = ({
           {getToolLabel(activity.tool)}
         </span>
 
-        {preview ? (
+        {isRunning && activity.progressMessage ? (
+          <span className="trace-tool__preview" role="status">{activity.progressMessage}</span>
+        ) : preview ? (
           <span className="trace-tool__preview">
             {preview}
           </span>

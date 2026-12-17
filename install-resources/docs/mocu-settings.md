@@ -32,7 +32,7 @@ In Settings, open Chat and project model connection. Choose Continue with ChatGP
 
 In plan mode, ordinary chat and project requests use the account model. Saved agents with no model override inherit the selected model. Saved models matching the account list use the plan, including names with the openai/ prefix. This also applies to scheduled agents. An unavailable ChatGPT model produces an error in plan mode. Choose an available model or switch to API gateway. Other model families use their configured gateway. Check the current connection after a restart.
 
-API model tiers and gateway-only reasoning controls do not select an account model. Media generation, speech, embeddings, Perplexity and dedicated extraction or decision services require their respective API settings. Account limits and API charges are separate.
+In chat and projects, open **Thinking** next to the model to choose a level supported by the active model. **Default** uses the model’s own default. Mocu remembers the selection for each conversation and applies it when the active model supports it. Media generation, speech, embeddings, Perplexity and dedicated extraction or decision services require their respective API settings. Account limits and API charges are separate.
 
 ## Shared LLM gateway
 

@@ -1,3 +1,4 @@
+import { toolInvocationConfig } from '../../services/ai/agent/tool-duration';
 import { tool, type StructuredToolInterface } from '@langchain/core/tools';
 import type { BaseMessage } from '@langchain/core/messages';
 import type { RunnableConfig } from '@langchain/core/runnables';
@@ -69,21 +70,22 @@ export async function loadAgentTools(
     const toolDescription = 'Run the ' + agent.agentName + ' specialist agent. Purpose: ' + agent.description;
     const execute = async (
       args: Record<string, unknown>,
-      _context?: Record<string, unknown>,
+      context?: Record<string, unknown>,
     ): Promise<unknown> => {
       const request = typeof args.request === 'string' ? args.request.trim() : '';
       if (!request) {
         throw new Error(`The ${agent.agentName} agent requires a non-empty request.`);
       }
 
-      const signal = childAgentConfig.signal as AbortSignal | undefined;
+      const config = toolInvocationConfig(childAgentConfig, context);
+      const signal = config.signal;
       throwIfAborted(signal);
       const result = await raceWithAbort(
         runAgent({
           agent,
           userMessage: request,
           projectPath,
-          config: childAgentConfig,
+          config,
           sourceMessage,
         }),
         signal,

@@ -3,6 +3,7 @@ import type { InstalledExtension } from "../types/extension";
 import { executeExtension } from "./extension-client";
 
 import { resolveExtensionConfig } from "./extension-config";
+import { throwIfAborted } from "../../services/ai/agent/abort";
 
 /**
  * Execute one of an extension's commands. The extension is spawned lazily by
@@ -21,13 +22,19 @@ export async function executeExtensionCommand<T = unknown>(
   jobId?: string | null,
 ): Promise<T> {
   const config = await resolveExtensionConfig(extension.manifest);
+  throwIfAborted(context?.signal as AbortSignal | undefined);
+  const commandContext = context ? { ...context } : undefined;
+  if (commandContext) {
+    delete commandContext.signal;
+    delete commandContext.onToolStatus;
+  }
 
   return (await executeExtension(
     extension.path,
     extension.manifest,
     command,
     input ?? null,
-    context,
+    commandContext,
     config,
     jobId,
   )) as T;

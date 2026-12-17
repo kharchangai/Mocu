@@ -1,6 +1,7 @@
 ﻿import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { DesktopNotificationInput } from '../services/desktop-notifications';
+import { ChatRunNotices } from '../chat/components/ChatRunNotices';
 
 type Props = { onDismiss?: () => void };
 
@@ -65,6 +66,20 @@ export function DesktopNotificationWindow({ onDismiss }: Props) {
 
   const dismiss = () => { void invoke('close_desktop_notification'); onDismiss?.(); };
   if (!payload) return <div style={{ padding: 16, color: '#667085', font: '13px Segoe UI, sans-serif' }}>{error ?? 'Loading notification…'}</div>;
+
+  if (payload.chatNotice) {
+    return <div className="chat-run-desktop">
+      <ChatRunNotices
+        notices={[payload.chatNotice]}
+        onOpen={(notice) => {
+          void invoke('open_chat_from_notification', { chatId: notice.chatId, noticeId: notice.id })
+            .then(dismiss)
+            .catch((reason) => console.warn('[Chat notifications] Could not open chat:', reason));
+        }}
+        onDismiss={dismiss}
+      />
+    </div>;
+  }
 
   return <div style={{ position: 'relative', width: '100vw', height: '100vh', padding: 8, background: 'transparent' }}>
     <iframe title={payload.title || 'Desktop notification'} sandbox="allow-scripts" srcDoc={buildSandboxDocument(payload)} style={{ display: 'block', width: '100%', height: '100%', border: 0, borderRadius: 18, background: 'transparent' }} />

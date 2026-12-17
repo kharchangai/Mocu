@@ -2,7 +2,7 @@ use std::{collections::HashMap, sync::Mutex, thread, time::Duration};
 
 use serde::{Deserialize, Serialize};
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, Position, State, WebviewUrl, WebviewWindow,
+    AppHandle, Emitter, Manager, PhysicalPosition, Position, State, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
 use uuid::Uuid;
@@ -31,6 +31,52 @@ pub struct DesktopNotification {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
+    pub chat_notice: Option<ChatNotice>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatNotice {
+    pub id: String,
+    pub chat_id: String,
+    pub kind: ChatNoticeKind,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChatNoticeKind {
+    Completed,
+    Question,
+    Error,
+}
+
+#[tauri::command]
+pub fn open_chat_from_notification(
+    window: WebviewWindow,
+    chat_id: String,
+    notice_id: String,
+) -> Result<(), String> {
+    if !window.label().starts_with("notification-")
+        || chat_id.is_empty()
+        || chat_id.len() > 200
+        || notice_id.len() > 1000
+    {
+        return Err("Invalid chat notification.".into());
+    }
+    let main = window
+        .app_handle()
+        .get_webview_window("main")
+        .ok_or("The main Mocu window is unavailable.")?;
+    main.show().map_err(|error| error.to_string())?;
+    main.unminimize().map_err(|error| error.to_string())?;
+    main.set_focus().map_err(|error| error.to_string())?;
+    main.emit_to(
+        "main",
+        "mocu-open-notified-chat",
+        serde_json::json!({ "chatId": chat_id, "noticeId": notice_id }),
+    )
+    .map_err(|error| error.to_string())
 }
 
 fn default_position() -> String {

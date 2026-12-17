@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
+import type { ChatRunNotice } from '../chat/services/chatRunNotices';
 
 export type DesktopNotificationInput = {
   title?: string;
@@ -17,6 +18,7 @@ export type DesktopNotificationInput = {
   width?: number;
   height?: number;
   durationMs?: number;
+  chatNotice?: ChatRunNotice;
 };
 
 export async function showDesktopNotification(input: DesktopNotificationInput): Promise<string> {

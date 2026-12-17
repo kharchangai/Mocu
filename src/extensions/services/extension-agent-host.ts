@@ -1,6 +1,5 @@
 import { dispatchAgentActivity } from "../../services/ai/agent/helpers";
 
-import { getActiveRequestChatId } from "../../chat/services/activeChatSession";
 import { isAbortError } from "../../services/ai/agent/abort";
 import { dispatchAgentToolActivity } from "../../chat/services/toolActivity";
 import { respondExtension } from "./extension-client";
@@ -67,8 +66,9 @@ export async function handleAgentRun(
 
   const input = typeof params.input === "string" ? params.input : "";
   const agentId = typeof params.agentId === "string" ? params.agentId : "";
-  const chatId = getActiveRequestChatId() ?? undefined;
   const activityId = `extension-agent:${extensionId}:${requestId}`;
+  // Extension-initiated runs get their own scope instead of inheriting an unrelated chat.
+  const chatId = activityId;
   const activityTool = `extension_${extensionId}_agent`;
   const activityArgs = { agentId, input };
   const runKey = getAgentRunKey(extensionId, requestId);
@@ -89,7 +89,7 @@ export async function handleAgentRun(
       throw new Error("mocu.agents.run requires non-empty string agentId and input parameters.");
     }
     const permissions = await getExtensionPermissions(extensionId);
-    const result = await runAgentForExtension(permissions, agentId, input, controller.signal);
+    const result = await runAgentForExtension(permissions, agentId, input, controller.signal, chatId);
     dispatchAgentToolActivity({
       id: activityId,
       tool: activityTool,

@@ -3,7 +3,9 @@ import { chatGptResponseFetch, getChatGptStatus } from "./chatgpt-account";
 import { ChatOpenAI } from "@langchain/openai";
 import { readSettings } from "../../store";
 import {
+  getChatGptReasoningEfforts,
   getMainGatewayBaseUrl,
+  isReasoningEffort,
   type GatewayReasoningEffort,
 } from "./model-catalog";
 
@@ -141,13 +143,17 @@ export const getAsyncLLMByModel = async (
   });
 };
 
-function createChatGptLlm(model: string): ChatOpenAI {
+function createChatGptLlm(
+  model: string,
+  effort?: GatewayReasoningEffort,
+): ChatOpenAI {
   return new ChatOpenAI({
     apiKey: "chatgpt-plan",
     model,
     useResponsesApi: true,
     streaming: true,
     zdrEnabled: true,
+    ...(effort ? { modelKwargs: { reasoning: { effort } } } : {}),
     maxRetries: 0,
     configuration: {
       baseURL: "https://api.openai.com/v1",
@@ -199,8 +205,13 @@ export const getMainAgentLlm = async (
     const { model: defaultModel, models } = await getChatGptStatus();
     if (defaultModel) {
       const requestedModel = selectedModel.trim();
-      const model = models.some(({ slug }) => slug === requestedModel) ? requestedModel : defaultModel;
-      return createChatGptLlm(model);
+      const model = models.find(({ slug }) => slug === requestedModel)
+        ?? models.find(({ slug }) => slug === defaultModel);
+      const effort = options.reasoningEffort;
+      const supportedEffort = effort && model && getChatGptReasoningEfforts(model).includes(effort)
+        ? effort
+        : undefined;
+      return createChatGptLlm(model?.slug ?? defaultModel, supportedEffort);
     }
   }
 
@@ -260,13 +271,7 @@ export const getSelectedChatReasoningEffort = (
 ): GatewayReasoningEffort | null => {
   const value = config?.configurable?.reasoningEffort;
 
-  return value === "minimal" ||
-    value === "low" ||
-    value === "medium" ||
-    value === "high" ||
-    value === "xhigh"
-    ? value
-    : null;
+  return isReasoningEffort(value) ? value : null;
 };
 
 export { getMainGatewayBaseUrl };

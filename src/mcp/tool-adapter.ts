@@ -21,6 +21,7 @@ import { tool, type StructuredToolInterface } from '@langchain/core/tools';
 import { z } from 'zod';
 
 import type { ToolExecutor } from '../services/ai/agent/tool-executor';
+import { reportToolOutput } from '../services/ai/agent/tool-duration';
 import {
   callMcpTool,
   connectMcpServer,
@@ -310,6 +311,7 @@ export async function loadMcpAgentTools(
 
   const executeCallTool = async (
     args: GatewayArgs,
+    context?: { signal?: AbortSignal },
   ): Promise<string> => {
     const entry = resolveSelectedServer(args.server);
 
@@ -336,6 +338,11 @@ export async function loadMcpAgentTools(
       entry.serverId,
       mcpToolName,
       (args.arguments ?? {}) as Record<string, unknown>,
+      {
+        signal: context?.signal,
+        defaultTimeoutSeconds: 600,
+        onProgress: (progress, total) => reportToolOutput(context?.signal, `Progress ${progress}/${total ?? '?'}`),
+      },
     );
 
     if (result.isError) {
@@ -367,7 +374,7 @@ export async function loadMcpAgentTools(
   );
 
   const callToolTool = tool(
-    async (invocationArgs) => executeCallTool((invocationArgs ?? {}) as GatewayArgs),
+    async (invocationArgs, config) => executeCallTool((invocationArgs ?? {}) as GatewayArgs, config),
     {
       name: MCP_CALL_TOOL_NAME,
       description:
@@ -393,7 +400,7 @@ export async function loadMcpAgentTools(
 
   const gatewayTools: StructuredToolInterface[] = [listToolsTool, callToolTool];
 
-  const executors = new Map<string, (args: GatewayArgs) => Promise<string>>([
+  const executors = new Map<string, (args: GatewayArgs, context?: Record<string, unknown>) => Promise<string>>([
     [MCP_LIST_TOOLS_NAME, executeListTools],
     [MCP_CALL_TOOL_NAME, executeCallTool],
   ]);

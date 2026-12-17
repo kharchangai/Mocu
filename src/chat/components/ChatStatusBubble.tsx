@@ -2,12 +2,7 @@
 //
 // In-chat status line shown while the agent works.
 //
-// Deliberately minimal — black & white, one line: a small pulsing dot
-// and the current activity ("Thinking…", "Running a terminal
-// command…"). It listens to the same "mocu_activity" custom events as
-// the floating avatar bubble, so both stay in sync automatically.
-
-import { useEffect, useState } from 'react';
+import { useProjectRunProgress } from '../services/projectRunProgress';
 
 // Friendly, human-readable label per status/tool.
 const STATUS_LABELS: Record<string, string> = {
@@ -15,7 +10,6 @@ const STATUS_LABELS: Record<string, string> = {
   speaking: 'Speaking…',
   perplexity_search: 'Searching the web…',
   execute_research_pipeline: 'Running a research pipeline…',
-  checking_project_history: 'Checking project history…',
   memory_action: 'Accessing long-term memory…',
   terminal_executor: 'Running a terminal command…',
   desktop_vision_action: 'Looking at your screen…',
@@ -33,41 +27,28 @@ const prettifyStatus = (status: string): string =>
 type ChatStatusBubbleProps = {
   agentName?: string;
   isLoading: boolean;
+  projectChatId?: string;
+  activeTool?: string;
+  showFallback?: boolean;
 };
 
 export function ChatStatusBubble({
   agentName = 'Mocu',
   isLoading,
+  projectChatId,
+  activeTool,
+  showFallback = true,
 }: ChatStatusBubbleProps) {
-  const [activeActivity, setActiveActivity] = useState<string | null>(null);
+  const projectProgress = useProjectRunProgress(projectChatId);
 
-  useEffect(() => {
-    const handleActivity = (event: Event) => {
-      const customEvent = event as CustomEvent<string | null>;
-      setActiveActivity(customEvent.detail);
-    };
-
-    window.addEventListener('mocu_activity', handleActivity);
-    return () => {
-      window.removeEventListener('mocu_activity', handleActivity);
-    };
-  }, []);
-
-  // Clear a stale tool name as soon as the agent is no longer loading,
-  // so it never bleeds into the next request.
-  useEffect(() => {
-    if (!isLoading) {
-      setActiveActivity(null);
-    }
-  }, [isLoading]);
-
-  if (!isLoading) {
+  if (!isLoading || (!showFallback && !projectProgress)) {
     return null;
   }
 
-  const label = activeActivity
-    ? STATUS_LABELS[activeActivity] ?? `${prettifyStatus(activeActivity)}…`
+  const fallback = activeTool
+    ? STATUS_LABELS[activeTool] ?? `${prettifyStatus(activeTool)}…`
     : `${agentName} is thinking…`;
+  const label = projectProgress || fallback;
 
   return (
     <div

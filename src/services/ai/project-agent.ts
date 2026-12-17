@@ -1,3 +1,5 @@
+import { isReasoningEffort } from "./model-catalog";
+import { toolDurationFailure, toolInvocationConfig } from "./agent/tool-duration";
 
 import {
   AIMessage,
@@ -34,6 +36,7 @@ import {
   dispatchAgentToolActivity,
   getChatIdFromConfig,
 } from "../../chat/services/toolActivity";
+import { beginProjectRunProgress } from "../../chat/services/projectRunProgress";
 import { CANCELLED_RUN_MARKER } from "../../chat/services/cancelledRun";
 
 import {
@@ -345,6 +348,8 @@ const invokeProjectModel = async <T>(
   invoke: () => Promise<T>,
   signal: AbortSignal | undefined,
   getProgressSummary: () => string[],
+  reportProgress: (label: string) => void,
+  modelStatus: string,
 ): Promise<T> => {
   let lastError: unknown;
   let attempts = 0;
@@ -354,6 +359,7 @@ const invokeProjectModel = async <T>(
     throwIfAborted(signal);
 
     try {
+      reportProgress(modelStatus);
       return await invoke();
     } catch (error: unknown) {
       if (isAbortError(error) || signal?.aborted) {
@@ -370,6 +376,7 @@ const invokeProjectModel = async <T>(
         `[Project Agent] Model request failed; retrying (${retry + 1}/${MAX_LLM_RETRIES}) in ${delayMs}ms:`,
         error,
       );
+      reportProgress("Waiting to retry the model connection…");
       await waitForRetry(delayMs, signal);
     }
   }
@@ -717,6 +724,7 @@ const buildProjectAgentSystemPrompt = (
 ): string => {
   const promptParts: string[] = [
     "You are Mocu, a helpful AI assistant.",
+    "For Build workflows, use build_system to discover resources, read and save a graph, or run a saved system. Use install_build_resource to create missing workflow resources. For failures, use inspect_build_run with the system ID and then the run and step IDs to read actual outputs and errors. Use edit_build_resource when the user requests changes to installed resource instructions or code.",
     "",
     "TASK COMPLETION RULES",
     "Before doing anything, make sure you understand exactly what the user wants. Ask them for clarification if needed. Then plan how to fulfill their request using as few tokens as possibleâ€”doing exactly what they asked, no more and no less.",
@@ -858,18 +866,18 @@ const createProjectToolExecutor = (
   toolExecutor.registerTool({
     name: generateVideoTool.name,
     description: generateVideoTool.description,
-    execute: async (args) => {
+    execute: async (args, context) => {
       const toolArgs = args as Record<string, unknown>;
       const attachedFrames = getVideoFrameImages(currentUserMessage);
       const inputFrames = Array.isArray(toolArgs.frame_images) && toolArgs.frame_images.length ? toolArgs.frame_images : attachedFrames;
-      return generateVideoTool.invoke({ ...toolArgs, ...(inputFrames.length ? { frame_images: inputFrames } : {}) } as never, config);
+      return generateVideoTool.invoke({ ...toolArgs, ...(inputFrames.length ? { frame_images: inputFrames } : {}) } as never, toolInvocationConfig(config, context));
     },
   });
 
   toolExecutor.registerTool({
     name: generateImageTool.name,
     description: generateImageTool.description,
-    execute: async (args) => {
+    execute: async (args, context) => {
       const toolArgs = args as Record<string, unknown>;
       const attachedReferences = getImageInputReferences(currentUserMessage);
       const inputReferences = Array.isArray(toolArgs.input_references) && toolArgs.input_references.length
@@ -878,7 +886,7 @@ const createProjectToolExecutor = (
       return generateImageTool.invoke({
         ...toolArgs,
         ...(inputReferences.length ? { input_references: inputReferences } : {}),
-      } as never, config);
+      } as never, toolInvocationConfig(config, context));
     },
   });
 
@@ -889,9 +897,7 @@ const createProjectToolExecutor = (
     description:
       "Executes a terminal command inside the active project folder.",
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -903,7 +909,7 @@ const createProjectToolExecutor = (
               "command",
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -915,9 +921,7 @@ const createProjectToolExecutor = (
     description:
       "Searches the web for current or external information.",
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -929,7 +933,7 @@ const createProjectToolExecutor = (
               "query",
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -937,24 +941,24 @@ const createProjectToolExecutor = (
   toolExecutor.registerTool({
     name: summarizeTextTool.name,
     description: summarizeTextTool.description,
-    execute: async (args) =>
+    execute: async (args, context) =>
       summarizeTextTool.invoke(
         args as { text: string; instructions?: string },
-        config,
+        toolInvocationConfig(config, context),
       ),
   });
   toolExecutor.registerTool({
     name: extractEntitiesTool.name,
     description: extractEntitiesTool.description,
-    execute: async (args) => extractEntitiesTool.invoke(
+    execute: async (args, context) => extractEntitiesTool.invoke(
       args as { text: string; entities: Record<string, string>; threshold?: number; top_n?: number },
-      config,
+      toolInvocationConfig(config, context),
     ),
   });
   toolExecutor.registerTool({
     name: extractTypedFieldsTool.name,
     description: extractTypedFieldsTool.description,
-    execute: async (args) => extractTypedFieldsTool.invoke(args as never, config),
+    execute: async (args, context) => extractTypedFieldsTool.invoke(args as never, toolInvocationConfig(config, context)),
   });
   toolExecutor.registerTool({
     name:
@@ -963,9 +967,7 @@ const createProjectToolExecutor = (
     description:
       createAgentTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -977,7 +979,7 @@ const createProjectToolExecutor = (
               "agentSpecification",
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -986,7 +988,7 @@ const createProjectToolExecutor = (
     toolExecutor.registerTool({
       name: agentTool.name,
       description: agentTool.description,
-      execute: async (args) => agentTool.invoke(args, config),
+      execute: async (args, context) => agentTool.invoke(args, toolInvocationConfig(config, context)),
     });
   }
 
@@ -997,9 +999,7 @@ const createProjectToolExecutor = (
     description:
       "Loads the full instructions of a selected skill by its exact name.",
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1011,7 +1011,7 @@ const createProjectToolExecutor = (
               "skillName",
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1023,12 +1023,10 @@ const createProjectToolExecutor = (
     description:
       "Creates, lists, updates, or deletes schedules, reminders, and scheduled agent runs.",
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       return scheduleTool.invoke(
         args as ScheduleActionInput,
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1040,9 +1038,7 @@ const createProjectToolExecutor = (
     description:
       "Performs desktop vision actions.",
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1054,7 +1050,7 @@ const createProjectToolExecutor = (
               "userRequest",
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1066,12 +1062,10 @@ const createProjectToolExecutor = (
     description:
       "Speaks text out loud using the TTS model configured in Settings.",
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       return textToSpeechTool.invoke(
         args as SpeakTextInput,
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1083,14 +1077,12 @@ const createProjectToolExecutor = (
     description:
       "Stops current speech playback or shows the configured speech setup.",
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       return speechControlTool.invoke(
         args as {
           action: "stop" | "status";
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1107,12 +1099,10 @@ const createProjectToolExecutor = (
     description:
       readFileTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       return readFileTool.invoke(
         args as ReadFileInput,
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1124,12 +1114,10 @@ const createProjectToolExecutor = (
     description:
       writeFileTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       return writeFileTool.invoke(
         args as WriteFileInput,
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1141,12 +1129,10 @@ const createProjectToolExecutor = (
     description:
       editFileTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       return editFileTool.invoke(
         args as EditFileInput,
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1158,12 +1144,10 @@ const createProjectToolExecutor = (
     description:
       findFileTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       return findFileTool.invoke(
         args as FindFileInput,
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1180,9 +1164,7 @@ const createProjectToolExecutor = (
     description:
       createDocTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1194,7 +1176,7 @@ const createProjectToolExecutor = (
               "text",
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1206,9 +1188,7 @@ const createProjectToolExecutor = (
     description:
       updateDocTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1240,7 +1220,7 @@ const createProjectToolExecutor = (
                 )
               : undefined,
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1252,9 +1232,7 @@ const createProjectToolExecutor = (
     description:
       deleteDocTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1266,7 +1244,7 @@ const createProjectToolExecutor = (
               "fileName",
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1278,9 +1256,7 @@ const createProjectToolExecutor = (
     description:
       readDocTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1312,7 +1288,7 @@ const createProjectToolExecutor = (
               "currentDoc",
             ) || undefined,
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1343,9 +1319,7 @@ const createProjectToolExecutor = (
     description:
       saveNoteTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1363,7 +1337,7 @@ const createProjectToolExecutor = (
               "title",
             ) || undefined,
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1375,9 +1349,7 @@ const createProjectToolExecutor = (
     description:
       readNoteTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1389,7 +1361,7 @@ const createProjectToolExecutor = (
               "fileName",
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1401,9 +1373,7 @@ const createProjectToolExecutor = (
     description:
       updateNoteTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1427,7 +1397,7 @@ const createProjectToolExecutor = (
               "text",
             ) || undefined,
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1439,9 +1409,7 @@ const createProjectToolExecutor = (
     description:
       deleteNoteTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1453,7 +1421,7 @@ const createProjectToolExecutor = (
               "fileName",
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1487,6 +1455,7 @@ const executeProjectToolCall = async ({
   stepNumber,
   signal,
   chatId,
+  onToolStatus,
   recorder,
 }: {
   toolExecutor: ToolExecutor;
@@ -1496,6 +1465,7 @@ const executeProjectToolCall = async ({
   stepNumber: number;
   signal?: AbortSignal;
   chatId?: string;
+  onToolStatus?: (label: string) => void;
   recorder?: GraphRecorder;
 }): Promise<ProjectToolExecutionResult> => {
   throwIfAborted(signal);
@@ -1525,7 +1495,7 @@ const executeProjectToolCall = async ({
       const rawToolResult = await toolExecutor.execute(
         toolName,
         toolArgs,
-        { toolCallId, toolName, chatId, signal },
+        { toolCallId, toolName, chatId, signal, onToolStatus },
       );
 
       toolResult =
@@ -1537,7 +1507,7 @@ const executeProjectToolCall = async ({
       recorder?.recordToolCall({ id: toolCallId, tool: toolName, args: toolName === "run_javascript_demo" ? getJavaScriptDemoActivityArgs(toolArgs) : toolArgs, result: error instanceof Error ? error.message : String(error), status: "error" });
       if (isAbortError(error) || signal?.aborted) throw error;
       console.error(`[Project Agent] Error executing ${toolName}:`, error);
-      toolResult = CHAT_TOOL_FAILURE_RESULT;
+      toolResult = toolDurationFailure(error) ?? CHAT_TOOL_FAILURE_RESULT;
     } finally {
       dispatchAgentActivity(null);
     }
@@ -1798,7 +1768,8 @@ const callProjectAgentWithHistorySession =
     state:
       typeof GraphState.State,
     projectPath: string,
-    config?: RunnableConfig,
+    config: RunnableConfig | undefined,
+    reportProgress: (label: string) => void,
   ) => {
     const runnableConfig =
       config ?? {};
@@ -1851,6 +1822,7 @@ const callProjectAgentWithHistorySession =
 
     const focusChatId = getChatIdFromConfig(runnableConfig) || "default";
     const sourceMessage = currentUserMessage?.getType() === "human" ? currentUserMessage : undefined;
+    reportProgress("Checking project workflows…");
     const specialistResponse = resumeSnapshot ? null : await runSpecialistSlashCommand({
       chatId: focusChatId,
       userText: rawUserText,
@@ -1864,6 +1836,7 @@ const callProjectAgentWithHistorySession =
     }
 
     if (!resumeSnapshot && await hasActiveFocusSession(focusChatId)) {
+      reportProgress("Running the Focus session…");
       const focusResponse = await runFocusTurn(
         focusChatId,
         rawUserText,
@@ -1888,6 +1861,7 @@ const callProjectAgentWithHistorySession =
       !resumeSnapshot &&
       await hasActiveStepWorkflow(stepWorkflowChatId)
     ) {
+      reportProgress("Running the current workflow step…");
       const workflowResponse =
         await runStepWorkflowTurn(
           stepWorkflowChatId,
@@ -1906,6 +1880,7 @@ const callProjectAgentWithHistorySession =
 
     const requestedFocusGoal = resumeSnapshot ? null : parseFocusStartGoal(rawUserText);
     if (requestedFocusGoal) {
+      reportProgress("Starting a Focus session…");
       const focusResponse = await startFocusFromRequest({
         chatId: focusChatId,
         userMessage: rawUserText,
@@ -1921,6 +1896,7 @@ const callProjectAgentWithHistorySession =
       ? resumeSnapshot.configurable.selectedSkills
       : getSelectedSkillNames(runnableConfig);
 
+    if (!resumeSnapshot && selectedSkillNames.length) reportProgress("Loading selected skills…");
     const skillResolution = resumeSnapshot
       ? { skills: [], missingSkills: [], skillsPrompt: "" }
       : await resolveSelectedSkills(selectedSkillNames);
@@ -1974,8 +1950,7 @@ const callProjectAgentWithHistorySession =
     let projectAgentMemoryPrompt = "";
     let docsContextPrompt = "";
     if (!resumeSnapshot) {
-    dispatchAgentActivity("checking_project_history");
-    try {
+      reportProgress("Opening project memory…");
       try {
         memoryResult = await retrieveProjectMemory({
           userMessage: userText,
@@ -1983,6 +1958,7 @@ const callProjectAgentWithHistorySession =
           previousTurn,
           previousTurns,
           signal,
+          onProgress: reportProgress,
         });
         postResponseWarnings.push(...(memoryResult.warnings ?? []));
       } catch (error: unknown) {
@@ -1997,77 +1973,78 @@ const callProjectAgentWithHistorySession =
 
       try {
         const baseMemoryPrompt = buildProjectMemoryPrompt(memoryResult);
+        reportProgress("Looking for relevant past runs…");
         const graphHint = await searchRunGraphHints(normalizedProjectPath, userText);
         relatedMemoryPrompt = [baseMemoryPrompt, graphHint].filter(Boolean).join("\n\n");
       } catch (error) {
         console.warn("[Project Agent] Project memory prompt assembly failed:", error);
         relatedMemoryPrompt = buildProjectMemoryPrompt(memoryResult);
       }
-    } finally {
-      dispatchAgentActivity(null);
-    }
 
-    /*
-     * Retrieve the active project-scoped personal memories for this request.
-     * Retrieval is best-effort and does not block the project agent.
-     */
-    try {
-      const personalMemories = await retrieveProjectPersonalMemories(
-        userText,
-        normalizedProjectPath,
-        { signal },
-      );
-      personalMemoryPrompt = buildProjectPersonalMemoryPrompt(personalMemories);
-    } catch (error: unknown) {
-      if (isAbortError(error) || signal?.aborted) throw error;
-      console.warn("[Project Agent] Personal-memory retrieval failed:", error);
-    }
-    relatedMemoryPrompt = [relatedMemoryPrompt, personalMemoryPrompt]
-      .filter((prompt) => prompt.trim())
-      .join("\n\n");
+      /*
+       * Retrieve the active project-scoped personal memories for this request.
+       * Retrieval is best-effort and does not block the project agent.
+       */
+      try {
+        reportProgress("Checking preferences saved for this project…");
+        const personalMemories = await retrieveProjectPersonalMemories(
+          userText,
+          normalizedProjectPath,
+          { signal },
+        );
+        personalMemoryPrompt = buildProjectPersonalMemoryPrompt(personalMemories);
+      } catch (error: unknown) {
+        if (isAbortError(error) || signal?.aborted) throw error;
+        console.warn("[Project Agent] Personal-memory retrieval failed:", error);
+      }
+      relatedMemoryPrompt = [relatedMemoryPrompt, personalMemoryPrompt]
+        .filter((prompt) => prompt.trim())
+        .join("\n\n");
 
-    /*
-     * Retrieve project-agent instructions from the dedicated .mocu store.
-     * This does not invoke the personal-memory classification/write pipeline:
-     * global entries always apply, while topical entries are Decision-filtered.
-     */
-    try {
-      const projectAgentMemories = await retrieveProjectAgentMemories(
-        userText,
-        normalizedProjectPath,
-        { signal },
-      );
-      projectAgentMemoryPrompt = buildProjectAgentMemoryPrompt(projectAgentMemories);
-    } catch (error: unknown) {
-      if (isAbortError(error) || signal?.aborted) throw error;
-      console.warn("[Project Agent] Project-agent-memory retrieval failed:", error);
-    }
-    relatedMemoryPrompt = [relatedMemoryPrompt, projectAgentMemoryPrompt]
-      .filter((prompt) => prompt.trim())
-      .join("\n\n");
+      /*
+       * Retrieve project-agent instructions from the dedicated .mocu store.
+       * This does not invoke the personal-memory classification/write pipeline:
+       * global entries always apply, while topical entries are Decision-filtered.
+       */
+      try {
+        reportProgress("Loading project instructions…");
+        const projectAgentMemories = await retrieveProjectAgentMemories(
+          userText,
+          normalizedProjectPath,
+          { signal },
+        );
+        projectAgentMemoryPrompt = buildProjectAgentMemoryPrompt(projectAgentMemories);
+      } catch (error: unknown) {
+        if (isAbortError(error) || signal?.aborted) throw error;
+        console.warn("[Project Agent] Project-agent-memory retrieval failed:", error);
+      }
+      relatedMemoryPrompt = [relatedMemoryPrompt, projectAgentMemoryPrompt]
+        .filter((prompt) => prompt.trim())
+        .join("\n\n");
 
-    /*
-     * Search the user's saved docs and notes for this message and inject
-     * capped doc references (metadata only, never content) plus notes hints
-     * into the system prompt. Failures never block the agent.
-     */
-    try {
-      docsContextPrompt = (
-        await Promise.all([
-          buildDocsContextPrompt(userText),
-          buildNotesContextPrompt(userText),
-        ])
-      )
-        .filter((hint) => hint.trim())
-        .join("\n");
-    } catch (
-      error: unknown
-    ) {
-      console.warn(
-        "[Project Agent] Docs/notes context search failed:",
-        error,
-      );
-    }
+      /*
+       * Search the user's saved docs and notes for this message and inject
+       * capped doc references (metadata only, never content) plus notes hints
+       * into the system prompt. Failures never block the agent.
+       */
+      try {
+        reportProgress("Searching saved documents and notes…");
+        docsContextPrompt = (
+          await Promise.all([
+            buildDocsContextPrompt(userText),
+            buildNotesContextPrompt(userText),
+          ])
+        )
+          .filter((hint) => hint.trim())
+          .join("\n");
+      } catch (
+        error: unknown
+      ) {
+        console.warn(
+          "[Project Agent] Docs/notes context search failed:",
+          error,
+        );
+      }
     }
 
     if (
@@ -2139,9 +2116,12 @@ const callProjectAgentWithHistorySession =
      */
     const selectedModel = getSelectedChatModel(runnableConfig);
     const reasoningEffort = getSelectedChatReasoningEffort(runnableConfig);
+    const savedEffort = resumeSnapshot?.configurable.reasoningEffort;
+    const effectiveEffort = resumeSnapshot ? (isReasoningEffort(savedEffort) ? savedEffort : null) : reasoningEffort;
+    reportProgress("Connecting to the selected model…");
     const llm = resumeSnapshot
       ? await getMainAgentLlm(resumeSnapshot.modelId, {
-          reasoningEffort: resumeSnapshot.configurable.reasoningEffort as "minimal" | "low" | "medium" | "high" | "xhigh" | null,
+          reasoningEffort: effectiveEffort,
           baseUrl: resumeSnapshot.gatewayBaseUrl,
         })
       : await getMainAgentLlm(selectedModel, { reasoningEffort });
@@ -2164,11 +2144,13 @@ const callProjectAgentWithHistorySession =
      * user selected specific extensions, only those are offered as
      * tools. Failures never block the agent.
      */
+    reportProgress(selectedExtensionIds.length ? "Loading selected extensions…" : "Preparing project tools…");
     const extensionTools =
       await loadExtensionAgentTools(
         selectedExtensionIds,
       );
 
+    if (selectedAgentNames.length) reportProgress("Loading selected agents…");
     const agentTools: AgentToolSet = await loadAgentTools(
       selectedAgentNames,
       normalizedProjectPath,
@@ -2211,6 +2193,7 @@ const callProjectAgentWithHistorySession =
      * explicitly selected ones are exposed; the manager enforces this again
      * at execution time. Failures never block the agent.
      */
+    if (selectedMcpServerIds.length) reportProgress("Loading tools from selected MCP servers…");
     const mcpTools =
       await loadMcpAgentTools(
         selectedMcpServerIds.map(
@@ -2250,6 +2233,7 @@ const callProjectAgentWithHistorySession =
     let recordThisRun = false;
     if (!suppressMemorySave) {
       try {
+        reportProgress("Checking whether to record this run in project memory…");
         recordThisRun = await shouldRouteToGraphSystem(userText);
       } catch (error) {
         console.warn("[Project Agent] JEV recording gate failed; recording this turn:", error);
@@ -2353,11 +2337,13 @@ const callProjectAgentWithHistorySession =
         if (typeof input.path !== "string" || typeof input.checkpointId !== "string") {
           return "Error: both path and checkpointId are required.";
         }
+        reportProgress("Checking which files would be restored…");
         const plan = await prepareProjectFileRestore(normalizedProjectPath, {
           path: input.path,
           checkpointId: input.checkpointId,
         });
         if (plan.conflict) {
+          reportProgress("Waiting for your confirmation…");
           const answer = await askUserForClarification({
             question: `The current file ${plan.relative} differs from Mocu's latest recorded version. Restoring it may overwrite newer user changes. Do you want to proceed?`,
             options: ["Restore this file", "Cancel"],
@@ -2366,6 +2352,7 @@ const callProjectAgentWithHistorySession =
             return `Restore cancelled. ${plan.relative} was not changed.`;
           }
         }
+        reportProgress("Restoring the project file…");
         return applyProjectFileRestore(plan);
       },
     });
@@ -2408,6 +2395,7 @@ const callProjectAgentWithHistorySession =
       ),
       mcpTools.prompt,
     );
+    reportProgress("Preparing the model request…");
     const systemPromptWithGlobalDirectory = [
       systemPrompt,
       await buildGlobalDirectoryPrompt(),
@@ -2492,6 +2480,7 @@ const callProjectAgentWithHistorySession =
           },
         };
     const saveRunSnapshot = async (messages: BaseMessage[]): Promise<void> => {
+      reportProgress("Updating the task checkpoint…");
       const compactMessages = await Promise.all(messages.map(async (message) => {
         if (!(message instanceof AIMessage)) return message;
         const originalContent = getTextContent(message.content);
@@ -2515,6 +2504,18 @@ const callProjectAgentWithHistorySession =
       }
     };
 
+    const modelProgressHandlers = (trace: ReturnType<typeof createAgentModelTrace>) => ({
+      onStart: trace.begin,
+      onThinking: (text: string) => {
+        reportProgress("The model is reasoning…");
+        trace.onThinking(text);
+      },
+      onText: (text: string) => {
+        reportProgress("Receiving the model response…");
+        trace.onText(text);
+      },
+    });
+
     const initialModelTrace = createAgentModelTrace(
       getChatIdFromConfig(runnableConfig),
     );
@@ -2525,20 +2526,16 @@ const callProjectAgentWithHistorySession =
           model: llmWithTools,
           messages: messagesToRun,
           config: runnableConfig,
-          handlers: {
-            onStart:
-              initialModelTrace.begin,
-            onThinking:
-              initialModelTrace.onThinking,
-            onText:
-              initialModelTrace.onText,
-          },
+          handlers: modelProgressHandlers(initialModelTrace),
         }),
       signal,
       () => toolResultsSummary,
+      reportProgress,
+      "Waiting for the model…",
     );
 
     // Persist direct preview blocks before saving the model turn or executing tools.
+    reportProgress("Preparing the model response…");
     await persistInlinePreviews(response);
     response = await persistJavaScriptDemoToolCalls(response, normalizedProjectPath);
     await saveRunSnapshot([...messagesToRun, compactJavaScriptDemoToolCalls(response)]);
@@ -2651,6 +2648,9 @@ const callProjectAgentWithHistorySession =
 
         let execution: ProjectToolExecutionResult;
         try {
+          reportProgress(toolCall.name === askUserTool.name
+            ? "Waiting for your input…"
+            : `Running ${toolCall.name.replace(/[_-]+/g, " ")}…`);
           execution = await executeProjectToolCall({
             toolExecutor,
             toolName: toolCall.name,
@@ -2659,6 +2659,7 @@ const callProjectAgentWithHistorySession =
             stepNumber: currentStepNumber,
             signal,
             chatId: getChatIdFromConfig(runnableConfig),
+            onToolStatus: reportProgress,
             recorder: !suppressMemorySave ? graphRecorder : undefined,
           });
         } catch (error: unknown) {
@@ -2729,18 +2730,14 @@ const callProjectAgentWithHistorySession =
             model: llmWithTools,
             messages: messagesToRun,
             config: runnableConfig,
-            handlers: {
-              onStart:
-                stepModelTrace.begin,
-              onThinking:
-                stepModelTrace.onThinking,
-              onText:
-                stepModelTrace.onText,
-            },
+            handlers: modelProgressHandlers(stepModelTrace),
           }),
         signal,
         () => toolResultsSummary,
+        reportProgress,
+        "Sending tool results to the model…",
       );
+      reportProgress("Preparing the model response…");
       await persistInlinePreviews(response);
 
       if (!response.tool_calls?.length) {
@@ -2765,10 +2762,11 @@ const callProjectAgentWithHistorySession =
           userText,
         );
 
+      reportProgress("Preparing a model request without tools…");
       const plainLlm =
         await getMainAgentLlm(
           selectedModel,
-          {},
+          { reasoningEffort: effectiveEffort },
           hasImageInput(currentUserMessage) ? "expensive" : "medium",
         );
 
@@ -2795,17 +2793,12 @@ const callProjectAgentWithHistorySession =
             model: plainLlm,
             messages: toolLimitMessages,
             config: runnableConfig,
-            handlers: {
-              onStart:
-                toolLimitTrace.begin,
-              onThinking:
-                toolLimitTrace.onThinking,
-              onText:
-                toolLimitTrace.onText,
-            },
+            handlers: modelProgressHandlers(toolLimitTrace),
           }),
         signal,
         () => toolResultsSummary,
+        reportProgress,
+        "Asking the model to summarize its progress…",
       );
 
       await saveRunSnapshot([...toolLimitMessages, response]);
@@ -2823,6 +2816,7 @@ const callProjectAgentWithHistorySession =
     // Do not replace it with a second, flattened summary-only model call: that
     // discarded earlier assistant text and could fail after the task itself
     // had already completed.
+    reportProgress("Preparing your final answer…");
     let finalAssistantContent = await prepareJavaScriptDemoAnswer(
       getTextContent(response.content).trim(),
       toolResultsSummary,
@@ -2842,6 +2836,7 @@ const callProjectAgentWithHistorySession =
     try {
       const graphHasToolCalls = graphRecorder.getRecords().some((record) => record.type === "tool_call");
       if (recordThisRun || graphHasToolCalls) {
+        reportProgress("Saving this run to project memory…");
         graphRecorder.finishRun(finalAssistantContent);
         const cleanup = await cleanRunRecords(graphRecorder.getRecords());
         const graph = buildGraph({
@@ -2893,30 +2888,49 @@ export const callProjectAgent = async (
   >;
   let result: ProjectAgentResult | undefined;
 
-  return withProjectHistorySession(
-    projectPath,
-    async () => {
-      result = await callProjectAgentWithHistorySession(state, projectPath, config);
-      return result;
-    },
-    (error) => {
-      console.warn("[Project Agent] Final project-history checkpoint failed after the answer was ready:", error);
-      const finalMessage = result?.messages[result.messages.length - 1];
-      if (!(finalMessage instanceof AIMessage)) return;
+  const progress = beginProjectRunProgress(getChatIdFromConfig(config));
+  const signal = config?.signal;
+  const reportProgress = (label: string) => {
+    if (!signal?.aborted) progress.report(label);
+  };
+  const onAbort = () => progress.report("Stopping the project task…");
+  if (signal?.aborted) onAbort();
+  else signal?.addEventListener("abort", onAbort, { once: true });
+  reportProgress("Preparing a project checkpoint…");
 
-      const existing = finalMessage.additional_kwargs.mocuPostResponseWarnings;
-      const warnings = Array.isArray(existing)
-        ? existing.filter((warning): warning is string => typeof warning === "string")
-        : [];
-      finalMessage.additional_kwargs = {
-        ...finalMessage.additional_kwargs,
-        mocuPostResponseWarnings: [
-          ...new Set([
-            ...warnings,
-            "The answer is complete, but saving the final project-history checkpoint failed.",
-          ]),
-        ],
-      };
-    },
-  );
+  try {
+    return await withProjectHistorySession(
+      projectPath,
+      async () => {
+        try {
+          result = await callProjectAgentWithHistorySession(state, projectPath, config, reportProgress);
+          return result;
+        } finally {
+          reportProgress("Saving the project checkpoint…");
+        }
+      },
+      (error) => {
+        console.warn("[Project Agent] Final project-history checkpoint failed after the answer was ready:", error);
+        const finalMessage = result?.messages[result.messages.length - 1];
+        if (!(finalMessage instanceof AIMessage)) return;
+
+        const existing = finalMessage.additional_kwargs.mocuPostResponseWarnings;
+        const warnings = Array.isArray(existing)
+          ? existing.filter((warning): warning is string => typeof warning === "string")
+          : [];
+        finalMessage.additional_kwargs = {
+          ...finalMessage.additional_kwargs,
+          mocuPostResponseWarnings: [
+            ...new Set([
+              ...warnings,
+              "The answer is complete, but saving the final project-history checkpoint failed.",
+            ]),
+          ],
+        };
+      },
+    );
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    progress.finish();
+  }
 };

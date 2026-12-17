@@ -66,6 +66,7 @@ import {
   getMainAgentDefaultModel,
   listGatewayModels,
   modelSupportsImageInput,
+  toChatGptCatalogModel,
 } from '../../services/ai/model-catalog';
 import type {
   GatewayModel,
@@ -327,7 +328,7 @@ export function ChatInput({
   const activeModelLabel = activeModel?.name ?? selectedModel ?? defaultModelLabel;
   const supportsImages = modelSupportsImageInput(activeModelId, availableModels);
   const supportedReasoningEfforts =
-    usesChatGpt ? [] : activeModel?.supportedReasoningEfforts ?? [];
+    activeModel?.supportedReasoningEfforts ?? [];
   const hasReasoningSupport = supportedReasoningEfforts.length > 0;
   const selectedReasoningEffort =
     pinnedResources.reasoningEffort &&
@@ -794,7 +795,7 @@ export function ChatInput({
       if (account?.model) {
         setIsEffortMenuOpen(false);
         setDefaultMainAgentModel(account.model);
-        setAvailableModels(account.models.map(({ slug, display_name }) => ({ id: slug, name: display_name })));
+        setAvailableModels(account.models.map(toChatGptCatalogModel));
         return;
       }
 
@@ -2554,7 +2555,7 @@ export function ChatInput({
                   >
                     {selectedReasoningEffort
                       ? `Thinking · ${selectedReasoningEffort}`
-                      : effortLabel}
+                      : usesChatGpt ? 'Thinking · Default' : effortLabel}
                     <ChevronDown
                       size={13}
                       className={
@@ -2586,7 +2587,7 @@ export function ChatInput({
                           <span className="model-selector-item-copy">
                             <span className="model-selector-item-name">Default</span>
                             <span className="model-selector-item-description">
-                              Let the gateway choose the thinking level
+                              Use the model’s default thinking level
                             </span>
                           </span>
                           {selectedReasoningEffort === null && (
@@ -2616,7 +2617,9 @@ export function ChatInput({
                                 {effort.charAt(0).toUpperCase() + effort.slice(1)}
                               </span>
                               <span className="model-selector-item-description">
-                                {effort === 'high' || effort === 'xhigh'
+                                {effort === 'none'
+                                  ? 'Turn off extended reasoning'
+                                  : effort === 'high' || effort === 'xhigh' || effort === 'max'
                                   ? 'Use more reasoning for complex tasks'
                                   : effort === 'minimal' || effort === 'low'
                                     ? 'Use less reasoning for faster responses'
@@ -2636,12 +2639,7 @@ export function ChatInput({
                     </div>
                   )}
                 </div>
-              ) : (
-                <button type="button" className="composer-menu-button">
-                  {effortLabel}
-                  <span>⌄</span>
-                </button>
-              )}
+              ) : null}
             </div>
 
             {speech.isRecording ? (

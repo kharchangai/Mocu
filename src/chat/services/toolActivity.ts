@@ -81,6 +81,9 @@ export type AgentToolActivity = {
    */
   streamLog?: string;
 
+  /** Status from the tool's long-running execution check. */
+  progressMessage?: string;
+
   /*
    * The chat conversation this tool call belongs to. Set by the agents
    * from the runnable config (`mocuChatId` in `configurable`), so
@@ -94,23 +97,25 @@ export type AgentToolActivity = {
  * id from its runnable config while it works.
  */
 export const CHAT_ID_CONFIG_KEY = 'mocuChatId';
+export const TOOL_CALL_ID_CONFIG_KEY = 'mocuToolCallId';
 
 /*
  * activity id -> chat id, recorded from the first scoped dispatch of a
  * tool call. Used to scope follow-up events dispatched from places with
  * no access to the runnable config (extension host notifications).
  */
-const activityIdToChatId = new Map<string, string>();
+const activityIdToChatId = new Map<string, string | null>();
 
 function recordActivityScope(
   activityId: string,
   chatId: string,
 ): void {
-  if (activityIdToChatId.get(activityId) === chatId) {
+  const previous = activityIdToChatId.get(activityId);
+  if (previous === chatId || previous === null) {
     return;
   }
 
-  activityIdToChatId.set(activityId, chatId);
+  activityIdToChatId.set(activityId, previous === undefined ? chatId : null);
 
   /*
    * Keep the registry bounded: tool call ids accumulate over a long
@@ -138,7 +143,7 @@ export function resolveActivityChatId(
     return undefined;
   }
 
-  return activityIdToChatId.get(activityId);
+  return activityIdToChatId.get(activityId) ?? undefined;
 }
 
 export const dispatchAgentToolActivity = (

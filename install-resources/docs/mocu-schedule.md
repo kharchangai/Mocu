@@ -51,7 +51,19 @@ You can request a schedule in chat without opening the Schedule page. For exampl
 - “Show my schedules.”
 - “Cancel my Friday plans.”
 
-The agent uses the **`schedule_action`** tool, which supports `create`, `list`, `update`, and `delete` actions—the same operations available on the Schedule page. The agent chooses the action and fills in the structured arguments.
+The agent uses **`schedule_action`** with `create`, `list`, `update`, `delete`, or `run`. To queue an immediate run when the user asks, call `run` with the exact schedule `id`. You can obtain it with `list`. Report that the run was queued. Its outcome appears in Run history.
+
+## Run order
+
+Tasks are sequential by default. Enable **Run in parallel** separately for each task that can overlap. Use `allowParallel: true` in the tool when the user requests it. For each scheduled minute, Mocu starts the opted-in tasks together, waits for them to finish, then runs the remaining tasks one at a time in creation order. Due minutes are processed from oldest to newest. Use sequential mode when tasks depend on the same files or need another task to finish first.
+
+## Run history and retries
+
+Run history shows scheduled and manual runs. Filter by Running, Completed, or Failed, then expand a run to see its input, tool activity, output and errors. A tool error appears in the activity even if the agent recovers and completes the run. A completed reminder means Mocu dispatched it.
+
+Use **Run now** from the agenda to execute the current definition. Use **Run again** from an expanded history entry to reuse the recorded input and agent name. Mocu uses the currently saved definition of that named agent. Both actions create a separate run and leave the next scheduled occurrence in place. Manual runs wait for the current scheduled work to finish.
+
+When Mocu restarts after an interruption, unfinished runs appear as failed. Review their activity before retrying. Any actions already performed may still have taken effect.
 
 **Important:** The agent must never invent a date or time. If you have not provided an exact date and time, it asks you for them first.
 

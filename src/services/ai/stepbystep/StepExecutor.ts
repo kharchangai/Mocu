@@ -1,3 +1,6 @@
+import { getSelectedChatReasoningEffort } from "../llm";
+import type { GatewayReasoningEffort } from "../model-catalog";
+import { superviseTool } from "../agent/tool-duration";
 import type { BaseMessage } from "@langchain/core/messages";
 import {
   AIMessage,
@@ -22,7 +25,7 @@ import {
   limitHistoryToBudget,
   summarizeStepHistory,
 } from "./stepSummary";
-import { dispatchAgentToolActivity } from "../../../chat/services/toolActivity";
+import { CHAT_ID_CONFIG_KEY, dispatchAgentToolActivity, TOOL_CALL_ID_CONFIG_KEY } from "../../../chat/services/toolActivity";
 import { invokeAgentModelWithTrace } from "../../../chat/services/agentTrace";
 import { saveSpecialistSectionMemoryInBackground } from "../agent/specialist-memory";
 import { withShortDescription } from "../agent/tool-summaries";
@@ -247,7 +250,7 @@ export interface StepExecutorOptions {
    * Builds the tool-calling LLM for a turn. Honors the chat composer's
    * model override and falls back to the configured expensive tier.
    */
-  buildTurnLlm: (selectedModel?: string) => Promise<ChatOpenAI>;
+  buildTurnLlm: (selectedModel?: string, reasoningEffort?: GatewayReasoningEffort | null) => Promise<ChatOpenAI>;
   /** Builds the cheap LLM used to write the concise per-step summary. */
   buildSummaryLlm: () => Promise<ChatOpenAI>;
 }
@@ -683,7 +686,8 @@ export class StepExecutor {
       buildDocsContextPrompt(message),
       buildGlobalDirectoryPrompt(),
     ]);
-    const llm = await this.options.buildTurnLlm(turn.selectedModel);
+    const reasoningEffort = getSelectedChatReasoningEffort(turn.config);
+    const llm = await this.options.buildTurnLlm(turn.selectedModel, reasoningEffort);
     await assertImageModelSupport(llm.model, turn.sourceMessage);
     const llmWithTools =
       llmTools.length > 0 ? llm.bindTools(llmTools) : llm;
@@ -820,10 +824,20 @@ export class StepExecutor {
                 chatId: state.chatId,
                 signal: turn.config?.signal as AbortSignal | undefined,
               })
-            : await fileRecovery.execute(
-                toolCall.name, toolArgs,
-                async () => selectedTool.invoke(toolArgs, turn.config),
-                toolMap.has("terminal_executor"), turn.config?.signal as AbortSignal | undefined,
+            : await superviseTool(
+                { name: toolCall.name, args: toolArgs, toolCallId, chatId: state.chatId, signal: turn.config?.signal as AbortSignal | undefined },
+                (signal) => fileRecovery.execute(
+                  toolCall.name, toolArgs, async () => selectedTool.invoke(toolArgs, {
+                    ...turn.config,
+                    signal,
+                    configurable: {
+                      ...(turn.config?.configurable as Record<string, unknown> | undefined),
+                      [CHAT_ID_CONFIG_KEY]: state.chatId,
+                      [TOOL_CALL_ID_CONFIG_KEY]: toolCallId,
+                    },
+                  }),
+                  toolMap.has("terminal_executor"), signal,
+                ),
               );
 
           resultText = typeof output === "string" ? output : JSON.stringify(output);
@@ -882,6 +896,7 @@ export class StepExecutor {
 
       const plainLlm = await this.options.buildTurnLlm(
         turn.selectedModel,
+        reasoningEffort,
       );
 
       const finalResponse = await invokeStepModelWithRetry({

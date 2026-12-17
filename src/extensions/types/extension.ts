@@ -4,6 +4,8 @@ export interface ExtensionCommand {
   id: string;
   title: string;
   description?: string;
+  /** Named workflow arguments shown in the Build input inspector. */
+  workflowInputs?: string[];
   /**
    * When true, the command streams live progress to the chat via
    * `mocu.extension.activity` notifications while it runs. The chat

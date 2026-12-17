@@ -80,9 +80,9 @@ describe("ask_user answer handoff", () => {
     const resolvedListener = vi.fn();
     window.addEventListener("mocu_ask_user_resolved", resolvedListener);
     dispatchAskUserQuestion("Question?", [], "ask-clear", "chat-clear");
-    const answerPromise = askUserForAnswer({ toolCallId: "ask-clear" });
+    const answerPromise = askUserForAnswer({ toolCallId: "ask-clear", chatId: "chat-clear" });
 
-    expect(resolveAskUserAnswer("ask-clear", "Done")).toBe(true);
+    expect(resolveAskUserAnswer("ask-clear", "Done", "chat-clear")).toBe(true);
     await expect(answerPromise).resolves.toBe("Done");
     expect(getPendingAskUserQuestion("chat-clear")).toBeNull();
     expect(resolvedListener).toHaveBeenCalledOnce();
@@ -92,11 +92,25 @@ describe("ask_user answer handoff", () => {
     vi.useFakeTimers();
     vi.stubGlobal("window", new EventTarget());
     dispatchAskUserQuestion("Question?", [], "ask-timeout", "chat-timeout");
-    const answerPromise = askUserForAnswer({ toolCallId: "ask-timeout" });
+    const answerPromise = askUserForAnswer({ toolCallId: "ask-timeout", chatId: "chat-timeout" });
     const assertion = expect(answerPromise).resolves.toBe("Timeout: no answer.");
 
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     await assertion;
     expect(getPendingAskUserQuestion("chat-timeout")).toBeNull();
+  });
+
+  it("keeps answers isolated when two conversations use the same tool call id", async () => {
+    const first = askUserForAnswer({ chatId: "chat-a", toolCallId: "same-call" });
+    const second = askUserForAnswer({ chatId: "chat-b", toolCallId: "same-call" });
+    dispatchAskUserQuestion("First question?", [], "same-call", "chat-a");
+    dispatchAskUserQuestion("Second question?", [], "same-call", "chat-b");
+
+    expect(resolveAskUserAnswer("same-call", "Wrong chat", "chat-c")).toBe(false);
+    expect(resolveAskUserAnswer("same-call", "First answer", "chat-a")).toBe(true);
+    await expect(first).resolves.toBe("First answer");
+    expect(getPendingAskUserQuestion("chat-b")?.question).toBe("Second question?");
+    expect(resolveAskUserAnswer("same-call", "Second answer", "chat-b")).toBe(true);
+    await expect(second).resolves.toBe("Second answer");
   });
 });

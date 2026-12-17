@@ -32,6 +32,10 @@
     "store:allow-save",
 
     "fs:default",
+    {
+      "identifier": "fs:allow-lstat",
+      "allow": [{ "path": "$APPDATA/extensions/**" }]
+    },
 
     "sql:default",
     "sql:allow-load",

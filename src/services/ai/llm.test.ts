@@ -1,13 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getMainAgentLlm, getSavedAgentLlm } from "./llm";
+import { getChatGptReasoningEfforts } from "./model-catalog";
 
-const { status } = vi.hoisted(() => ({ status: vi.fn() }));
+const { status, fetch } = vi.hoisted(() => ({ status: vi.fn(), fetch: vi.fn() }));
 
-vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true }));
-vi.mock("./chatgpt-account", () => ({
-  chatGptResponseFetch: vi.fn(),
-  getChatGptStatus: status,
+vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => true,
+  invoke: async (command: string) => {
+    if (command === "chatgpt_status") return status();
+    if (command === "chatgpt_access_token") return "test-account-token";
+    throw new Error(`Unexpected command: ${command}`);
+  },
 }));
+vi.mock("@tauri-apps/plugin-http", () => ({ fetch }));
 vi.mock("../../store", () => ({
   readSettings: async () => ({
     apiKey: "gateway-key",
@@ -63,6 +68,39 @@ describe("saved agent model routing", () => {
 });
 
 describe("main chat reasoning controls", () => {
+  it("uses documented levels for a restored GPT-6.2 Sol session without capability metadata", () => {
+    expect(getChatGptReasoningEfforts({ slug: "gpt-6.2-sol", display_name: "GPT-6.2 Sol" }))
+      .toEqual(["low", "medium", "high", "xhigh", "max"]);
+  });
+
+  it("uses the account catalog's supported subset and excludes incompatible values", async () => {
+    const sol = {
+      slug: "gpt-6.2-sol",
+      display_name: "GPT-6.2 Sol",
+      supported_reasoning_levels: ["high", { effort: "medium" }, "none", "high", "unknown"],
+    };
+    status.mockResolvedValue({ model: sol.slug, models: [sol] });
+    expect(getChatGptReasoningEfforts(sol)).toEqual(["medium", "high"]);
+    expect((await getMainAgentLlm("", { reasoningEffort: "max" })).invocationParams())
+      .not.toHaveProperty("reasoning");
+  });
+
+  it("sends the chosen level in the outbound account Responses request after binding tools", async () => {
+    status.mockResolvedValue({ model: "gpt-6.2-sol", models: [{ slug: "gpt-6.2-sol" }] });
+    fetch.mockResolvedValueOnce(Response.json({ error: { message: "End of mocked transport" } }, { status: 400 }));
+    const model = await getMainAgentLlm("", { reasoningEffort: "max" });
+    const withTools = model.bindTools([{ type: "function", function: { name: "test_tool", parameters: { type: "object" } } }]);
+    await expect(withTools.invoke("Test")).rejects.toThrow("End of mocked transport");
+    const [url, request] = fetch.mock.calls[0];
+    expect(url).toBe("https://api.openai.com/v1/responses");
+    expect(request.headers.Authorization).toBe("Bearer test-account-token");
+    expect(JSON.parse(request.body)).toMatchObject({
+      model: "gpt-6.2-sol",
+      reasoning: { effort: "max" },
+      tools: [{ type: "namespace", name: "mocu" }],
+    });
+  });
+
   it("omits a saved gateway effort in ChatGPT mode", async () => {
     status.mockResolvedValue({
       model: "gpt-default",

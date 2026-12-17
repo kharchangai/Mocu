@@ -21,7 +21,7 @@ import type { SelectedSkill } from '../components/skillTypes';
 import type { SelectedExtension } from '../components/extensionTypes';
 import type { SelectedAgent } from '../components/agentTypes';
 import type { SelectedMcpServer } from '../components/mcpTypes';
-import type { GatewayReasoningEffort } from '../../services/ai/model-catalog';
+import { isReasoningEffort, type GatewayReasoningEffort } from '../../services/ai/model-catalog';
 
 /** Key used for selections made before the chat exists. */
 export const NEW_CHAT_RESOURCE_KEY = 'new-chat';
@@ -43,7 +43,7 @@ export type ChatResourceSelection = {
    */
   model: string | null;
   chatGptModel?: string | null;
-  /** Optional gateway reasoning level selected for this conversation. */
+  /** Optional reasoning level selected for this conversation. */
   reasoningEffort?: GatewayReasoningEffort | null;
 };
 
@@ -90,11 +90,7 @@ function isSelection(value: unknown): value is ChatResourceSelection {
       typeof candidate.chatGptModel === 'string') &&
     (candidate.reasoningEffort === undefined ||
       candidate.reasoningEffort === null ||
-      candidate.reasoningEffort === 'minimal' ||
-      candidate.reasoningEffort === 'low' ||
-      candidate.reasoningEffort === 'medium' ||
-      candidate.reasoningEffort === 'high' ||
-      candidate.reasoningEffort === 'xhigh')
+      isReasoningEffort(candidate.reasoningEffort))
   );
 }
 

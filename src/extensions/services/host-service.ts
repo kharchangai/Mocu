@@ -14,7 +14,6 @@ import { dispatchAgentToolActivity } from "../../chat/services/toolActivity";
 import { cancelExtensionAgentRun, handleAgentRun, handleAgentsList } from "./extension-agent-host";
 import { respondExtension } from "./extension-client";
 import { scanInstalledExtensions } from "./extension-scanner";
-import { getActiveRequestChatId } from "../../chat/services/activeChatSession";
 import {
   cancelExtensionInteraction,
   getExtensionInteraction,
@@ -294,11 +293,11 @@ async function handleExtensionInteraction(
     const chatId =
       typeof context.chatId === "string" && context.chatId.trim()
         ? context.chatId.trim()
-        : getActiveRequestChatId();
+        : null;
 
     if (!command || !chatId) {
       await fail(
-        "Interactive extension commands need a command and active chat context.",
+        "Interactive extension commands need a command and explicit chat context.",
       );
       return;
     }

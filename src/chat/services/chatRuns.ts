@@ -76,15 +76,13 @@ export function useIsChatRunActive(
 }
 
 /*
- * Starts a run for one chat and returns its controller. Calling this for
- * a chat that is already running is a no-op guard: the previous run is
- * never aborted implicitly.
+ * Claims a chat for one run. A second caller cannot reuse its controller.
  */
-export function beginChatRun(chatId: string): AbortController {
+export function beginChatRun(chatId: string): AbortController | null {
   const existing = getChatRun(chatId);
 
   if (existing?.isLoading && existing.controller) {
-    return existing.controller;
+    return null;
   }
 
   const controller = new AbortController();

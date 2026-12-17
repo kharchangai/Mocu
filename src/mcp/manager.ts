@@ -578,6 +578,8 @@ export async function callMcpTool(
   options: {
     signal?: AbortSignal;
     timeoutSeconds?: number;
+    defaultTimeoutSeconds?: number;
+    onProgress?: (progress: number, total?: number) => void;
   } = {},
 ): Promise<McpToolCallResult> {
   const state = getConnection(serverId);
@@ -596,7 +598,7 @@ export async function callMcpTool(
   validateToolArguments(state.tools, toolName, args);
 
   const timeoutSeconds =
-    options.timeoutSeconds ?? state.config.timeoutSeconds ?? DEFAULT_CALL_TIMEOUT_SECONDS;
+    options.timeoutSeconds ?? state.config.timeoutSeconds ?? options.defaultTimeoutSeconds ?? DEFAULT_CALL_TIMEOUT_SECONDS;
 
   try {
     const raw = await state.bundle.client.callTool(
@@ -608,6 +610,7 @@ export async function callMcpTool(
       {
         timeout: timeoutSeconds * 1000,
         ...(options.signal ? { signal: options.signal } : {}),
+        ...(options.onProgress ? { onprogress: ({ progress, total }) => options.onProgress?.(progress, total) } : {}),
       },
     );
 

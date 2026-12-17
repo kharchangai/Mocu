@@ -1,3 +1,4 @@
+import { toolDurationFailure, toolInvocationConfig } from "./agent/tool-duration";
 // main-agent.ts
 
 import {
@@ -94,12 +95,11 @@ const createToolExecutor = (
 
   toolExecutor.registerTool({
     name: "schedule_action",
-    description:
-      "Creates, lists, updates, or deletes schedules, reminders, and scheduled agent runs.",
-    execute: async (args) => {
+    description: scheduleTool.description,
+    execute: async (args, context) => {
       return scheduleTool.invoke(
         args as ScheduleActionInput,
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -108,7 +108,7 @@ const createToolExecutor = (
     name: "desktop_vision_action",
     description:
       "Performs desktop vision actions.",
-    execute: async (args) => {
+    execute: async (args, context) => {
       const toolArgs = args as ToolArgs;
 
       return desktopVisionTool.invoke(
@@ -118,7 +118,7 @@ const createToolExecutor = (
             "userRequest",
           ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -127,7 +127,7 @@ const createToolExecutor = (
     name: "terminal_executor",
     description:
       "Executes a single terminal command.",
-    execute: async (args) => {
+    execute: async (args, context) => {
       const toolArgs = args as ToolArgs;
 
       return terminalTool.invoke(
@@ -137,7 +137,7 @@ const createToolExecutor = (
             "command",
           ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -146,14 +146,14 @@ const createToolExecutor = (
     name: "perplexity_search",
     description:
       "Searches the web using Perplexity.",
-    execute: async (args) => {
+    execute: async (args, context) => {
       const toolArgs = args as ToolArgs;
 
       return perplexitySearchTool.invoke(
         {
           query: getStringArg(toolArgs, "query"),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -161,10 +161,10 @@ const createToolExecutor = (
   toolExecutor.registerTool({
     name: "text_to_speech",
     description: "Speaks text out loud using the TTS model configured in Settings.",
-    execute: async (args) => {
+    execute: async (args, context) => {
       return textToSpeechTool.invoke(
         args as SpeakTextInput,
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -172,10 +172,10 @@ const createToolExecutor = (
   toolExecutor.registerTool({
     name: "speech_control",
     description: "Stops current speech playback or shows the configured speech setup.",
-    execute: async (args) => {
+    execute: async (args, context) => {
       return speechControlTool.invoke(
         args as { action: "stop" | "status" },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -187,7 +187,7 @@ const createToolExecutor = (
   toolExecutor.registerTool({
     name: saveNoteTool.name,
     description: saveNoteTool.description,
-    execute: async (args) => {
+    execute: async (args, context) => {
       const toolArgs = args as ToolArgs;
 
       return saveNoteTool.invoke(
@@ -195,7 +195,7 @@ const createToolExecutor = (
           text: getStringArg(toolArgs, "text"),
           title: getStringArg(toolArgs, "title") || undefined,
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -203,14 +203,14 @@ const createToolExecutor = (
   toolExecutor.registerTool({
     name: readNoteTool.name,
     description: readNoteTool.description,
-    execute: async (args) => {
+    execute: async (args, context) => {
       const toolArgs = args as ToolArgs;
 
       return readNoteTool.invoke(
         {
           fileName: getStringArg(toolArgs, "fileName"),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -218,7 +218,7 @@ const createToolExecutor = (
   toolExecutor.registerTool({
     name: updateNoteTool.name,
     description: updateNoteTool.description,
-    execute: async (args) => {
+    execute: async (args, context) => {
       const toolArgs = args as ToolArgs;
 
       return updateNoteTool.invoke(
@@ -227,7 +227,7 @@ const createToolExecutor = (
           title: getStringArg(toolArgs, "title") || undefined,
           text: getStringArg(toolArgs, "text") || undefined,
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -235,14 +235,14 @@ const createToolExecutor = (
   toolExecutor.registerTool({
     name: deleteNoteTool.name,
     description: deleteNoteTool.description,
-    execute: async (args) => {
+    execute: async (args, context) => {
       const toolArgs = args as ToolArgs;
 
       return deleteNoteTool.invoke(
         {
           fileName: getStringArg(toolArgs, "fileName"),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -437,6 +437,7 @@ export const callMainAgent = async (
         const rawToolResult = await toolExecutor.execute(
           toolCall.name,
           (toolCall.args ?? {}) as ToolArgs,
+          { toolCallId, toolName: toolCall.name, chatId, signal },
         );
 
         throwIfAborted(signal);
@@ -453,7 +454,7 @@ export const callMainAgent = async (
         );
 
         toolResult =
-          "The requested operation failed. Continue naturally.";
+          toolDurationFailure(toolError) ?? "The requested operation failed. Continue naturally.";
       } finally {
         dispatchAgentActivity(null);
       }

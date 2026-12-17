@@ -96,6 +96,8 @@ export function useChatHistory() {
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const activeChatIdRef = useRef<string | null>(activeChatId);
+  const chatsRef = useRef(chats);
+  chatsRef.current = chats;
 
   const setActiveChat = useCallback((chatId: string | null) => {
     activeChatIdRef.current = chatId;
@@ -192,6 +194,7 @@ export function useChatHistory() {
       projectPath = '',
       initialMessages: ChatMessage[] = [],
       attachments: ChatMessage['attachments'] = [],
+      activate = true,
     ): AddMessageResult => {
       const normalizedMessage = firstUserMessage.trim();
 
@@ -228,8 +231,9 @@ export function useChatHistory() {
         updatedAt: now,
       };
 
+      chatsRef.current = [newChat, ...chatsRef.current];
       setChats((currentChats) => [newChat, ...currentChats]);
-      setActiveChat(chatId);
+      if (activate) setActiveChat(chatId);
 
       if (isProjectChat) {
         void saveProjectConversationFile(newChat);
@@ -416,16 +420,12 @@ export function useChatHistory() {
    * it in the chat state without adding duplicates.
    */
   const loadProjectConversation = useCallback(
-    async (projectPath: string): Promise<ChatConversation | null> => {
+    async (projectPath: string, shouldActivate: () => boolean = () => true): Promise<ChatConversation | null> => {
       const normalizedProjectPath = projectPath.trim();
 
       if (!normalizedProjectPath) {
         return null;
       }
-
-      const loaded = await loadProjectConversationFile(
-        normalizedProjectPath,
-      );
 
       /*
        * A conversation can already be present in memory even when
@@ -438,15 +438,19 @@ export function useChatHistory() {
         normalizedProjectPath,
       );
 
-      const localConversation = chats.find(
+      const findLocal = () => chatsRef.current.find(
         (chat) =>
           chat.projectPath &&
           normalizeHistoryFilePath(chat.projectPath) ===
             normalizedRequestedPath,
       );
 
-      if (!loaded && localConversation) {
-        setActiveChat(localConversation.id);
+      const existing = findLocal();
+      const loaded = existing ? null : await loadProjectConversationFile(normalizedProjectPath);
+      const localConversation = existing ?? findLocal();
+
+      if (localConversation) {
+        if (shouldActivate()) setActiveChat(localConversation.id);
         return localConversation;
       }
 
@@ -466,7 +470,7 @@ export function useChatHistory() {
        * at the same time) can therefore never leave duplicate
        * conversations in the list.
        */
-      setChats((currentChats) => {
+      const register = (currentChats: ChatConversation[]) => {
         const withoutExisting = currentChats.filter(
           (chat) =>
             chat.id !== loaded.id &&
@@ -478,13 +482,14 @@ export function useChatHistory() {
         );
 
         return sortChats([loaded, ...withoutExisting]);
-      });
-
-      setActiveChat(loaded.id);
+      };
+      chatsRef.current = register(chatsRef.current);
+      setChats(register);
+      if (shouldActivate()) setActiveChat(loaded.id);
 
       return loaded;
     },
-    [chats, setActiveChat],
+    [setActiveChat],
   );
 
   const ensureChat = useCallback(
@@ -493,30 +498,27 @@ export function useChatHistory() {
       projectPath = '',
       initialHistory: ChatMessage[] = [],
       attachments: ChatMessage['attachments'] = [],
+      originChatId: string | null = null,
+      isOriginVisible: () => boolean = () => true,
     ): Promise<EnsureChatResult> => {
       const normalizedMessage = firstUserMessage.trim();
 
       /*
-       * Reuse the already-active conversation. It keeps its chat ID,
-       * agent thread ID, project path, and history file path, so new
-       * messages are appended to the same conversation and file.
+       * Use the conversation captured when Send was pressed. The visible
+       * conversation may have changed during asynchronous preparation.
        */
-      const currentActiveChatId = activeChatIdRef.current;
-
-      if (
-        currentActiveChatId &&
-        chats.some((chat) => chat.id === currentActiveChatId)
-      ) {
+      if (originChatId) {
+        const origin = chatsRef.current.find((chat) => chat.id === originChatId);
+        if (!origin || normalizeHistoryFilePath(origin.projectPath) !== normalizeHistoryFilePath(projectPath)) {
+          throw new Error('The originating conversation is no longer available.');
+        }
         return {
-          chatId: currentActiveChatId,
+          chatId: originChatId,
           wasCreated: false,
         };
       }
 
-      if (currentActiveChatId) {
-        setActiveChat(null);
-      }
-
+      const shouldActivate = () => activeChatIdRef.current === null && isOriginVisible();
       const normalizedProjectPath = projectPath.trim();
 
       /*
@@ -526,6 +528,7 @@ export function useChatHistory() {
       if (normalizedProjectPath) {
         const loadedConversation = await loadProjectConversation(
           normalizedProjectPath,
+          shouldActivate,
         );
 
         if (loadedConversation) {
@@ -554,13 +557,14 @@ export function useChatHistory() {
         normalizedProjectPath,
         initialHistory,
         attachments,
+        shouldActivate(),
       );
       return {
         chatId,
         wasCreated: true,
       };
     },
-    [chats, createChat, loadProjectConversation, setActiveChat],
+    [createChat, loadProjectConversation],
   );
 
   const updateMessageToolActivities = useCallback(

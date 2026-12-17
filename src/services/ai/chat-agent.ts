@@ -1,3 +1,4 @@
+import { toolDurationFailure, toolInvocationConfig } from "./agent/tool-duration";
 // src/chat-agent.ts
 
 import {
@@ -129,6 +130,7 @@ import {
 import {
   createAgentTool,
 } from "./tools/create_agent_tool";
+import { buildSystemTool } from "./tools/build-system-tool";
 
 import {
   docTools,
@@ -712,18 +714,18 @@ const createToolExecutor = (
   toolExecutor.registerTool({
     name: generateVideoTool.name,
     description: generateVideoTool.description,
-    execute: async (args) => {
+    execute: async (args, context) => {
       const toolArgs = args as Record<string, unknown>;
       const attachedFrames = getVideoFrameImages(currentUserMessage);
       const inputFrames = Array.isArray(toolArgs.frame_images) && toolArgs.frame_images.length ? toolArgs.frame_images : attachedFrames;
-      return generateVideoTool.invoke({ ...toolArgs, ...(inputFrames.length ? { frame_images: inputFrames } : {}) } as never, config);
+      return generateVideoTool.invoke({ ...toolArgs, ...(inputFrames.length ? { frame_images: inputFrames } : {}) } as never, toolInvocationConfig(config, context));
     },
   });
 
   toolExecutor.registerTool({
     name: generateImageTool.name,
     description: generateImageTool.description,
-    execute: async (args) => {
+    execute: async (args, context) => {
       const toolArgs = args as Record<string, unknown>;
       const attachedReferences = getImageInputReferences(currentUserMessage);
       const inputReferences = Array.isArray(toolArgs.input_references) && toolArgs.input_references.length
@@ -732,7 +734,7 @@ const createToolExecutor = (
       return generateImageTool.invoke({
         ...toolArgs,
         ...(inputReferences.length ? { input_references: inputReferences } : {}),
-      } as never, config);
+      } as never, toolInvocationConfig(config, context));
     },
   });
 
@@ -743,12 +745,10 @@ const createToolExecutor = (
     description:
       "Creates, lists, updates, or deletes schedules, reminders, and scheduled agent runs.",
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       return scheduleTool.invoke(
         args as ScheduleActionInput,
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -756,7 +756,7 @@ const createToolExecutor = (
   toolExecutor.registerTool({
     name: desktopNotificationTool.name,
     description: desktopNotificationTool.description,
-    execute: async (args) => desktopNotificationTool.invoke(args as never, config),
+    execute: async (args, context) => desktopNotificationTool.invoke(args as never, toolInvocationConfig(config, context)),
   });
 
   toolExecutor.registerTool({
@@ -766,9 +766,7 @@ const createToolExecutor = (
     description:
       "Performs desktop vision actions.",
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -781,7 +779,7 @@ const createToolExecutor = (
               "desktop_vision_action",
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -793,9 +791,7 @@ const createToolExecutor = (
     description:
       "Executes a single terminal command based on a user request.",
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -808,7 +804,7 @@ const createToolExecutor = (
               "terminal_executor",
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -820,9 +816,7 @@ const createToolExecutor = (
     description:
       "Searches the web using Perplexity.",
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -835,7 +829,7 @@ const createToolExecutor = (
               "perplexity_search",
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -843,18 +837,18 @@ const createToolExecutor = (
   toolExecutor.registerTool({
     name: summarizeTextTool.name,
     description: summarizeTextTool.description,
-    execute: async (args) =>
+    execute: async (args, context) =>
       summarizeTextTool.invoke(
         args as { text: string; instructions?: string },
-        config,
+        toolInvocationConfig(config, context),
       ),
   });
   toolExecutor.registerTool({
     name: extractEntitiesTool.name,
     description: extractEntitiesTool.description,
-    execute: async (args) => extractEntitiesTool.invoke(
+    execute: async (args, context) => extractEntitiesTool.invoke(
       args as { text: string; entities: Record<string, string>; threshold?: number; top_n?: number },
-      config,
+      toolInvocationConfig(config, context),
     ),
   });
   toolExecutor.registerTool({
@@ -864,12 +858,10 @@ const createToolExecutor = (
     description:
       "Speaks text out loud using the TTS model configured in Settings.",
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       return textToSpeechTool.invoke(
         args as SpeakTextInput,
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -881,14 +873,12 @@ const createToolExecutor = (
     description:
       "Stops current speech playback or shows the configured speech setup.",
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       return speechControlTool.invoke(
         args as {
           action: "stop" | "status";
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -900,9 +890,7 @@ const createToolExecutor = (
     description:
       createAgentTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -915,9 +903,15 @@ const createToolExecutor = (
               "create_agent",
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
+  });
+
+  toolExecutor.registerTool({
+    name: buildSystemTool.name,
+    description: buildSystemTool.description,
+    execute: (args, context) => buildSystemTool.invoke(buildSystemTool.schema.parse(args), toolInvocationConfig(config, context)),
   });
 
   toolExecutor.registerTool({
@@ -927,9 +921,7 @@ const createToolExecutor = (
     description:
       "Loads the full instructions of a selected skill by its exact name.",
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -942,7 +934,7 @@ const createToolExecutor = (
               "load_skill",
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -959,12 +951,10 @@ const createToolExecutor = (
     description:
       readFileTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       return readFileTool.invoke(
         args as ReadFileInput,
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -976,12 +966,10 @@ const createToolExecutor = (
     description:
       writeFileTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       return writeFileTool.invoke(
         args as WriteFileInput,
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -993,12 +981,10 @@ const createToolExecutor = (
     description:
       editFileTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       return editFileTool.invoke(
         args as EditFileInput,
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1010,12 +996,10 @@ const createToolExecutor = (
     description:
       findFileTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       return findFileTool.invoke(
         args as FindFileInput,
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1032,9 +1016,7 @@ const createToolExecutor = (
     description:
       createDocTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1047,7 +1029,7 @@ const createToolExecutor = (
               createDocTool.name,
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1059,9 +1041,7 @@ const createToolExecutor = (
     description:
       updateDocTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1094,7 +1074,7 @@ const createToolExecutor = (
                 )
               : undefined,
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1106,9 +1086,7 @@ const createToolExecutor = (
     description:
       deleteDocTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1121,7 +1099,7 @@ const createToolExecutor = (
               deleteDocTool.name,
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1133,9 +1111,7 @@ const createToolExecutor = (
     description:
       readDocTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1167,7 +1143,7 @@ const createToolExecutor = (
               "currentDoc",
             ) || undefined,
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1198,9 +1174,7 @@ const createToolExecutor = (
     description:
       saveNoteTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1219,7 +1193,7 @@ const createToolExecutor = (
               "title",
             ) || undefined,
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1231,9 +1205,7 @@ const createToolExecutor = (
     description:
       readNoteTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1246,7 +1218,7 @@ const createToolExecutor = (
               readNoteTool.name,
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1258,9 +1230,7 @@ const createToolExecutor = (
     description:
       updateNoteTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1285,7 +1255,7 @@ const createToolExecutor = (
               "text",
             ) || undefined,
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1297,9 +1267,7 @@ const createToolExecutor = (
     description:
       deleteNoteTool.description,
 
-    execute: async (
-      args,
-    ) => {
+    execute: async (args, context) => {
       const toolArgs =
         args as ToolArgs;
 
@@ -1312,7 +1280,7 @@ const createToolExecutor = (
               deleteNoteTool.name,
             ),
         },
-        config,
+        toolInvocationConfig(config, context),
       );
     },
   });
@@ -1419,7 +1387,7 @@ const executeToolCall =
       );
 
       toolResult =
-        CHAT_TOOL_FAILURE_RESULT;
+        toolDurationFailure(error) ?? CHAT_TOOL_FAILURE_RESULT;
     } finally {
       dispatchAgentActivity(
         null,
@@ -1795,6 +1763,7 @@ export const callChatAgent =
       speechControlTool,
       skillLoaderTool,
       createAgentTool,
+      buildSystemTool,
       readFileTool,
       writeFileTool,
       editFileTool,
@@ -2122,7 +2091,7 @@ export const callChatAgent =
       const plainLlm =
         await getMainAgentLlm(
           selectedModel,
-          {},
+          { reasoningEffort },
           hasImageInput(currentUserMessage) ? "expensive" : "medium",
         );
 
@@ -2195,7 +2164,7 @@ export const callChatAgent =
       const plainLlm =
         await getMainAgentLlm(
           selectedModel,
-          {},
+          { reasoningEffort },
           hasImageInput(currentUserMessage) ? "expensive" : "medium",
         );
 

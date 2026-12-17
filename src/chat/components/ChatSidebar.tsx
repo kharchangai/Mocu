@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
+  Activity,
+  GitBranch,
   AlertTriangle,
   Box,
   Check,
   ChevronLeft,
   ChevronRight,
+  CircleHelp,
   Folder,
   FolderOpen,
   MessageSquare,
@@ -16,8 +19,9 @@ import {
 import { createPortal } from 'react-dom';
 
 import type { RecentChat } from '../types/chat';
-import type { ProjectWorkspace } from '../services/projectWorkspaces';
+import { normalizeProjectPath, type ProjectWorkspace } from '../services/projectWorkspaces';
 import { useRunningChatIds } from '../services/chatRuns';
+import { getPendingAskUserQuestion, subscribeToAskUserQuestions } from '../../services/ai/tools/ask-user-tool';
 import { ChatDeleteDialog } from './ChatDeleteDialog';
 
 export type ChatSidebarItemId =
@@ -32,6 +36,7 @@ export type ChatSidebarItemId =
   | 'extensions'
   | 'mcp'
   | 'agents'
+  | 'build'
   | 'app'
   | 'settings';
 
@@ -41,8 +46,9 @@ type ChatSidebarProps = {
   isChatsOpen: boolean;
   isProjectsOpen: boolean;
   hasProjectFolder: boolean;
+  activeProjectPath: string;
   chats: RecentChat[];
-  searchableChats: RecentChat[];
+  searchableChats: Array<RecentChat & { projectPath?: string }>;
   projects: ProjectWorkspace[];
   onSelect: (item: ChatSidebarItemId) => void;
   onSelectChat: (chatId: string) => void;
@@ -52,11 +58,13 @@ type ChatSidebarProps = {
   onToggleProjects: () => void;
   onDeleteChat?: (chatId: string) => void | Promise<void>;
   onRenameChat: (chatId: string, title: string) => void;
+  onRenameProject: (path: string, title: string) => void;
 };
 
 type NavButtonProps = {
   icon: ReactNode;
   label: string;
+  accessibleLabel?: string;
   active?: boolean;
   expanded?: boolean;
   primary?: boolean;
@@ -67,6 +75,7 @@ type NavButtonProps = {
 function NavButton({
   icon,
   label,
+  accessibleLabel = label,
   active = false,
   expanded,
   primary = false,
@@ -77,8 +86,8 @@ function NavButton({
     <button
       type="button"
       className={`chat-sidebar-item${active ? ' chat-sidebar-item-active' : ''}${primary ? ' chat-sidebar-item-primary' : ''}`}
-      aria-label={label}
-      title={label}
+      aria-label={accessibleLabel}
+      title={accessibleLabel}
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
       aria-expanded={expanded}
@@ -117,6 +126,7 @@ type ChatListProps = {
     chatTitle: string,
   ) => void | Promise<void>;
   onRenameChat: (chatId: string, title: string) => void;
+  kind?: 'chat' | 'project';
 };
 
 function ChatList({
@@ -126,6 +136,7 @@ function ChatList({
   onSelectChat,
   onDeleteChat,
   onRenameChat,
+  kind = 'chat',
 }: ChatListProps) {
   const [editingChatId, setEditingChatId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
@@ -198,7 +209,7 @@ function ChatList({
                   type="submit"
                   className="chat-sidebar-chat-action chat-sidebar-chat-action-save"
                   disabled={!editingTitle.trim()}
-                  aria-label="Save chat name"
+                  aria-label={`Save ${kind} name`}
                   title="Save"
                 >
                   <Check size={14} aria-hidden="true" />
@@ -227,14 +238,15 @@ function ChatList({
                     : undefined
                 }
               >
-                {runningChatIds.includes(chat.id) ? (
+                {kind === 'chat' && runningChatIds.includes(chat.id) ? (
                   <span
                     className="chat-sidebar-chat-running"
                     aria-hidden="true"
                     title="Mocu is still working on this chat"
                   />
                 ) : null}
-                {chat.title}
+                {kind === 'project' ? <Folder size={14} aria-hidden="true" /> : <MessageSquare size={13} aria-hidden="true" />}
+                <span className="chat-sidebar-chat-title">{chat.title}</span>
               </button>
 
               <span className="chat-sidebar-chat-actions">
@@ -243,7 +255,7 @@ function ChatList({
                   className="chat-sidebar-chat-action"
                   onClick={() => startRenaming(chat.id, chat.title)}
                   aria-label={`Rename ${chat.title}`}
-                  title="Rename chat"
+                  title={`Rename ${kind}`}
                 >
                   <Pencil size={13} aria-hidden="true" />
                 </button>
@@ -252,7 +264,7 @@ function ChatList({
                   className="chat-sidebar-chat-action chat-sidebar-chat-delete"
                   onClick={() => void onDeleteChat(chat.id, chat.title)}
                   aria-label={`Delete ${chat.title}`}
-                  title="Delete chat"
+                  title={kind === 'project' ? 'Remove project' : 'Delete chat'}
                 >
                   <Trash2 size={14} aria-hidden="true" />
                 </button>
@@ -446,10 +458,14 @@ function ProjectDeleteDialog({
 
 function ProjectList({
   projects,
+  activeProjectPath,
+  onRenameProject,
   onSelectProject,
   onDeleteProject,
 }: {
   projects: ProjectWorkspace[];
+  activeProjectPath: string;
+  onRenameProject: (path: string, title: string) => void;
   onSelectProject: (path: string) => void;
   onDeleteProject: (path: string, deleteFolder: boolean) => Promise<void>;
 }) {
@@ -476,32 +492,15 @@ function ProjectList({
 
   return (
     <>
-      <div className="chat-sidebar-project-list">
-        {projects.map((project) => (
-          <div className="chat-sidebar-project-row" key={project.path}>
-            <button
-              type="button"
-              className="chat-sidebar-project-open"
-              title={project.path}
-              onClick={() => onSelectProject(project.path)}
-            >
-              <span className="chat-sidebar-project-icon" aria-hidden="true">
-                <Folder size={14} />
-              </span>
-              <span>{project.name}</span>
-            </button>
-            <button
-              type="button"
-              className="chat-sidebar-project-delete"
-              onClick={() => setProjectToDelete(project)}
-              aria-label={`Remove ${project.name} from Mocu`}
-              title="Remove project"
-            >
-              <Trash2 size={13} aria-hidden="true" />
-            </button>
-          </div>
-        ))}
-      </div>
+      <ChatList
+        kind="project"
+        chats={projects.map((project) => ({ id: project.path, title: project.name }))}
+        activeChatId={projects.find((project) => normalizeProjectPath(project.path) === normalizeProjectPath(activeProjectPath))?.path ?? null}
+        emptyLabel="No projects yet"
+        onSelectChat={onSelectProject}
+        onRenameChat={onRenameProject}
+        onDeleteChat={(path) => setProjectToDelete(projects.find((project) => project.path === path) ?? null)}
+      />
       {projectToDelete ? (
         <ProjectDeleteDialog
           project={projectToDelete}
@@ -513,12 +512,33 @@ function ProjectList({
   );
 }
 
+function ActiveChatRow({ chat, projectName, selected, onOpen }: {
+  chat: RecentChat;
+  projectName?: string;
+  selected: boolean;
+  onOpen: () => void;
+}) {
+  const waiting = useSyncExternalStore(subscribeToAskUserQuestions, () => Boolean(getPendingAskUserQuestion(chat.id)));
+  return (
+    <button type="button" className="chat-sidebar-active-run" aria-current={selected ? 'page' : undefined} onClick={onOpen}>
+      {waiting
+        ? <CircleHelp className="chat-sidebar-run-waiting" size={15} aria-hidden="true" />
+        : <span className="chat-sidebar-chat-running" aria-hidden="true" />}
+      <span className="chat-sidebar-active-run-copy">
+        <strong title={chat.title}>{chat.title}</strong>
+        <small>{waiting ? 'Needs your reply' : 'Working'}{projectName && ` · ${projectName}`}</small>
+      </span>
+    </button>
+  );
+}
+
 export function ChatSidebar({
   activeItem,
   activeChatId,
   isChatsOpen,
   isProjectsOpen,
   hasProjectFolder,
+  activeProjectPath,
   chats,
   searchableChats,
   projects,
@@ -530,6 +550,7 @@ export function ChatSidebar({
   onToggleProjects,
   onDeleteChat,
   onRenameChat,
+  onRenameProject,
 }: ChatSidebarProps) {
   /*
    * Deleting a chat opens the custom confirmation dialog instead of
@@ -547,6 +568,10 @@ export function ChatSidebar({
   const searchDialog = useRef<HTMLDialogElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeRunsOpen, setActiveRunsOpen] = useState(true);
+  const runningChatIds = useRunningChatIds();
+  const runningChats: ChatSidebarProps['searchableChats'] = runningChatIds.map((id) =>
+    searchableChats.find((chat) => chat.id === id) ?? { id, title: 'Untitled chat' });
   const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
   const matchingChats = searchableChats.filter(({ title }) => title.toLocaleLowerCase().includes(normalizedSearch));
 
@@ -708,6 +733,39 @@ export function ChatSidebar({
           }
         />
 
+        <div className="chat-sidebar-chats-group chat-sidebar-active-group">
+          <NavButton
+            label="In progress"
+            accessibleLabel={`In progress (${runningChats.length} active chats)`}
+            expanded={!isCollapsed && activeRunsOpen}
+            icon={<Activity size={17} aria-hidden="true" />}
+            endIcon={<span className="chat-sidebar-active-total">{runningChats.length}</span>}
+            onClick={() => {
+              if (isCollapsed) {
+                setIsCollapsed(false);
+                setActiveRunsOpen(true);
+              } else {
+                setActiveRunsOpen((open) => !open);
+              }
+            }}
+          />
+          {!isCollapsed && activeRunsOpen && (
+            <div className="chat-sidebar-chats-list chat-sidebar-active-list">
+              {runningChats.length ? runningChats.map((chat) => (
+                <ActiveChatRow
+                  key={chat.id}
+                  chat={chat}
+                  projectName={chat.projectPath ? projects.find((project) =>
+                    normalizeProjectPath(project.path) === normalizeProjectPath(chat.projectPath ?? ''),
+                  )?.name : undefined}
+                  selected={activeChatId === chat.id}
+                  onOpen={() => onSelectChat(chat.id)}
+                />
+              )) : <p className="chat-sidebar-chats-empty">No active chats</p>}
+            </div>
+          )}
+        </div>
+
         <div className="chat-sidebar-chats-group">
           <NavButton
             label="Chats"
@@ -818,6 +876,8 @@ export function ChatSidebar({
             <div className="chat-sidebar-chats-list">
               <ProjectList
                 projects={projects}
+                activeProjectPath={activeProjectPath}
+                onRenameProject={onRenameProject}
                 onSelectProject={onSelectProject}
                 onDeleteProject={onDeleteProject}
               />
@@ -849,6 +909,8 @@ export function ChatSidebar({
         />
 
         <div className="chat-sidebar-section-label">Workspace tools</div>
+
+        <NavButton label="Build" icon={<GitBranch size={16} />} active={activeItem === 'build'} onClick={() => onSelect('build')} />
 
         <NavButton
           label="Skills"

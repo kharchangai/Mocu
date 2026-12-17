@@ -1136,3 +1136,53 @@ textarea {
     width: 100%;
   }
 }
+/* Running conversations stay visible independently of the Chats and Projects lists. */
+.chat-main { position: relative; }
+.chat-project-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 18px 0;
+}
+.chat-sidebar-active-group { margin: 3px 0; }
+.chat-sidebar-active-total {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: var(--mocu-accent-soft, #eaf3ee);
+  color: var(--mocu-accent-ink, #235847);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.chat-sidebar-active-list { max-height: 168px; overflow-y: auto; }
+.chat-sidebar-active-run {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.chat-sidebar-active-run:hover,
+.chat-sidebar-active-run[aria-current="page"] { background: var(--mocu-rail-active, #e8ede8); }
+.chat-sidebar-active-run > :first-child { flex: 0 0 auto; margin: 0; }
+.chat-sidebar-run-waiting { color: #825712; }
+.chat-sidebar-active-run-copy { display: grid; min-width: 0; gap: 1px; }
+.chat-sidebar-active-run-copy strong { overflow: hidden; font-size: 12px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.chat-sidebar-active-run-copy small { overflow: hidden; color: var(--mocu-muted, #59615d); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.chat-sidebar-chat-open { display: flex; align-items: center; gap: 7px; }
+.chat-sidebar-chat-open > svg { flex: 0 0 auto; }
+.chat-sidebar-chat-open .chat-sidebar-chat-running { margin: 0; }
+.chat-sidebar-chat-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) {
+  .chat-sidebar-chat-running { animation: none; }
+}

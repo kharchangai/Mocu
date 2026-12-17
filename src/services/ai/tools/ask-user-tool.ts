@@ -33,11 +33,24 @@ export type PendingAskUserQuestion = {
 
 const pendingAnswers = new Map<string, (answer: string) => void>();
 const pendingQuestions = new Map<string, PendingAskUserQuestion>();
+const questionKey = (toolCallId: string, chatId?: string): string => JSON.stringify([chatId ?? null, toolCallId]);
+
+export function subscribeToAskUserQuestions(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => undefined;
+  window.addEventListener("mocu_ask_user", listener);
+  window.addEventListener("mocu_ask_user_resolved", listener);
+  return () => {
+    window.removeEventListener("mocu_ask_user", listener);
+    window.removeEventListener("mocu_ask_user_resolved", listener);
+  };
+}
 
 export function askUserForAnswer(
   context?: Record<string, unknown>,
 ): Promise<string> {
   const id = String(context?.toolCallId ?? `ask-${Date.now()}`);
+  const chatId = typeof context?.chatId === "string" ? context.chatId : undefined;
+  const key = questionKey(id, chatId);
   const signal = context?.signal as AbortSignal | undefined;
 
   return new Promise<string>((resolve, reject) => {
@@ -49,9 +62,9 @@ export function askUserForAnswer(
       done = true;
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
-      pendingAnswers.delete(id);
-      const question = pendingQuestions.get(id);
-      pendingQuestions.delete(id);
+      pendingAnswers.delete(key);
+      const question = pendingQuestions.get(key);
+      pendingQuestions.delete(key);
 
       if (question && typeof window !== "undefined") {
         window.dispatchEvent(
@@ -76,7 +89,7 @@ export function askUserForAnswer(
 
     timer = setTimeout(() => finish("Timeout: no answer."), 5 * 60_000);
     signal?.addEventListener("abort", onAbort, { once: true });
-    pendingAnswers.set(id, (answer) => finish(answer));
+    pendingAnswers.set(key, (answer) => finish(answer));
   });
 }
 
@@ -99,7 +112,7 @@ export const dispatchAskUserQuestion = (
     toolCallId,
     chatId,
   };
-  pendingQuestions.set(toolCallId, pendingQuestion);
+  pendingQuestions.set(questionKey(toolCallId, chatId), pendingQuestion);
 
   if (typeof window === "undefined") return;
   window.dispatchEvent(
@@ -120,8 +133,10 @@ export async function askUserForClarification(
   const toolCallId = String(context?.toolCallId ?? "");
   const chatId = typeof context?.chatId === "string" ? context.chatId : undefined;
 
-  dispatchAskUserQuestion(question, options, toolCallId, chatId);
-  return askUserForAnswer(context);
+  const signal = context?.signal as AbortSignal | undefined;
+  const answer = askUserForAnswer(context);
+  if (!signal?.aborted) dispatchAskUserQuestion(question, options, toolCallId, chatId);
+  return answer;
 }
 
 export function getPendingAskUserQuestion(
@@ -138,8 +153,9 @@ export function getPendingAskUserQuestion(
 export function resolveAskUserAnswer(
   toolCallId: string,
   answer: string,
+  chatId?: string,
 ): boolean {
-  const resolve = pendingAnswers.get(toolCallId);
+  const resolve = pendingAnswers.get(questionKey(toolCallId, chatId));
   if (!resolve) return false;
   resolve(answer);
   return true;

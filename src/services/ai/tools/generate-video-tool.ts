@@ -6,6 +6,7 @@ import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import { z } from "zod";
 import { readSettings } from "../../../store";
 import { getChatIdFromConfig } from "../../../chat/services/toolActivity";
+import { reportToolWaiting } from "../agent/tool-duration";
 
 export type GeneratedVideoResult = {
   id: string;
@@ -80,6 +81,9 @@ export const generateVideoTool = tool(
       if (status.status === "failed") {
         const reason = typeof status.error === "string" ? status.error : status.error?.message;
         throw new Error(`Video generation failed: ${reason || "Unknown error"}`);
+      }
+      if (status.status && /^(?:pending|queued|processing|in_progress|running)$/i.test(status.status)) {
+        reportToolWaiting(signal);
       }
       await new Promise<void>((resolve, reject) => {
         const onAbort = () => {

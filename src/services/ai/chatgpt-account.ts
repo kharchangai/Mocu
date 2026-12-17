@@ -5,11 +5,17 @@ export const CHATGPT_CONNECTION_CHANGED = "mocu-chatgpt-connection-changed";
 
 const responsesUrl = "https://api.openai.com/v1/responses";
 
+export interface ChatGptModel {
+  slug: string;
+  display_name: string;
+  supported_reasoning_levels?: Array<string | { effort: string }>;
+}
+
 export interface ChatGptStatus {
   connected: boolean;
   email: string | null;
   model: string | null;
-  models: Array<{ slug: string; display_name: string }>;
+  models: ChatGptModel[];
 }
 
 export const getChatGptStatus = () => invoke<ChatGptStatus>("chatgpt_status");

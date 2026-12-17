@@ -27,7 +27,8 @@ import {
 import { askUserTool } from "../tools/ask-user-tool";
 const store = new FocusStore();
 const executor = new FocusExecutor(store, {
-  buildTurnLlm: async (selectedModel?: string) => getMainAgentLlm(selectedModel ?? "", {}, "expensive"),
+  buildTurnLlm: (selectedModel, reasoningEffort) =>
+    getMainAgentLlm(selectedModel ?? "", { reasoningEffort }, "expensive"),
   buildSummaryLlm: () => getAsyncLLM("cheap", { temperature: 0 }),
 });
 

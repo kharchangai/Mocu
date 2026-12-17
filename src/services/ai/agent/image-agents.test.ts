@@ -66,6 +66,8 @@ vi.mock('../project-history', () => ({
 
 import { callChatAgent } from '../chat-agent';
 import { callProjectAgent } from '../project-agent';
+import { getProjectRunProgress } from '../../../chat/services/projectRunProgress';
+import { CHAT_ID_CONFIG_KEY } from '../../../chat/services/toolActivity';
 import type { ProjectAgentResumeSnapshot } from '../projectAgentResume';
 import { buildHumanMessageFromRequest, buildHumanMessageWithImages, hasImageInput } from './image-content';
 import { FocusExecutor } from '../focus/FocusExecutor';
@@ -93,6 +95,37 @@ const emptyProjectMemory = {
 };
 
 describe('project agent post-response memory diagnostics', () => {
+  it('reports the active project phase to its own conversation and clears it after completion', async () => {
+    const chatId = 'progress-chat';
+    const seen: string[] = [];
+    mocks.retrieveProjectMemory.mockImplementationOnce(async ({ onProgress }) => {
+      seen.push(getProjectRunProgress(chatId));
+      onProgress('Looking for related messages…');
+      seen.push(getProjectRunProgress(chatId));
+      expect(getProjectRunProgress('another-chat')).toBe('');
+      return emptyProjectMemory;
+    });
+    mocks.stream.mockImplementationOnce(async ({ handlers }) => {
+      seen.push(getProjectRunProgress(chatId));
+      handlers.onThinking('Working');
+      seen.push(getProjectRunProgress(chatId));
+      handlers.onText('Done');
+      seen.push(getProjectRunProgress(chatId));
+      return new AIMessage('Done');
+    });
+    await callProjectAgent({ messages: [new HumanMessage('Do the task.')], memoryContext: '' }, 'E:\\demo', {
+      configurable: { ...config.configurable, [CHAT_ID_CONFIG_KEY]: chatId },
+    });
+    expect(seen).toEqual([
+      'Opening project memory…',
+      'Looking for related messages…',
+      'Waiting for the model…',
+      'The model is reasoning…',
+      'Receiving the model response…',
+    ]);
+    expect(getProjectRunProgress(chatId)).toBe('');
+  });
+
   it('returns the completed answer and carries temporal-memory warnings to the caller', async () => {
     const warning = 'Some temporal project memory could not be retrieved; the answer may not include that stored context.';
     mocks.retrieveProjectMemory.mockResolvedValue({

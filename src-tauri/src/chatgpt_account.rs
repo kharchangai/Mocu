@@ -55,8 +55,17 @@ struct Tokens {
 struct Model {
     slug: String,
     display_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    supported_reasoning_levels: Option<Vec<ReasoningLevel>>,
     #[serde(skip_serializing, default)]
     visibility: String,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(untagged)]
+enum ReasoningLevel {
+    Named { effort: String },
+    Simple(String),
 }
 
 #[derive(Serialize)]

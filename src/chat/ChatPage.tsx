@@ -2,9 +2,11 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { isTauri } from '@tauri-apps/api/core';
 import { exists, remove } from '@tauri-apps/plugin-fs';
 import { BellRing, Bot, X } from 'lucide-react';
 
@@ -59,6 +61,10 @@ import {
 import { AgentsPage } from './components/agents/AgentsPage';
 import { ExtensionAppsPage } from '../extensions/components/ExtensionAppsPage';
 import { ProjectLanding } from './components/ProjectLanding';
+import { BuildPage } from '../build/BuildPage';
+import { ChatRunNotices } from './components/ChatRunNotices';
+import { OPEN_NOTIFIED_CHAT_EVENT, useChatRunNotices } from './services/chatRunNotices';
+import { isChatRunActive } from './services/chatRuns';
 import { deleteProjectConversationFile } from './services/projectChatHistory';
 import {
   createProjectFolder,
@@ -109,6 +115,7 @@ const CHAT_PAGE_ITEMS: readonly ChatSidebarItemId[] = [
   'extensions',
   'mcp',
   'agents',
+  'build',
   'app',
   'settings',
 ];
@@ -362,6 +369,18 @@ function ChatPage() {
   const regularChats = useMemo<RecentChat[]>(() => recentChats
     .filter((chat) => !chat.projectPath?.trim())
     .map(({ id, title }) => ({ id, title })), [recentChats]);
+  const chatTitles = useMemo(
+    () => new Map(recentChats.map(({ id, title }) => [id, title])),
+    [recentChats],
+  );
+  const { notices, dismiss: dismissNotice } = useChatRunNotices(chatTitles);
+  const renameProject = useCallback((path: string, name: string) => {
+    setProjectWorkspaces((current) => current.map((project) =>
+      normalizeProjectPath(project.path) === normalizeProjectPath(path)
+        ? { ...project, name, updatedAt: new Date().toISOString() }
+        : project,
+    ));
+  }, []);
 
   /*
    * An existing chat uses its own project path.
@@ -373,6 +392,9 @@ function ChatPage() {
 
   const normalizedProjectPath =
     currentProjectPath.trim();
+  const viewRef = useRef({ activeItem, currentProjectPath });
+  viewRef.current = { activeItem, currentProjectPath };
+  const projectNavigation = useRef(0);
 
   const hasProjectFolder =
     normalizedProjectPath !== '';
@@ -388,6 +410,8 @@ function ChatPage() {
         if (!normalizedFolderPath) {
           return;
         }
+        const navigation = ++projectNavigation.current;
+        const isCurrentNavigation = () => navigation === projectNavigation.current;
 
         /*
          * Do not update the currently active chat's projectPath here.
@@ -412,8 +436,10 @@ function ChatPage() {
         const loadedConversation =
           await loadProjectConversation(
             normalizedFolderPath,
+            isCurrentNavigation,
           );
 
+        if (!isCurrentNavigation()) return;
         if (!loadedConversation) {
           /*
            * There is no saved conversation for this folder, so future
@@ -467,6 +493,7 @@ function ChatPage() {
   );
 
   const handleExitProject = useCallback(() => {
+    projectNavigation.current += 1;
     startNewChat();
     setDefaultProjectPath('');
     setIsChatsOpen(false);
@@ -482,6 +509,9 @@ function ChatPage() {
           chat.projectPath?.trim() &&
           normalizeProjectPath(chat.projectPath) === normalizedPath,
       );
+      if (projectChats.some((chat) => isChatRunActive(chat.id))) {
+        throw new Error('Stop the project chat before removing the project.');
+      }
 
       if (deleteFolder) {
         if (isFilesystemRootPath(path)) {
@@ -521,6 +551,7 @@ function ChatPage() {
       (
         item: ChatSidebarItemId,
       ): void => {
+        if (item !== 'chats' && item !== 'projects') projectNavigation.current += 1;
         switch (item) {
           case 'home': {
             handleExitProject();
@@ -608,8 +639,9 @@ function ChatPage() {
             return;
           }
 
+          case 'build':
           case 'agents': {
-            setActiveItem('agents');
+            setActiveItem(item);
             setIsChatsOpen(false);
             setIsProjectsOpen(false);
             return;
@@ -642,6 +674,7 @@ function ChatPage() {
     );
 
   const handleStartNormalChat = useCallback(() => {
+    projectNavigation.current += 1;
     startNewChat();
     setDefaultProjectPath('');
     setIsChatsOpen(false);
@@ -662,6 +695,7 @@ function ChatPage() {
   const handleSelectRecentChat =
     useCallback(
       (chatId: string): void => {
+        projectNavigation.current += 1;
         selectChat(chatId);
 
         /*
@@ -672,6 +706,20 @@ function ChatPage() {
       [selectChat],
     );
 
+  const openNotifiedChat = useRef<(notice: { chatId: string; noticeId: string }) => void>(() => undefined);
+  openNotifiedChat.current = ({ chatId, noticeId }) => {
+    if (chatTitles.has(chatId)) handleSelectRecentChat(chatId);
+    dismissNotice(noticeId);
+  };
+  useEffect(() => {
+    if (!isTauri()) return;
+    const subscription = listen<{ chatId: string; noticeId: string }>(OPEN_NOTIFIED_CHAT_EVENT, ({ payload }) => {
+      openNotifiedChat.current(payload);
+    });
+    void subscription.catch((error) => console.warn('[Chat notifications] Could not subscribe:', error));
+    return () => { void subscription.then((unlisten) => unlisten()).catch(() => undefined); };
+  }, []);
+
   const handleEnsureChat =
     useCallback(
       async (
@@ -679,6 +727,7 @@ function ChatPage() {
         projectPath: string,
         initialHistory?: ChatMessage[],
         attachments?: ChatMessage['attachments'],
+        originChatId?: string | null,
       ): Promise<EnsureChatResult> => {
         /*
          * Use exactly the project path resolved by the caller.
@@ -696,6 +745,12 @@ function ChatPage() {
             effectiveProjectPath,
             initialHistory ?? [],
             attachments ?? [],
+            originChatId ?? null,
+            () => {
+              const view = viewRef.current;
+              return (view.activeItem === 'new-chat' || view.activeItem === 'chats' || view.activeItem === 'projects') &&
+                normalizeProjectPath(view.currentProjectPath) === normalizeProjectPath(effectiveProjectPath);
+            },
           );
 
         return result;
@@ -708,6 +763,7 @@ function ChatPage() {
   const handleDeleteChat =
     useCallback(
       (chatId: string): void => {
+        if (isChatRunActive(chatId)) throw new Error('Stop this chat before deleting it.');
         deleteChat(chatId);
 
         if (chatId === activeChatId) {
@@ -723,24 +779,14 @@ function ChatPage() {
   const renderConversation = () => (
     <div className="chat-conversation-layout">
       <div className="chat-conversation-main">
-        <header className="chat-header">
-          <span className="chat-header-title">
-            {activeChat?.title ??
-              'New chat'}
-          </span>
-          {hasProjectFolder ? (
-            <div className="chat-project-context">
-              <span className="chat-project-context-name" title={currentProjectPath}>
-                {projectWorkspaces.find((project) => normalizeProjectPath(project.path) === normalizeProjectPath(currentProjectPath))?.name ?? getProjectFolderName(currentProjectPath)}
-              </span>
-              <button type="button" className="chat-exit-project-button" onClick={handleExitProject}>
-                Exit project
-              </button>
-            </div>
-          ) : null}
-        </header>
+        {hasProjectFolder && (
+          <div className="chat-project-actions">
+            <button type="button" className="chat-exit-project-button" onClick={handleExitProject}>Exit project</button>
+          </div>
+        )}
 
         <ChatBox
+          key={activeChatId ?? currentProjectPath}
           chatId={activeChatId}
           messages={
             activeChat?.messages ?? []
@@ -826,6 +872,9 @@ function ChatPage() {
       case 'app':
         return <ExtensionAppsPage onBrowseExtensions={() => handleSidebarSelect('extensions')} />;
 
+      case 'build':
+        return <BuildPage />;
+
       case 'agents':
         return <AgentsPage />;
 
@@ -864,6 +913,7 @@ function ChatPage() {
         hasProjectFolder={
           hasProjectFolder
         }
+        activeProjectPath={currentProjectPath}
         chats={regularChats}
         searchableChats={recentChats}
         projects={projectWorkspaces}
@@ -887,9 +937,18 @@ function ChatPage() {
         onRenameChat={
           renameChat
         }
+        onRenameProject={renameProject}
       />
 
       <main className="chat-main">
+        <ChatRunNotices
+          notices={notices.filter((notice) => chatTitles.has(notice.chatId))}
+          onOpen={(notice) => {
+            handleSelectRecentChat(notice.chatId);
+            dismissNotice(notice.id);
+          }}
+          onDismiss={dismissNotice}
+        />
         {scheduleNotice ? (
           <div
             className={`chat-schedule-notice chat-schedule-notice-${scheduleNotice.kind} ${scheduleNotice.status === 'failed' ? 'chat-schedule-notice-failed' : ''}`}

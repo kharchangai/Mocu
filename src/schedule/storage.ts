@@ -9,7 +9,7 @@
 // Every mutation also dispatches a window CustomEvent so the Schedule
 // tab (and any other listener in the same webview) can refresh itself.
 
-import { exists, mkdir, readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import { exists, mkdir, readTextFile, remove, rename, writeTextFile } from '@tauri-apps/plugin-fs';
 import { appDataDir, join } from '@tauri-apps/api/path';
 
 import type {
@@ -22,6 +22,14 @@ export const SCHEDULE_LOGS_CHANGED_EVENT = 'mocu-schedule-logs-changed';
 
 const SCHEDULES_FILE = 'schedules.json';
 const LOGS_FILE = 'logs.json';
+
+let writeQueue: Promise<void> = Promise.resolve();
+
+function mutate<T>(operation: () => Promise<T>): Promise<T> {
+  const result = writeQueue.then(operation);
+  writeQueue = result.then(() => undefined, () => undefined);
+  return result;
+}
 
 function generateId(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -55,17 +63,18 @@ async function readJson<T>(path: string, fallback: T): Promise<T> {
   if (!(await exists(path))) {
     return fallback;
   }
-  try {
-    const raw = await readTextFile(path);
-    return JSON.parse(raw) as T;
-  } catch (error) {
-    console.error('[Schedule Storage] Failed to read', path, error);
-    return fallback;
-  }
+  return JSON.parse(await readTextFile(path)) as T;
 }
 
 async function writeJson(path: string, data: unknown): Promise<void> {
-  await writeTextFile(path, JSON.stringify(data, null, 2));
+  const temp = path + '.' + generateId() + '.tmp';
+  try {
+    await writeTextFile(temp, JSON.stringify(data, null, 2));
+    await rename(temp, path);
+  } catch (error) {
+    await remove(temp).catch(() => undefined);
+    throw error;
+  }
 }
 
 /*
@@ -79,7 +88,7 @@ export async function listSchedules(): Promise<ScheduleItem[]> {
   return readJson<ScheduleItem[]>(path, []);
 }
 
-export async function saveSchedules(items: ScheduleItem[]): Promise<void> {
+async function saveSchedules(items: ScheduleItem[]): Promise<void> {
   const path = await getFilePath(SCHEDULES_FILE);
   await writeJson(path, items);
   emitWindowEvent(SCHEDULES_CHANGED_EVENT);
@@ -99,8 +108,10 @@ function normalizeItem(
     kind: item.kind,
     time: item.time,
     agentName: item.agentName?.trim() || undefined,
+    systemId: item.systemId?.trim() || undefined,
     agentInput: item.agentInput?.trim() || undefined,
     reminderText: item.reminderText?.trim() || undefined,
+    allowParallel: item.allowParallel === true,
     recurrence: item.recurrence ?? 'none',
     recurrenceWeekdays: item.recurrenceWeekdays,
     recurrenceStartTime: item.recurrenceStartTime,
@@ -114,72 +125,81 @@ function normalizeItem(
 export async function createSchedule(
   item: Partial<ScheduleItem> & Pick<ScheduleItem, 'title' | 'kind' | 'time'>,
 ): Promise<ScheduleItem> {
-  const items = await listSchedules();
-  const normalized = normalizeItem(item);
-  items.push(normalized);
-  await saveSchedules(items);
-  return normalized;
+  return mutate(async () => {
+    const items = await listSchedules();
+    const normalized = normalizeItem(item);
+    items.push(normalized);
+    await saveSchedules(items);
+    return normalized;
+  });
 }
 
 export async function updateSchedule(
   id: string,
   patch: Partial<ScheduleItem>,
+  matches: (item: ScheduleItem) => boolean = () => true,
 ): Promise<ScheduleItem | null> {
-  const items = await listSchedules();
-  const index = items.findIndex((item) => item.id === id);
-  if (index === -1) {
-    return null;
-  }
+  return mutate(async () => {
+    const items = await listSchedules();
+    const index = items.findIndex((item) => item.id === id);
+    if (index === -1 || !matches(items[index])) {
+      return null;
+    }
 
-  const merged: ScheduleItem = {
-    ...items[index],
-    ...patch,
-    id: items[index].id,
-    createdAt: items[index].createdAt,
-  };
+    const merged: ScheduleItem = {
+      ...items[index],
+      ...patch,
+      id: items[index].id,
+      createdAt: items[index].createdAt,
+    };
 
-  /*
-   * Keep optional fields clean: an empty string patch removes the value.
-   */
-  if (patch.agentName === '') merged.agentName = undefined;
-  if (patch.agentInput === '') merged.agentInput = undefined;
-  if (patch.reminderText === '') merged.reminderText = undefined;
-  if (patch.recurrenceWeekdays !== undefined) merged.recurrenceWeekdays = patch.recurrenceWeekdays;
-  if (patch.recurrence === 'none') {
-    merged.recurrenceWeekdays = undefined;
-    merged.recurrenceStartTime = undefined;
-  }
-  if (patch.recurrence === 'weekly' && patch.recurrenceStartTime !== undefined) {
-    merged.recurrenceStartTime = patch.recurrenceStartTime;
-  }
+    /*
+     * Keep optional fields clean: an empty string patch removes the value.
+     */
+    if (patch.agentName === '') merged.agentName = undefined;
+    if (patch.agentInput === '') merged.agentInput = undefined;
+    if (patch.reminderText === '') merged.reminderText = undefined;
+    if (patch.recurrenceWeekdays !== undefined) merged.recurrenceWeekdays = patch.recurrenceWeekdays;
+    if (patch.recurrence === 'none') {
+      merged.recurrenceWeekdays = undefined;
+      merged.recurrenceStartTime = undefined;
+    }
+    if (patch.recurrence === 'weekly' && patch.recurrenceStartTime !== undefined) {
+      merged.recurrenceStartTime = patch.recurrenceStartTime;
+    }
 
-  items[index] = merged;
-  await saveSchedules(items);
-  return merged;
+    items[index] = merged;
+    await saveSchedules(items);
+    return merged;
+  });
 }
 
 export async function deleteSchedule(id: string): Promise<boolean> {
-  const items = await listSchedules();
-  const next = items.filter((item) => item.id !== id);
-  if (next.length === items.length) {
-    return false;
-  }
-  await saveSchedules(next);
-  return true;
+  return mutate(async () => {
+    const items = await listSchedules();
+    const next = items.filter((item) => item.id !== id);
+    if (next.length === items.length) {
+      return false;
+    }
+    await saveSchedules(next);
+    return true;
+  });
 }
 
 export async function deleteSchedulesByDate(date: string): Promise<number> {
-  const items = await listSchedules();
-  const weekday = new Date(`${date}T12:00`).getDay();
-  const next = items.filter((item) => {
-    if (item.time.startsWith(date)) return false;
-    if (item.recurrence !== 'weekly' || !item.recurrenceWeekdays?.length) return true;
-    const startDate = item.recurrenceStartTime?.slice(0, 10) || item.time.slice(0, 10);
-    return startDate > date || !item.recurrenceWeekdays.includes(weekday as 0 | 1 | 2 | 3 | 4 | 5 | 6);
+  return mutate(async () => {
+    const items = await listSchedules();
+    const weekday = new Date(`${date}T12:00`).getDay();
+    const next = items.filter((item) => {
+      if (item.time.startsWith(date)) return false;
+      if (item.recurrence !== 'weekly' || !item.recurrenceWeekdays?.length) return true;
+      const startDate = item.recurrenceStartTime?.slice(0, 10) || item.time.slice(0, 10);
+      return startDate > date || !item.recurrenceWeekdays.includes(weekday as 0 | 1 | 2 | 3 | 4 | 5 | 6);
+    });
+    const removed = items.length - next.length;
+    if (removed > 0) await saveSchedules(next);
+    return removed;
   });
-  const removed = items.length - next.length;
-  if (removed > 0) await saveSchedules(next);
-  return removed;
 }
 
 /*
@@ -203,15 +223,19 @@ async function saveLogs(logs: ScheduleRunLog[]): Promise<void> {
 export async function createScheduleLog(
   log: Omit<ScheduleRunLog, 'id'> & { id?: string },
 ): Promise<ScheduleRunLog> {
-  const logs = await listScheduleLogs();
-  const full: ScheduleRunLog = { ...log, id: log.id ?? generateId() };
-  logs.unshift(full);
+  return mutate(async () => {
+    const logs = await listScheduleLogs();
+    const full: ScheduleRunLog = { ...log, id: log.id ?? generateId() };
+    logs.unshift(full);
 
-  /*
-   * Keep the log file bounded: the newest 200 runs are retained.
-   */
-  await saveLogs(logs.slice(0, 200));
-  return full;
+    /*
+     * Keep the log file bounded: the newest 200 runs are retained.
+     */
+    const active = logs.filter((entry) => entry.status === 'running');
+    const history = logs.filter((entry) => entry.status !== 'running');
+    await saveLogs([...active, ...history.slice(0, Math.max(0, 200 - active.length))]);
+    return full;
+  });
 }
 
 export async function getScheduleLog(id: string): Promise<ScheduleRunLog | null> {
@@ -223,42 +247,50 @@ export async function updateScheduleLog(
   id: string,
   patch: Partial<Omit<ScheduleRunLog, 'id'>>,
 ): Promise<ScheduleRunLog | null> {
-  const logs = await listScheduleLogs();
-  const index = logs.findIndex((log) => log.id === id);
-  if (index === -1) {
-    return null;
-  }
-  logs[index] = { ...logs[index], ...patch, id: logs[index].id };
-  await saveLogs(logs);
-  return logs[index];
+  return mutate(async () => {
+    const logs = await listScheduleLogs();
+    const index = logs.findIndex((log) => log.id === id);
+    if (index === -1) {
+      return null;
+    }
+    logs[index] = { ...logs[index], ...patch, id: logs[index].id };
+    await saveLogs(logs);
+    return logs[index];
+  });
 }
 
 export async function appendScheduleLogEntries(
   id: string,
   entries: ScheduleRunLog['entries'],
 ): Promise<void> {
-  if (entries.length === 0) {
-    return;
-  }
-  const logs = await listScheduleLogs();
-  const log = logs.find((item) => item.id === id);
-  if (!log) {
-    return;
-  }
-  log.entries = [...log.entries, ...entries];
-  await saveLogs(logs);
+  return mutate(async () => {
+    if (entries.length === 0) {
+      return;
+    }
+    const logs = await listScheduleLogs();
+    const log = logs.find((item) => item.id === id);
+    if (!log) {
+      return;
+    }
+    log.entries = [...log.entries, ...entries];
+    await saveLogs(logs);
+  });
 }
 
 export async function deleteScheduleLog(id: string): Promise<boolean> {
-  const logs = await listScheduleLogs();
-  const next = logs.filter((log) => log.id !== id);
-  if (next.length === logs.length) {
-    return false;
-  }
-  await saveLogs(next);
-  return true;
+  return mutate(async () => {
+    const logs = await listScheduleLogs();
+    const next = logs.filter((log) => log.id !== id || log.status === 'running');
+    if (next.length === logs.length) {
+      return false;
+    }
+    await saveLogs(next);
+    return true;
+  });
 }
 
 export async function clearScheduleLogs(): Promise<void> {
-  await saveLogs([]);
+  return mutate(async () => {
+    await saveLogs((await listScheduleLogs()).filter((log) => log.status === 'running'));
+  });
 }

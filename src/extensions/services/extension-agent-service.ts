@@ -1,6 +1,5 @@
 import { findAvailableAgent, listAvailableAgents } from "../../chat/agent/agent-loader";
 import { runAgent } from "../../chat/agent/agent-runner";
-import { getActiveRequestChatId } from "../../chat/services/activeChatSession";
 import { CHAT_ID_CONFIG_KEY } from "../../chat/services/toolActivity";
 import type { RunnableConfig } from "@langchain/core/runnables";
 
@@ -24,6 +23,7 @@ export async function runAgentForExtension(
   agentId: string,
   input: string,
   signal?: AbortSignal,
+  chatId?: string,
 ): Promise<{ agentId: string; name: string; text: string }> {
   requireAgentPermission(permissions);
 
@@ -38,7 +38,6 @@ export async function runAgentForExtension(
   const agent = await findAvailableAgent(normalizedId);
   if (!agent) throw new Error(`Agent "${normalizedId}" was not found in the current user's saved agents.`);
 
-  const chatId = getActiveRequestChatId() ?? undefined;
   const config: RunnableConfig = {
     ...(chatId ? { configurable: { [CHAT_ID_CONFIG_KEY]: chatId } } : {}),
     ...(signal ? { signal } : {}),

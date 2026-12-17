@@ -31,6 +31,7 @@ Use the guide that matches the question. Read the linked guide explicitly when y
 - **What is Mocu / how do I use it / what do the pages do / normal chat vs project chat:** [Mocu User Guide](mocu-user-guide.md)
 - **Slash commands, `/` menu, Focus mode, Step-by-Step mode:** [Mocu Chat, Slash Commands, Focus and Step-by-Step](mocu-chat-commands.md)
 - **Projects, project chat, project memory, specialist memory tags:** [Mocu Projects](mocu-projects.md)
+- **Visual workflows, connecting agents and tools, editing or creating systems:** [Mocu Build](mocu-build.md)
 - **Reminders, scheduling, scheduled agent runs, recurrence:** [Mocu Schedule](mocu-schedule.md)
 - **Skills, SKILL.md, creating/installing skills, `/skill`:** [Mocu Skills](mocu-skills.md)
 - **Knowledge docs, doc search, doc tools:** [Mocu Knowledge Docs](mocu-knowledge-docs.md)

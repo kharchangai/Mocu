@@ -188,6 +188,7 @@ export interface ProjectMemoryRetrievalInput {
 
   /** Cancels Decision-model calls when the chat is stopped. */
   signal?: AbortSignal;
+  onProgress?: (label: string) => void;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -529,13 +530,16 @@ async function retrieveProjectMemoryInternal(
     ? suppliedTurns.slice(lastCancelledTurnIndex + 1)
     : suppliedTurns)
     .slice(-MAX_PREVIOUS_CONVERSATION_TURNS);
+  input.onProgress?.("Looking for related messages…");
   const relatedTurns = await findRecentRelatedTurns(chronologicalTurns, { signal: input.signal });
+  input.onProgress?.("Deciding which project context is needed…");
   const routeDecision = await decideConversationMemoryRoute(normalizedUserMessage, relatedTurns, input.signal);
   const gateDecision = createGateDecision(routeDecision.route, routeDecision.reason);
   const databasePath = getProjectDatabasePath(normalizedProjectPath);
   console.log("[Memory Retrieval] Decision route:", routeDecision);
 
   if (routeDecision.route === "previous_complete") {
+    input.onProgress?.("Summarizing relevant earlier messages…");
     const memoryContext = await mergePreviousCompleteTurns(relatedTurns, input.signal);
     return {
       memoryRequired: false, gateDecision,
@@ -579,6 +583,7 @@ async function retrieveProjectMemoryInternal(
     : normalizedUserMessage;
 
   const warnings: string[] = [];
+  input.onProgress?.("Searching saved project memory…");
   const [temporalMemory, graphMemory] = await Promise.all([
     retrieveTemporalMemory(queryMessage, anchorTurn, databasePath).catch((error: unknown) => {
       console.error("[Memory Retrieval] Temporal retriever failed:", error);
@@ -617,6 +622,7 @@ async function retrieveProjectMemoryInternal(
 
   let selected: { memoryContext: string; relatedTurns: PreviousConversationTurn[] };
   try {
+    input.onProgress?.("Choosing relevant memory for this request…");
     selected = await selectRelevantMemoryEvidence(normalizedUserMessage, relatedTurns, anchorTurn, candidates, input.signal);
   } catch (error) {
     console.error("[Memory Retrieval] Decision evidence selection failed; discarding unfiltered retrieved evidence:", error);

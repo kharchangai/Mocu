@@ -36,6 +36,10 @@ To start a normal conversation, choose **New chat** in the sidebar. To work in a
 
 **Rule of thumb:** use normal chat for a quick question or task. Use project chat for ongoing work on a codebase or files in a specific folder, especially when work spans multiple sessions.
 
+## Follow running conversations
+
+**In progress** lists the normal and project chats that are working or waiting for your reply. Open a row to go back to that conversation. Switching chats leaves the other runs active. **Stop** cancels only the open chat. Notifications link to the conversation when a reply is ready, a question needs your attention or a run fails.
+
 ## Sidebar pages
 
 The left sidebar is Mocu’s main navigation:
@@ -46,6 +50,7 @@ The left sidebar is Mocu’s main navigation:
 | **New chat** | Starts a fresh normal chat conversation. |
 | **Chats** | Lists previous normal conversations. Open one to resume it, rename it, or delete it. |
 | **Projects** | Project workspaces with their own chat history and memory. See [Mocu Projects](mocu-projects.md). |
+| **Build** | Create, edit, and run independent visual workflows with agents and tools. See [Mocu Build](mocu-build.md). |
 | **Schedule** | Reminders and scheduled agent runs. See [Mocu Schedule](mocu-schedule.md). |
 | **Skills** | Reusable instruction packages the AI loads on demand. See [Mocu Skills](mocu-skills.md). |
 | **Docs** | Searchable knowledge documents. See [Mocu Knowledge Docs](mocu-knowledge-docs.md). |

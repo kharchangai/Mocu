@@ -429,7 +429,7 @@
     while (walker.nextNode()) {
       if (!walker.currentNode.parentElement?.closest("code,pre,math,bdi")) textNodes.push(walker.currentNode);
     }
-    const latinRun = /[\p{Script=Latin}\p{Number}][\p{Script=Latin}\p{Number}\p{Mark}]*(?:(?:[ \t]+|[ \t]*[\/&+\u2013\u2014-][ \t]*)[\p{Script=Latin}\p{Number}][\p{Script=Latin}\p{Number}\p{Mark}]*)*/gu;
+    const latinRun = /(?:[%\u066a][ \t]*)?[+\-\u2212]?\p{Number}+(?:[.,\u066b\u066c]\p{Number}+)*(?:[ \t]*[%\u066a])?|[\p{Script=Latin}\p{Number}][\p{Script=Latin}\p{Number}\p{Mark}]*(?:(?:[ \t]+|[ \t]*[\/&+\u2013\u2014-][ \t]*)[\p{Script=Latin}\p{Number}][\p{Script=Latin}\p{Number}\p{Mark}]*)*/gu;
     for (const textNode of textNodes) {
       const text = textNode.nodeValue || "";
       latinRun.lastIndex = 0;

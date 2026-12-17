@@ -1,0 +1,59 @@
+.chat-run-notices {
+  position: absolute;
+  z-index: 20;
+  top: 16px;
+  inset-inline-end: 18px;
+  display: grid;
+  gap: 8px;
+  width: min(358px, calc(100% - 32px));
+  max-height: min(72vh, 500px);
+  overflow: auto;
+  padding: 3px;
+  pointer-events: none;
+}
+.chat-run-notice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 11px;
+  padding: 13px;
+  background: #fff;
+  border: 1px solid var(--mocu-border, #e6e7e4);
+  border-radius: 15px;
+  box-shadow: 0 8px 26px #16292218;
+  pointer-events: auto;
+}
+.chat-run-notice-icon {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  border-radius: 10px;
+  background: #e7f3eb;
+  color: #246548;
+}
+.chat-run-notice--question .chat-run-notice-icon { background: #fff3d8; color: #805715; }
+.chat-run-notice--error .chat-run-notice-icon { background: #fceae7; color: #9c3e39; }
+.chat-run-notice-copy { display: grid; min-width: 0; gap: 3px; }
+.chat-run-notice-copy strong { font-size: 13px; font-weight: 700; }
+.chat-run-notice-copy p, .chat-run-notice-copy small { margin: 0; color: var(--mocu-muted, #59615d); overflow-wrap: anywhere; }
+.chat-run-notice-copy p { font-size: 13px; font-weight: 500; }
+.chat-run-notice-copy small { font-size: 12px; line-height: 1.45; }
+.chat-run-notice-open, .chat-run-notice-dismiss { cursor: pointer; border: 0; }
+.chat-run-notice-open {
+  justify-self: start;
+  margin-top: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--mocu-accent-soft, #eaf3ee);
+  color: var(--mocu-accent-ink, #235847);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+}
+.chat-run-notice-dismiss { display: grid; place-items: center; padding: 4px; background: transparent; color: var(--mocu-muted, #59615d); border-radius: 6px; }
+.chat-run-notice-dismiss:hover { background: var(--mocu-subtle, #f2f3f1); }
+
+.chat-run-desktop { position: relative; min-height: 100vh; color: #172823; font: 14px/1.35 "Segoe UI", system-ui, sans-serif; }
+.chat-run-desktop .chat-run-notices { top: 4px; inset-inline: 5px; width: auto; overflow: visible; }
+.chat-run-desktop .chat-run-notice-copy p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

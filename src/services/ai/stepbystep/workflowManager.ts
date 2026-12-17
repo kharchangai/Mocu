@@ -56,8 +56,8 @@ import { askUserTool } from "../tools/ask-user-tool";
 const store = new WorkflowStore();
 
 const executor = new StepExecutor(store, {
-  buildTurnLlm: async (selectedModel?: string) =>
-    getMainAgentLlm(selectedModel ?? "", {}, "expensive"),
+  buildTurnLlm: (selectedModel, reasoningEffort) =>
+    getMainAgentLlm(selectedModel ?? "", { reasoningEffort }, "expensive"),
   buildSummaryLlm: () => getAsyncLLM("cheap", { temperature: 0 }),
 });
 

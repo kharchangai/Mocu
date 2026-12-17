@@ -1,15 +1,15 @@
 // src/services/ai/model-catalog.ts
 
 import { isTauri } from "@tauri-apps/api/core";
-import { getChatGptStatus } from "./chatgpt-account";
+import { getChatGptStatus, type ChatGptModel } from "./chatgpt-account";
 import { readSettings } from "../../store";
 
-export type GatewayReasoningEffort =
-  | "minimal"
-  | "low"
-  | "medium"
-  | "high"
-  | "xhigh";
+const REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+export type GatewayReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
+export const isReasoningEffort = (value: unknown): value is GatewayReasoningEffort =>
+  REASONING_EFFORTS.some((effort) => effort === value);
 
 export type GatewayModel = {
   id: string;
@@ -18,12 +18,45 @@ export type GatewayModel = {
 
   contextLength?: number;
 
-  /** Effort levels advertised by the gateway for this model. */
+  /** Effort levels supported by this model. */
   supportedReasoningEfforts?: GatewayReasoningEffort[];
 
   /** Whether the gateway explicitly advertises image input support. */
   supportsImages?: boolean;
 };
+
+/** Prefer the account catalog. Restored sessions may only have model names. */
+export const getChatGptReasoningEfforts = (model: ChatGptModel): GatewayReasoningEffort[] => {
+  const slug = model.slug.replace(/-\d{4}-\d{2}-\d{2}$/, "");
+  const requiresReasoning = /^gpt-6(?:\.2-(?:sol|astra)|\.3-astra|\.1-sol|-astra)$/.test(slug);
+  if (Array.isArray(model.supported_reasoning_levels)) {
+    const advertised = model.supported_reasoning_levels
+      .map((level) => typeof level === "string" ? level : level?.effort)
+      .filter(isReasoningEffort);
+    return REASONING_EFFORTS.filter((effort) => advertised.includes(effort) &&
+      (!requiresReasoning || (effort !== "none" && effort !== "minimal")));
+  }
+
+  // Documented GPT-6 model capabilities also cover sessions saved before the catalog advertised them.
+  if (requiresReasoning) return ["low", "medium", "high", "xhigh", "max"];
+  if (/^gpt-6(?:-(?:sol|luna)|\.1-terra)$/.test(slug)) {
+    return ["none", "low", "medium", "high", "xhigh", "max"];
+  }
+  if (/^gpt-5\.6(?:-(?:sol|terra|luna))?$/.test(slug)) {
+    return ["none", "low", "medium", "high", "xhigh", "max"];
+  }
+  if (/^gpt-5\.(?:2|4|5)$/.test(slug)) return ["none", "low", "medium", "high", "xhigh"];
+  if (slug === "gpt-5.1") return ["none", "low", "medium", "high"];
+  if (/^gpt-5(?:-mini|-nano)?$/.test(slug)) return ["minimal", "low", "medium", "high"];
+  if (/^gpt-5\.[123]-codex$/.test(slug)) return ["low", "medium", "high"];
+  return [];
+};
+
+export const toChatGptCatalogModel = (model: ChatGptModel): GatewayModel => ({
+  id: model.slug,
+  name: model.display_name,
+  supportedReasoningEfforts: getChatGptReasoningEfforts(model),
+});
 
 /** Explicit gateway metadata wins; only known vision families are inferred. */
 export const modelSupportsImageInput = (
@@ -176,14 +209,7 @@ export const parseGatewayModels = (
         ? (rawModel.reasoning as { supported_efforts?: unknown })
         : undefined;
     const advertisedEfforts = Array.isArray(reasoningMetadata?.supported_efforts)
-      ? reasoningMetadata.supported_efforts.filter(
-          (effort): effort is GatewayReasoningEffort =>
-            effort === "minimal" ||
-            effort === "low" ||
-            effort === "medium" ||
-            effort === "high" ||
-            effort === "xhigh",
-        )
+      ? reasoningMetadata.supported_efforts.filter(isReasoningEffort)
       : [];
     const supportsReasoning =
       supportedParameters.includes("reasoning") ||
@@ -230,7 +256,7 @@ export const listGatewayModels =
   async (): Promise<GatewayModel[]> => {
     if (isTauri()) {
       const { model, models } = await getChatGptStatus();
-      if (model) return models.map(({ slug, display_name }) => ({ id: slug, name: display_name }));
+      if (model) return models.map(toChatGptCatalogModel);
     }
     const config =
       await readSettings();

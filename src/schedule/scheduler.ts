@@ -1,43 +1,21 @@
-// src/schedule/scheduler.ts
-//
-// The schedule trigger engine.
-//
-// The engine runs in the chat window (the main webview). Every few
-// seconds it checks the saved schedules and, when a time is due:
-//
-//   - reminder  -> marks the item done (or reschedules it when it
-//                  repeats) and broadcasts a `mocu-schedule-reminder`
-//                  Tauri event. The Mocu avatar window listens for that
-//                  event and speaks the reminder out loud.
-//   - agent     -> runs the saved agent with the stored input through
-//                  the normal agent runner, records a step-by-step run
-//                  log (tool calls, results, final answer), then marks
-//                  the item completed or reschedules it for recurrences.
-//
-// Runs that were due while the app was closed are executed as soon as
-// the app starts (catch-up), so a "daily news analysis" is never lost
-// just because Mocu was shut down for an evening.
-
 import { emit } from '@tauri-apps/api/event';
-
+import { loadSystems, validateGraph } from '../build/storage';
+import { loadCatalog } from '../build/resources';
+import { executeSystem } from '../build/system';
 import { runAgentByName } from '../chat/agent/agent-runner';
-
+import { CHAT_ID_CONFIG_KEY, type AgentToolActivity } from '../chat/services/toolActivity';
 import {
   appendScheduleLogEntries,
   createScheduleLog,
+  getSchedule,
+  listScheduleLogs,
   listSchedules,
   updateSchedule,
   updateScheduleLog,
 } from './storage';
-import type {
-  ScheduleItem,
-  ScheduleLogEntry,
-  ScheduleRecurrence,
-} from './types';
-import {
-  nextScheduleOccurrence,
-  nextFutureScheduleOccurrence,
-} from './recurrence';
+import type { ScheduleItem, ScheduleLogEntry, ScheduleRecurrence, ScheduleRunLog } from './types';
+import { nextScheduleOccurrence, nextFutureScheduleOccurrence } from './recurrence';
+import { runScheduleSlots } from './execution-order';
 
 export const SCHEDULE_REMINDER_EVENT = 'mocu-schedule-reminder';
 export const SCHEDULE_AGENT_COMPLETE_EVENT = 'mocu-schedule-agent-complete';
@@ -90,8 +68,18 @@ function nextFutureOccurrence(
 ): string | null {
   return nextFutureScheduleOccurrence(time, recurrence, now, weekdays);
 }
+
+type ManualRun = {
+  item: ScheduleItem;
+  resolve: (log: ScheduleRunLog) => void;
+  reject: (error: unknown) => void;
+};
+
 let schedulerInterval: ReturnType<typeof setInterval> | null = null;
 let isProcessing = false;
+let recovered = false;
+const manualRuns = new Map<string, ManualRun>();
+const activeRuns = new Set<string>();
 
 export function startScheduler(): () => void {
   if (schedulerInterval !== null) {
@@ -129,227 +117,238 @@ function isDue(item: ScheduleItem, now: Date): boolean {
   return age >= 0 && age < MAX_CATCH_UP_DELAY_MS;
 }
 
-async function processDueSchedules(): Promise<void> {
-  if (isProcessing) {
-    return;
+export function queueScheduleRun(item: ScheduleItem): Promise<ScheduleRunLog> {
+  if (activeRuns.has(item.id) || manualRuns.has(item.id)) {
+    throw new Error('This task already has an active or queued run.');
   }
+  const promise = new Promise<ScheduleRunLog>((resolve, reject) => {
+    manualRuns.set(item.id, { item, resolve, reject });
+  });
+  void processDueSchedules();
+  return promise;
+}
+
+export function rerunScheduleLog(log: ScheduleRunLog): Promise<ScheduleRunLog> {
+  if (log.status === 'running') throw new Error('Wait for this run to finish.');
+  return queueScheduleRun({
+    id: log.scheduleId,
+    title: log.scheduleTitle,
+    kind: log.kind ?? 'agent',
+    time: log.scheduledFor ?? toLocalNaiveIso(new Date(log.startedAt)),
+    agentName: log.agentName,
+    systemId: log.systemId,
+    agentInput: log.triggerInput,
+    reminderText: log.triggerInput,
+    recurrence: 'none',
+    status: 'pending',
+    createdAt: log.startedAt,
+  });
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function finishOccurrence(item: ScheduleItem, startedAt: string | undefined, error?: string): Promise<void> {
+  const current = await getSchedule(item.id);
+  if (!current || current.status !== 'running' || current.lastRunAt !== startedAt) return;
+  const next = current.time === item.time
+    ? nextFutureOccurrence(current.time, current.recurrence, new Date(), current.recurrenceWeekdays)
+    : current.time;
+  await updateSchedule(item.id, {
+    ...(next ? { time: next } : {}),
+    status: next ? 'pending' : error ? 'failed' : 'completed',
+    lastError: error,
+  }, (latest) => latest.status === 'running' && latest.lastRunAt === startedAt && latest.time === current.time);
+}
+
+async function recoverInterruptedRuns(): Promise<void> {
+  const logs = await listScheduleLogs();
+  const error = 'Mocu stopped before this run finished. Review its activity before running it again.';
+  for (const log of logs.filter((entry) => entry.status === 'running')) {
+    const finishedAt = new Date().toISOString();
+    await updateScheduleLog(log.id, {
+      status: 'failed',
+      error,
+      finishedAt,
+      entries: [...log.entries, { time: finishedAt, kind: 'error', message: error }],
+    });
+  }
+  for (const item of (await listSchedules()).filter((entry) => entry.status === 'running')) {
+    const log = logs.find((entry) => entry.scheduleId === item.id && entry.startedAt === item.lastRunAt && entry.trigger !== 'manual');
+    if (!log) {
+      const finishedAt = new Date().toISOString();
+      await createScheduleLog({
+        scheduleId: item.id,
+        scheduleTitle: item.title,
+        kind: item.kind,
+        agentName: item.agentName,
+        systemId: item.systemId,
+        trigger: 'scheduled',
+        scheduledFor: item.time,
+        triggerInput: item.kind === 'system' ? item.agentInput ?? '' : (item.kind === 'agent' ? item.agentInput : item.reminderText) || item.title,
+        startedAt: item.lastRunAt ?? finishedAt,
+        finishedAt,
+        status: 'failed',
+        error,
+        entries: [{ time: finishedAt, kind: 'error', message: error }],
+      });
+    }
+    await finishOccurrence(
+      { ...item, time: log?.scheduledFor ?? item.time },
+      item.lastRunAt,
+      log?.status === 'completed' ? undefined : log?.error ?? error,
+    );
+  }
+}
+
+async function processDueSchedules(): Promise<void> {
+  if (isProcessing) return;
   isProcessing = true;
-
   try {
-    const schedules = await listSchedules();
+    if (!recovered) {
+      await recoverInterruptedRuns();
+      recovered = true;
+    }
     const now = new Date();
-    const due = schedules.filter((item) => isDue(item, now));
-
-    for (const item of due) {
-      if (item.kind === 'reminder') {
-        await fireReminder(item);
-      } else {
-        await runScheduledAgent(item);
+    const due = (await listSchedules()).filter((item) => isDue(item, now));
+    await runScheduleSlots(due, async (item) => {
+      try {
+        await runTask(item, 'scheduled');
+      } catch (error) {
+        console.error('[Scheduler] Could not record scheduled task:', error);
+      }
+    });
+    for (const [id, request] of [...manualRuns]) {
+      manualRuns.delete(id);
+      try {
+        const log = await runTask(request.item, 'manual');
+        if (!log) throw new Error('Could not start this task.');
+        request.resolve(log);
+      } catch (error) {
+        request.reject(error);
       }
     }
   } catch (error) {
+    for (const request of manualRuns.values()) request.reject(error);
+    manualRuns.clear();
     console.error('[Scheduler] Failed to process schedules:', error);
   } finally {
     isProcessing = false;
   }
 }
 
-async function fireReminder(item: ScheduleItem): Promise<void> {
-  const text = item.reminderText?.trim() || item.title;
-
-  console.log(`[Scheduler] Reminder fired: ${item.title}`);
-
-  await updateSchedule(item.id, {
-    status: 'completed',
-    lastRunAt: new Date().toISOString(),
-  });
-
-  const next = nextFutureOccurrence(item.time, item.recurrence, new Date(), item.recurrenceWeekdays);
-  if (next) {
-    await updateSchedule(item.id, {
-      time: next,
-      status: 'pending',
-    });
+async function runTask(item: ScheduleItem, trigger: 'scheduled' | 'manual'): Promise<ScheduleRunLog | null> {
+  const startedAt = new Date().toISOString();
+  if (trigger === 'scheduled') {
+    const claimed = await updateSchedule(item.id, {
+      status: 'running', lastRunAt: startedAt, lastError: undefined,
+    }, (current) => current.time === item.time && current.allowParallel === item.allowParallel && isDue(current, new Date()));
+    if (!claimed) return null;
+    item = claimed;
   }
 
+  activeRuns.add(item.id);
+  let error: string | undefined;
   try {
-    await emit(SCHEDULE_REMINDER_EVENT, {
-      scheduleId: item.id,
-      title: item.title,
-      text,
-      time: item.time,
-    } satisfies ScheduleReminderPayload);
-  } catch (error) {
-    console.error('[Scheduler] Failed to emit reminder event:', error);
+    const result = await executeTask(item, trigger, startedAt);
+    error = result.error;
+    return result;
+  } catch (cause) {
+    error = errorMessage(cause);
+    throw cause;
+  } finally {
+    activeRuns.delete(item.id);
+    if (trigger === 'scheduled') await finishOccurrence(item, startedAt, error);
   }
 }
 
-async function runScheduledAgent(item: ScheduleItem): Promise<void> {
-  const agentName = (item.agentName ?? '').trim();
-
-  if (!agentName) {
-    await updateSchedule(item.id, {
-      status: 'failed',
-      lastRunAt: new Date().toISOString(),
-      lastError: 'No agent name was saved on this schedule.',
-    });
-    return;
-  }
-
-  const startedAt = new Date().toISOString();
-  const runId = crypto.randomUUID();
-
-  console.log(`[Scheduler] Agent task fired: ${item.title} -> ${agentName}`);
-
-  await updateSchedule(item.id, {
-    status: 'running',
-    lastRunAt: startedAt,
-    lastError: undefined,
-  });
-
-  const triggerInput =
-    item.agentInput?.trim() || item.title;
-
-  const lateByMs = Date.now() - new Date(item.time).getTime();
-  const introEntries: ScheduleLogEntry[] = [
-    {
-      time: startedAt,
-      kind: 'info',
-      message:
-        `Scheduled agent "${agentName}" started for "${item.title}".` +
-        (lateByMs > 60_000
-          ? ` (Fired late by ${Math.round(lateByMs / 60_000)} minutes.)`
-          : ''),
-    },
-    {
-      time: startedAt,
-      kind: 'info',
-      message: `Input: ${triggerInput}`,
-    },
-  ];
-
-  await createScheduleLog({
-    id: runId,
+async function executeTask(item: ScheduleItem, trigger: 'scheduled' | 'manual', startedAt: string): Promise<ScheduleRunLog> {
+  const agentName = item.agentName?.trim();
+  const input = item.kind === 'system' ? item.agentInput ?? '' : (item.kind === 'agent' ? item.agentInput : item.reminderText)?.trim() || item.title;
+  const log = await createScheduleLog({
     scheduleId: item.id,
     scheduleTitle: item.title,
+    kind: item.kind,
     agentName,
-    triggerInput,
+    systemId: item.systemId,
+    trigger,
+    scheduledFor: trigger === 'scheduled' ? item.time : undefined,
+    triggerInput: input,
     startedAt,
     status: 'running',
-    entries: introEntries,
+    entries: [{
+      time: startedAt,
+      kind: 'info',
+      message: trigger === 'manual' ? 'Started manually.' : `Started for the scheduled time ${item.time.replace('T', ' ')}.`,
+    }],
   });
 
-  /*
-   * Capture the tool calls the agent makes while it works so the
-   * Schedule tab can show exactly what the agent did.
-   */
+  // Use the same activity scope the agent runner uses for chat conversations.
+  const activityScope = `schedule:${log.id}`;
+  let logWriteQueue = Promise.resolve();
   const onToolActivity = (event: Event): void => {
-    const detail = (event as CustomEvent<{
-      tool: string;
-      args?: Record<string, unknown>;
-      result?: string;
-      status: 'running' | 'done' | 'error';
-    }>).detail;
-
-    if (!detail?.tool) {
-      return;
-    }
-
-    const messageParts = [`Tool ${detail.tool} (${detail.status})`];
-    if (detail.args && Object.keys(detail.args).length > 0) {
-      messageParts.push(
-        `args: ${JSON.stringify(detail.args).slice(0, 600)}`,
-      );
-    }
-    if (typeof detail.result === 'string' && detail.result.trim()) {
-      messageParts.push(
-        `result: ${detail.result.slice(0, 600)}`,
-      );
-    }
-
-    logWriteQueue = logWriteQueue
-      .then(() =>
-        appendScheduleLogEntries(runId, [
-          {
-            time: new Date().toISOString(),
-            kind: detail.status === 'error' ? 'error' : 'tool',
-            message: messageParts.join(' | '),
-          },
-        ]),
-      )
-      .catch((error) => {
-        console.error('[Scheduler] Failed to append an agent log entry:', error);
-      });
+    const detail = (event as CustomEvent<AgentToolActivity>).detail;
+    if (detail?.chatId !== activityScope || !detail.tool) return;
+    const message = [`${detail.tool} · ${detail.status}`];
+    if (detail.progressMessage) message.push(detail.progressMessage);
+    if (detail.args && Object.keys(detail.args).length) message.push(`Input: ${JSON.stringify(detail.args).slice(0, 600)}`);
+    if (detail.result?.trim()) message.push(`Result: ${detail.result.slice(0, 600)}`);
+    const entry: ScheduleLogEntry = {
+      time: new Date().toISOString(),
+      kind: detail.status === 'error' ? 'error' : 'tool',
+      message: message.join(' · '),
+    };
+    logWriteQueue = logWriteQueue.then(() => appendScheduleLogEntries(log.id, [entry])).catch((error) => {
+      console.error('[Scheduler] Could not record tool activity:', error);
+    });
   };
 
-  let logWriteQueue: Promise<void> = Promise.resolve();
-  window.addEventListener('mocu_tool_activity', onToolActivity);
-
-  let output = '';
-  let runError: string | undefined;
-
+  let output: string | undefined;
+  let error: string | undefined;
   try {
-    output = (
-      await runAgentByName(agentName, triggerInput, '')
-    ).trim();
-  } catch (error) {
-    runError =
-      error instanceof Error ? error.message : String(error);
-    console.error('[Scheduler] Scheduled agent run failed:', error);
+    if (item.kind === 'reminder') {
+      await emit(SCHEDULE_REMINDER_EVENT, {
+        scheduleId: item.id, title: item.title, text: input, time: item.time,
+      } satisfies ScheduleReminderPayload);
+      output = 'Reminder dispatched.';
+    } else if (item.kind === 'system') {
+      const system = loadSystems().find(({ id }) => id === item.systemId);
+      if (!system) throw new Error('The saved Build system is unavailable.');
+      validateGraph(system);
+      const result = await executeSystem(system, await loadCatalog(), input, new AbortController().signal, () => {});
+      output = typeof result === 'string' ? result : JSON.stringify(result ?? null);
+    } else {
+      if (!agentName) throw new Error('No agent was saved for this schedule.');
+      window.addEventListener('mocu_tool_activity', onToolActivity);
+      output = (await runAgentByName(agentName, input, '', {
+        configurable: { [CHAT_ID_CONFIG_KEY]: activityScope },
+      })).trim() || 'The agent finished without a final answer.';
+    }
+  } catch (cause) {
+    error = errorMessage(cause) || 'The task failed without an error message.';
   } finally {
     window.removeEventListener('mocu_tool_activity', onToolActivity);
   }
-
   await logWriteQueue;
 
   const finishedAt = new Date().toISOString();
-  const entries: ScheduleLogEntry[] = [];
+  const status = error ? 'failed' : 'completed';
+  await appendScheduleLogEntries(log.id, [{
+    time: finishedAt,
+    kind: error ? 'error' : 'info',
+    message: error ?? 'Run completed.',
+  }]);
+  const result = await updateScheduleLog(log.id, { finishedAt, status, output, error });
+  if (!result) throw new Error('Could not save the run result.');
 
-  if (runError) {
-    entries.push({
-      time: finishedAt,
-      kind: 'error',
-      message: `Agent run failed: ${runError}`,
-    });
-  } else {
-    entries.push({
-      time: finishedAt,
-      kind: 'result',
-      message: output || 'The agent finished without a final answer.',
-    });
-  }
-
-  await appendScheduleLogEntries(runId, entries);
-  const finalStatus = runError ? 'failed' : 'completed';
-  await updateScheduleLog(runId, {
-    finishedAt,
-    status: finalStatus,
-    output: runError ? undefined : output || undefined,
-  });
-
-  try {
+  if (item.kind === 'agent' && agentName) {
     await emit(SCHEDULE_AGENT_COMPLETE_EVENT, {
-      scheduleId: item.id,
-      title: item.title,
-      agentName,
-      status: finalStatus,
-      message: runError || output || 'The scheduled agent finished its work.',
-    } satisfies ScheduleAgentCompletionPayload);
-  } catch (error) {
-    console.error('[Scheduler] Failed to emit agent completion event:', error);
-  }
-
-  const next = nextFutureOccurrence(item.time, item.recurrence, new Date(), item.recurrenceWeekdays);
-  if (next) {
-    await updateSchedule(item.id, {
-      time: next,
-      status: 'pending',
-      lastError: runError,
-    });
-  } else {
-    await updateSchedule(item.id, {
-      status: runError ? 'failed' : 'completed',
-      lastError: runError,
+      scheduleId: item.id, title: item.title, agentName, status,
+      message: error || output || 'The agent run finished.',
+    } satisfies ScheduleAgentCompletionPayload).catch((cause) => {
+      console.error('[Scheduler] Could not notify the user:', cause);
     });
   }
+  return result;
 }

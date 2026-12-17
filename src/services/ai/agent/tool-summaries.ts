@@ -23,7 +23,7 @@ const SHORT_TOOL_DESCRIPTIONS: Record<string, string> = {
     "Replace startLine..endLine inclusive; endLine=startLine-1 inserts, empty text deletes. Batch ranges use original numbers, no overlaps. Verify AFTER lines; on error change arguments or use terminal_executor if available.",
   find_file:
     "Find files/lines by natural-language query or regex (query = exact goal, patterns = hints). Read matched lines before editing.",
-  schedule_action: "Create, list, update, or remove scheduled tasks.",
+  schedule_action: "Create, list, update, delete, or run scheduled tasks. Supports opting in to parallel execution.",
   text_to_speech: "Speak text aloud to the user.",
   speech_control: "Pause, resume, or stop speech output.",
   create_agent:

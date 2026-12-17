@@ -24,10 +24,12 @@ import {
   mapChatMessagesToStoredMessages,
   mapStoredMessagesToChatMessages,
 } from '@langchain/core/messages';
-import { ChatInput, type AskUserQuestion } from './ChatInput';
+import { ChatInput } from './ChatInput';
+import { notifyChatRun } from '../services/chatRunNotices';
 import {
   getPendingAskUserQuestion,
   resolveAskUserAnswer,
+  subscribeToAskUserQuestions,
 } from '../../services/ai/tools/ask-user-tool';
 import { resolveFileMentions, type SelectedFileReference } from './fileMentionReferences';
 import { buildHumanMessageWithImages } from '../../services/ai/agent/image-content';
@@ -55,14 +57,9 @@ import {
 } from '../../services/devReloadGuard';
 
 import {
-  setActiveRequestChat,
-} from '../services/activeChatSession';
-
-import {
   beginChatRun,
   endChatRun,
   abortChatRun,
-  hasAnyChatRun,
   isChatRunActive,
   useIsChatRunActive,
 } from '../services/chatRuns';
@@ -136,7 +133,7 @@ import type { SelectedSkill } from './skillTypes';
 import type { SelectedExtension } from './extensionTypes';
 import type { SelectedAgent } from './agentTypes';
 import type { SelectedMcpServer } from './mcpTypes';
-import type { GatewayReasoningEffort } from '../../services/ai/model-catalog';
+import { isReasoningEffort, type GatewayReasoningEffort } from '../../services/ai/model-catalog';
 
 import './ChatBox.css';
 
@@ -701,6 +698,7 @@ type ChatBoxProps = {
     projectPath: string,
     initialHistory?: ChatMessage[],
     attachments?: ChatMessage['attachments'],
+    originChatId?: string | null,
   ) => Promise<EnsureChatResult>;
 
   onAppendMessage: (
@@ -766,7 +764,7 @@ export function ChatBox({
    */
   const [isPreparingChat, setIsPreparingChat] = useState(false);
 
-  const [askUserQuestion, setAskUserQuestion] = useState<AskUserQuestion | null>(null);
+  const askUserQuestion = useSyncExternalStore(subscribeToAskUserQuestions, () => getPendingAskUserQuestion(chatId));
 
   const [draftMessage, setDraftMessage] = useState('');
   const [rerunModelByMessageId, setRerunModelByMessageId] = useState<
@@ -833,57 +831,11 @@ export function ChatBox({
     return () => window.removeEventListener('mocu_saved_work_changed', handleSavedWorkChanged);
   }, [chatId]);
 
-  useEffect(() => {
-    setAskUserQuestion(getPendingAskUserQuestion(chatId));
-  }, [chatId]);
-
-  useEffect(() => {
-    const handleAskUser = (event: Event): void => {
-      const detail = (
-        event as CustomEvent<AskUserQuestion & { chatId?: string }>
-      ).detail;
-
-      if (
-        !detail?.toolCallId ||
-        detail.chatId !== chatId ||
-        typeof detail.question !== 'string'
-      ) {
-        return;
-      }
-
-      setAskUserQuestion({
-        question: detail.question,
-        options: Array.isArray(detail.options) ? detail.options : [],
-        toolCallId: detail.toolCallId,
-      });
-    };
-
-    window.addEventListener('mocu_ask_user', handleAskUser);
-    return () => window.removeEventListener('mocu_ask_user', handleAskUser);
-  }, [chatId]);
-
-  useEffect(() => {
-    const handleAskUserResolved = (event: Event): void => {
-      const detail = (
-        event as CustomEvent<{ toolCallId?: string; chatId?: string }>
-      ).detail;
-      if (detail?.chatId !== chatId || !detail.toolCallId) return;
-
-      setAskUserQuestion((current) =>
-        current?.toolCallId === detail.toolCallId ? null : current,
-      );
-    };
-
-    window.addEventListener('mocu_ask_user_resolved', handleAskUserResolved);
-    return () =>
-      window.removeEventListener('mocu_ask_user_resolved', handleAskUserResolved);
-  }, [chatId]);
-
   const handleAskUserAnswer = useCallback(
     (toolCallId: string, answer: string): void => {
-      resolveAskUserAnswer(toolCallId, answer);
+      resolveAskUserAnswer(toolCallId, answer, chatId ?? undefined);
     },
-    [],
+    [chatId],
   );
 
   useEffect(() => {
@@ -1390,6 +1342,7 @@ export function ChatBox({
         effectiveProjectPath,
         initialHistory,
         imageAttachments,
+        chatId,
       );
 
       requestChatId = result.chatId;
@@ -1421,35 +1374,35 @@ export function ChatBox({
       throw error;
     }
 
+    const controller = beginChatRun(requestChatId);
+    if (!controller) {
+      setIsPreparingChat(false);
+      throw new Error("This chat already has a running task.");
+    }
+
     /*
      * A newly created chat already contains its first user message.
      */
-    if (!wasCreated) {
-      const userMessage = onAppendMessage(
-        requestChatId,
-        'user',
-        isResumeOnly ? 'Continue task' : normalizedText,
-        isResumeOnly ? undefined : imageAttachments,
-      );
-      markMessageAsPartOfThread(userMessage.id, requestThreadKey);
+    try {
+      if (!wasCreated) {
+        const userMessage = onAppendMessage(
+          requestChatId,
+          'user',
+          isResumeOnly ? 'Continue task' : normalizedText,
+          isResumeOnly ? undefined : imageAttachments,
+        );
+        markMessageAsPartOfThread(userMessage.id, requestThreadKey);
+      }
+    } catch (error) {
+      endChatRun(requestChatId, controller);
+      setIsPreparingChat(false);
+      notifyChatRun(requestChatId, 'error');
+      throw error;
     }
     setLiveSectionThreadKey(requestThreadKey);
     setDraftMessage('');
 
     setIsPreparingChat(false);
-
-    /*
-     * Register this chat's run in the per-chat store. The controller is
-     * owned by the store, not by this component, so navigating away or
-     * switching chats never aborts it. Only this chat's stop button does.
-     */
-    const controller = beginChatRun(requestChatId);
-
-    /*
-     * Route any recovered extension result back to this conversation if
-     * the webview reloads while a long extension command is running.
-     */
-    setActiveRequestChat(requestChatId);
 
     /*
      * While a request runs, dev-server full reloads (triggered by files
@@ -1697,7 +1650,7 @@ export function ChatBox({
             resumeSnapshot?.modelId || options?.selectedModel?.trim() || null,
           reasoningEffort:
             resumeSnapshot
-              ? resumeSnapshot.configurable.reasoningEffort as GatewayReasoningEffort | null
+              ? (isReasoningEffort(resumeSnapshot.configurable.reasoningEffort) ? resumeSnapshot.configurable.reasoningEffort : null)
               : options?.selectedReasoningEffort ?? null,
           ...(resumeSnapshot
             ? {
@@ -1830,6 +1783,8 @@ export function ChatBox({
           }
         }
       }
+      notifyChatRun(requestChatId, completedPostResponseWarnings.length ? 'error' : 'completed',
+        completedPostResponseWarnings.length ? 'The reply is ready, with a follow-up warning.' : undefined);
     } catch (error) {
       if (
         controller.signal.aborted ||
@@ -1838,6 +1793,8 @@ export function ChatBox({
         recordCancelledRun();
         return;
       }
+
+      notifyChatRun(requestChatId, 'error');
 
       const activeAgentName =
         hasSelectedProject
@@ -1943,9 +1900,6 @@ export function ChatBox({
 
       endGuardedRun();
 
-      if (!hasAnyChatRun()) {
-        setActiveRequestChat(null);
-      }
     }
   };
 
@@ -2007,7 +1961,7 @@ export function ChatBox({
     ];
 
     const controller = beginChatRun(chatId);
-    setActiveRequestChat(chatId);
+    if (!controller) return;
     beginGuardedRun();
     toolActivity.beginRequest(chatId);
 
@@ -2063,21 +2017,17 @@ export function ChatBox({
       onReplaceMessage(chatId, assistantMessage.id, response);
       const toolActivities = toolActivity.commit(chatId, assistantMessage.id);
       onUpdateMessageToolActivities(chatId, assistantMessage.id, toolActivities);
+      notifyChatRun(chatId, 'completed');
     } catch (error) {
       toolActivity.discard(chatId);
       if (!controller.signal.aborted && !isAbortError(error)) {
         console.error('[Chat Box] Model comparison failed:', error);
-        window.alert(
-          error instanceof Error
-            ? `Could not regenerate this reply: ${error.message}`
-            : 'Could not regenerate this reply.',
-        );
+        notifyChatRun(chatId, 'error', 'Could not regenerate this reply.');
       }
     } finally {
       finishToolActivities(chatId);
       endChatRun(chatId, controller);
       endGuardedRun();
-      if (!hasAnyChatRun()) setActiveRequestChat(null);
     }
   };
 
@@ -2096,7 +2046,6 @@ export function ChatBox({
      * Stop only THIS chat's run. Every other conversation keeps working.
      */
     abortChatRun(chatId);
-    setAskUserQuestion(null);
   };
 
   const handleEditMessage = useCallback(
@@ -2707,8 +2656,17 @@ export function ChatBox({
                           <VideoGenerationProgress active={toolActivity.pendingActivities.some((activity) => activity.tool === 'generate_video' && activity.status === 'running')} />
                           {toolActivity.liveAnswer ? (
                             <AssistantMessage content={toolActivity.liveAnswer} streaming generatedImages={generatedImages} generatedAudio={generatedAudio} generatedVideos={generatedVideos} projectPath={projectPath ?? ""} />
-                          ) : (
-                            <ChatStatusBubble agentName={agentName} isLoading />
+                          ) : null}
+                          {(!toolActivity.liveAnswer || isProjectChat) && (
+                            <ChatStatusBubble
+                              agentName={agentName}
+                              isLoading
+                              projectChatId={isProjectChat ? chatId ?? undefined : undefined}
+                              activeTool={toolActivity.pendingActivities.find((activity) =>
+                                activity.status === 'running' && activity.kind !== 'thought',
+                              )?.tool}
+                              showFallback={!toolActivity.liveAnswer}
+                            />
                           )}
                         </>
                       ) : null}

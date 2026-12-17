@@ -1,3 +1,5 @@
+import { createBuildResource, editResource, inspectRun } from "../../../build/build-tools";
+import { buildSystemTool } from "./build-system-tool";
 import { tool, type StructuredToolInterface } from "@langchain/core/tools";
 import { z } from "zod";
 
@@ -128,4 +130,8 @@ export const agentManagementTools: StructuredToolInterface[] = [
   listAgentsTool,
   readAgentTool,
   updateAgentTool,
+  buildSystemTool,
+  createBuildResource,
+  editResource,
+  inspectRun,
 ];

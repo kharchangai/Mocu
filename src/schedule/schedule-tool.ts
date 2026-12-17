@@ -14,6 +14,7 @@ import { z } from 'zod';
 import {
   createSchedule,
   deleteSchedule,
+  getSchedule,
   listSchedules,
   updateSchedule,
 } from './storage';
@@ -27,9 +28,9 @@ function formatWeekdays(days: number[]): string {
 }
 const scheduleActionSchema = z.object({
   action: z
-    .enum(['create', 'list', 'update', 'delete'])
+    .enum(['create', 'list', 'update', 'delete', 'run'])
     .describe(
-      'create = add a new schedule, list = show schedules, update = change an existing schedule, delete = cancel/remove schedules.',
+      'create = add a new schedule, list = show schedules, update = change a schedule, delete = remove schedules, run = queue a one-time manual run without changing the schedule. Use run only when the user requests immediate execution.',
     ),
 
   title: z
@@ -65,6 +66,10 @@ const scheduleActionSchema = z.object({
     .optional()
     .describe('Optional local weekday indexes for recurrence=weekly: Sunday=0, Monday=1, Tuesday=2, Wednesday=3, Thursday=4, Friday=5, Saturday=6. Supply one or more weekdays for a single schedule to repeat on those days indefinitely and cancel once.'),
 
+  allowParallel: z.boolean().optional().describe(
+    'Default false. Enable only when requested. Tasks with allowParallel=true and the same scheduled minute run together. Tasks with the option off wait for that group, then run one at a time.',
+  ),
+
   reminderText: z
     .string()
     .optional()
@@ -90,7 +95,7 @@ const scheduleActionSchema = z.object({
     .string()
     .optional()
     .describe(
-      'Schedule id. Required for update. Required for delete unless deleteAll is used.',
+      'Schedule id. Required for update and run. Required for delete unless deleteAll is used.',
     ),
 
   deleteAll: z
@@ -121,6 +126,7 @@ function formatItem(item: ScheduleItem): string {
       ? [`recurrenceWeekdays: ${formatWeekdays(item.recurrenceWeekdays)}`, 'repeats indefinitely until deleted']
       : []),
     `status: ${item.status}`,
+    `execution: ${item.allowParallel ? 'parallel' : 'sequential'}`,
   ];
 
   if (item.kind === 'agent') {
@@ -172,6 +178,7 @@ export const scheduleTool = tool(
           reminderText: input.reminderText,
           agentName: input.agentName,
           agentInput: input.agentInput,
+          allowParallel: input.allowParallel,
         });
         const repeated = created.recurrence === 'none'
           ? ''
@@ -237,9 +244,10 @@ export const scheduleTool = tool(
         if (input.reminderText !== undefined) patch.reminderText = input.reminderText;
         if (input.agentName !== undefined) patch.agentName = input.agentName;
         if (input.agentInput !== undefined) patch.agentInput = input.agentInput;
+        if (input.allowParallel !== undefined) patch.allowParallel = input.allowParallel;
 
         if (Object.keys(patch).length === 0) {
-          return 'Error: update needs at least one field to change (title, time, kind, recurrence, reminderText, agentName or agentInput).';
+          return 'Error: update needs at least one field to change.';
         }
 
         const updated = await updateSchedule(input.id, patch);
@@ -248,6 +256,15 @@ export const scheduleTool = tool(
         }
 
         return `Schedule updated: ${formatItem(updated)}`;
+      }
+
+      if (input.action === 'run') {
+        if (!input.id) return 'Error: run requires the schedule id. List schedules first if needed.';
+        const item = await getSchedule(input.id);
+        if (!item) return `Error: no schedule with id "${input.id}" was found.`;
+        const { queueScheduleRun } = await import('./scheduler');
+        void queueScheduleRun(item).catch((error) => console.error('[Schedule Tool] Manual run failed to start:', error));
+        return `Queued "${item.title}" for one manual run. Its result will appear in Schedule → Run history.`;
       }
 
       // action === 'delete'
@@ -285,13 +302,13 @@ export const scheduleTool = tool(
       return 'Error: delete requires either an "id" or deleteAll=true. Use action=list first if you need to find the schedule.';
     } catch (error) {
       console.error('[Schedule Tool] Failed:', error);
-      return 'An error occurred while managing the schedule.';
+      return error instanceof Error ? `Schedule error: ${error.message}` : 'An error occurred while managing the schedule.';
     }
   },
   {
     name: 'schedule_action',
     description:
-      'Create, list, update, or delete schedules: reminders ("remind me to X at TIME on DATE"), calendar plans, and automatic agent runs (kind=agent runs a saved agentName with agentInput; kind=reminder makes Mocu tell the user something at the time). ' +
+      'Create, list, update, delete, or manually run schedules. Use kind=agent for a saved agent with agentInput or kind=reminder for a reminder. Execution is sequential by default. Set allowParallel only when the user requests it. Use action=run with an existing id for an expressly requested one-time run without changing the schedule. ' +
       'Use recurrence daily/weekly/monthly indefinitely until cancelled. For multiple weekdays, set recurrenceWeekdays as local weekday numbers Sunday=0 through Saturday=6, keeping one schedule item rather than creating one per day. Times are local "YYYY-MM-DDTHH:mm" in 24-hour notation. ' +
       'STRICT RULE: never invent a date or time - ask the user for them first.',
     schema: scheduleActionSchema,

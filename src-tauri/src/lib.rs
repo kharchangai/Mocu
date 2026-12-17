@@ -154,6 +154,7 @@ pub fn run() {
             commands::notifications::desktop_notification_take,
             commands::notifications::desktop_notification_ready,
             commands::notifications::close_desktop_notification,
+            commands::notifications::open_chat_from_notification,
             extension_host::extension_execute,
             extension_host::extension_open_log,
             extension_host::extension_list_apps,

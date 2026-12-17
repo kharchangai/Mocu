@@ -24,11 +24,9 @@ import {
 
 import {
   dispatchAgentToolActivity,
+  getChatIdFromConfig,
+  TOOL_CALL_ID_CONFIG_KEY,
 } from "../../chat/services/toolActivity";
-
-import {
-  getActiveRequestChatId,
-} from "../../chat/services/activeChatSession";
 
 import {
   createExtensionJobId,
@@ -348,17 +346,11 @@ export const loadExtensionAgentTools =
           registerPendingExtensionJob({
             jobId,
 
-            /*
-             * Prefer the chat id passed through the tool-call context;
-             * it is exact even when several chats run at once. The global
-             * active-request chat id stays as a fallback for callers that
-             * do not thread the context.
-             */
             chatId:
               typeof context?.chatId === "string" &&
               context.chatId.trim() !== ""
                 ? context.chatId
-                : getActiveRequestChatId(),
+                : null,
             extensionId: extension.manifest.id,
             command: command.id,
             startedAt: new Date().toISOString(),
@@ -394,8 +386,13 @@ export const loadExtensionAgentTools =
               input,
             }: {
               input?: unknown;
-            }) => {
-              return await runCommand({ input });
+            }, config) => {
+              return await runCommand({ input }, {
+                chatId: getChatIdFromConfig(config),
+                toolCallId: config?.configurable?.[TOOL_CALL_ID_CONFIG_KEY],
+                toolName,
+                signal: config?.signal,
+              });
             },
             {
               name: toolName,

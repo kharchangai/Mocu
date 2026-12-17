@@ -1,9 +1,12 @@
+import { getSelectedChatReasoningEffort } from "../llm";
+import type { GatewayReasoningEffort } from "../model-catalog";
+import { superviseTool } from "../agent/tool-duration";
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
 import { tool as createLangChainTool } from "@langchain/core/tools";
 import type { ChatOpenAI } from "@langchain/openai";
 import { z } from "zod";
 
-import { dispatchAgentToolActivity } from "../../../chat/services/toolActivity";
+import { CHAT_ID_CONFIG_KEY, dispatchAgentToolActivity, TOOL_CALL_ID_CONFIG_KEY } from "../../../chat/services/toolActivity";
 import { invokeAgentModelWithTrace } from "../../../chat/services/agentTrace";
 import { assertImageModelSupport, buildHumanMessageFromRequest } from "../agent/image-content";
 import { FocusStore } from "./focusStore";
@@ -88,7 +91,7 @@ ${state.goal.trim() || "Not set yet. Establish the user's task from their curren
 }
 
 export interface FocusExecutorOptions {
-  buildTurnLlm: (selectedModel?: string) => Promise<ChatOpenAI>;
+  buildTurnLlm: (selectedModel?: string, reasoningEffort?: GatewayReasoningEffort | null) => Promise<ChatOpenAI>;
   buildSummaryLlm: () => Promise<ChatOpenAI>;
   /**
    * Optional hard ceiling on tool-use rounds per turn. By default there is NO
@@ -257,7 +260,8 @@ export class FocusExecutor {
     const docsContextPrompt = [docsContext, turn.graphTurn?.graphHint ?? ""]
       .filter((item) => item.trim())
       .join("\n\n");
-    const llm = await this.options.buildTurnLlm(turn.selectedModel);
+    const reasoningEffort = getSelectedChatReasoningEffort(turn.config);
+    const llm = await this.options.buildTurnLlm(turn.selectedModel, reasoningEffort);
     await assertImageModelSupport(llm.model, turn.sourceMessage);
     const llmWithTools = llmTools.length ? llm.bindTools(llmTools) : llm;
     const messages: BaseMessage[] = [
@@ -307,7 +311,7 @@ export class FocusExecutor {
         messages.push(new HumanMessage("(System note: You are repeating the same tool calls without progress. Stop calling tools and give a final reply that summarizes the work completed so far and what remains.)"));
         const final = await invokeAgentModelWithTrace({
           chatId: state.chatId,
-          model: await this.options.buildTurnLlm(turn.selectedModel),
+          model: await this.options.buildTurnLlm(turn.selectedModel, reasoningEffort),
           messages,
           config: turn.config,
           mode: "answer",
@@ -335,9 +339,20 @@ export class FocusExecutor {
           if (!selected) throw new Error(`Unknown Focus tool: ${call.name}`);
           const output = call.name === "ask_user"
             ? await askUserForClarification(args, { toolCallId: callId, chatId: state.chatId, signal: turn.config?.signal as AbortSignal | undefined })
-            : await fileRecovery.execute(
-                call.name, args, async () => selected.invoke(args, turn.config),
-                toolMap.has("terminal_executor"), turn.config?.signal as AbortSignal | undefined,
+            : await superviseTool(
+                { name: call.name, args, toolCallId: callId, chatId: state.chatId, signal: turn.config?.signal as AbortSignal | undefined },
+                (signal) => fileRecovery.execute(
+                  call.name, args, async () => selected.invoke(args, {
+                    ...turn.config,
+                    signal,
+                    configurable: {
+                      ...(turn.config?.configurable as Record<string, unknown> | undefined),
+                      [CHAT_ID_CONFIG_KEY]: state.chatId,
+                      [TOOL_CALL_ID_CONFIG_KEY]: callId,
+                    },
+                  }),
+                  toolMap.has("terminal_executor"), signal,
+                ),
               );
           resultText = typeof output === "string" ? output : JSON.stringify(output);
           if (isFileToolError(resultText)) toolStatus = "error";
@@ -357,7 +372,7 @@ export class FocusExecutor {
         messages.push(new HumanMessage("(System note: The configured tool-use ceiling for this turn has been reached. Stop calling tools. Give a final reply that summarizes the work completed so far and what remains.)"));
         const final = await invokeAgentModelWithTrace({
           chatId: state.chatId,
-          model: await this.options.buildTurnLlm(turn.selectedModel),
+          model: await this.options.buildTurnLlm(turn.selectedModel, reasoningEffort),
           messages,
           config: turn.config,
           mode: "answer",
@@ -371,7 +386,7 @@ export class FocusExecutor {
       messages.push(new HumanMessage("(System note: A Focus control just succeeded. Give only a short acknowledgement/recap. Do not call tools or do more work.)"));
       const final = await invokeAgentModelWithTrace({
         chatId: state.chatId,
-        model: await this.options.buildTurnLlm(turn.selectedModel),
+        model: await this.options.buildTurnLlm(turn.selectedModel, reasoningEffort),
         messages,
         config: turn.config,
         mode: "answer",

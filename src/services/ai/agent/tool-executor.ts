@@ -1,5 +1,6 @@
 // tool-executor.ts
 import { FileToolRecovery, isFileToolError } from "./file-tool-recovery";
+import { superviseTool, type ToolRuntimeContext } from "./tool-duration";
 export interface ToolDefinition<
   TArgs = Record<string, unknown>,
   TResult = unknown,
@@ -102,12 +103,15 @@ export class ToolExecutor {
       );
     }
 
-    return this.fileRecovery.execute(
-      toolName,
-      args,
-      async () => tool.execute(args as Record<string, unknown>, context),
-      this.hasTool("terminal_executor"),
-      context?.signal as AbortSignal | undefined,
+    return superviseTool(
+      { ...(context as ToolRuntimeContext | undefined), name: toolName, args },
+      (signal) => this.fileRecovery.execute(
+        toolName,
+        args,
+        async () => tool.execute(args as Record<string, unknown>, { ...context, signal }),
+        this.hasTool("terminal_executor"),
+        signal,
+      ),
     );
   }
 

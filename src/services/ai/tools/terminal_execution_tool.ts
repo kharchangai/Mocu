@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Command, type Child } from "@tauri-apps/plugin-shell";
 
 import { createAbortError, isAbortError } from "../agent/abort";
+import { reportToolOutput } from "../agent/tool-duration";
 
 export interface TerminalExecutionToolOptions {
   /**
@@ -436,9 +437,11 @@ async function executeCancellable(
 
     command.stdout.on("data", (chunk: string) => {
       stdout += chunk;
+      reportToolOutput(signal, chunk);
     });
     command.stderr.on("data", (chunk: string) => {
       stderr += chunk;
+      reportToolOutput(signal, chunk);
     });
     command.on("error", (message: string) => {
       finish(() => reject(new Error(message)));
@@ -456,9 +459,7 @@ async function executeCancellable(
       .spawn()
       .then((handle) => {
         child = handle;
-        if (signal?.aborted) {
-          onAbort();
-        }
+        if (settled || signal?.aborted) killChild();
       })
       .catch((error: unknown) => {
         finish(() =>
@@ -472,8 +473,8 @@ async function executeCancellable(
  * Creates the terminal execution tool used exclusively by the main agents.
  *
  * The tool receives an exact command from the calling agent and executes it
- * directly. No additional model is consulted: safety is enforced through the
- * local hard-block check before execution.
+ * directly. The local hard-block check runs before execution. The agent's
+ * tool supervisor receives output for long-running checks.
  */
 export const terminalExecutionTool = (
   options: TerminalExecutionToolOptions = {}

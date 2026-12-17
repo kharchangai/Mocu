@@ -5,10 +5,9 @@
 // A schedule item is either a "reminder" (Mocu tells the user something
 // at the given time) or an "agent" task (Mocu automatically runs a saved
 // agent with a given input at the given time). Items can repeat daily,
-// weekly, or monthly. Every agent run produces a log that the Schedule
-// tab shows under "Completed agent tasks".
+// weekly, or monthly. Scheduled and manual runs appear in Run history.
 
-export type ScheduleKind = 'reminder' | 'agent';
+export type ScheduleKind = 'reminder' | 'agent' | 'system';
 
 export type ScheduleRecurrence =
   | 'none'
@@ -43,6 +42,7 @@ export type ScheduleItem = {
 
   /** For kind = "agent": the saved agent to run. */
   agentName?: string;
+  systemId?: string;
 
   /** For kind = "agent": the instruction given to the agent when it fires. */
   agentInput?: string;
@@ -52,6 +52,9 @@ export type ScheduleItem = {
 
   /** How the item repeats after it fires. */
   recurrence: ScheduleRecurrence;
+
+  /** Opt in to running with other opted-in items scheduled for the same minute. */
+  allowParallel?: boolean;
 
   /** Selected local weekdays for weekly repeating schedules; omitted means legacy same-weekday behavior. */
   recurrenceWeekdays?: ScheduleWeekday[];
@@ -95,6 +98,13 @@ export type ScheduleRunLog = {
   scheduleTitle: string;
 
   agentName?: string;
+  systemId?: string;
+
+  /** Older logs without a kind are agent runs. */
+  kind?: ScheduleKind;
+  trigger?: 'scheduled' | 'manual';
+  scheduledFor?: string;
+  error?: string;
 
   /** The input that was given to the agent when the schedule fired. */
   triggerInput: string;

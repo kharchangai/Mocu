@@ -61,6 +61,14 @@ File-tool rules the agent follows: read the target region before editing; never 
 
 ## Terminal
 
+### Long-running calls
+
+Mocu reviews an agent tool that is still running after one minute. The configured Decision model receives the tool and a summary of operation type, elapsed time, output activity and known waits. Raw terminal output, command arguments and user text are excluded from this review. A recognized timed delay gets its requested time up to the ten-minute cap. A GitHub workflow or check watcher can keep waiting within that cap even when it is quiet.
+
+The Decision model can grant a bounded extension or return control to the agent when the tool appears stalled. If the model is unavailable, Mocu uses local progress and wait signals. The tool activity shows when Mocu reviews or extends the wait. Earlier tool-specific deadlines can still apply. Questions waiting on the user use their own timeout.
+
+When a call stops or hits its limit, inspect the current state before retrying or using another command. The timeout signals cancellation to the tool. A remote job or extension that cannot cancel may still be running.
+
 | Tool | What it does | Key parameters |
 |------|--------------|----------------|
 | `terminal_executor` | Executes a single terminal command. On Windows it runs PowerShell; in project chat commands start inside the project folder. | `command` (single line) |
@@ -102,7 +110,7 @@ The saved-agent tool catalog includes `desktop_notification`. Extensions must de
 
 | Tool | What it does | Key parameters |
 |------|--------------|----------------|
-| `schedule_action` | Creates, lists, updates, or deletes schedules. `kind=reminder` makes Mocu tell the user something at the time; `kind=agent` runs a saved agent with `agentInput` at the time. Recurrence: `none` \| `daily` \| `weekly` \| `monthly`. Times are local `YYYY-MM-DDTHH:mm` (24-hour). **Never invent a date or time—ask the user when missing.** | `action` (`create`/`list`/`update`/`delete`), `title`, `kind` (`reminder`/`agent`), `time`, `recurrence`, `reminderText`, `agentName`, `agentInput`, `id`, `date`, `deleteAll` |
+| `schedule_action` | Creates, lists, updates, deletes, or queues a manual run of a schedule. `kind=reminder` makes Mocu tell the user something at the time; `kind=agent` runs a saved agent with `agentInput` at the time. Recurrence: `none` \| `daily` \| `weekly` \| `monthly`. Times are local `YYYY-MM-DDTHH:mm` (24-hour). **Never invent a date or time—ask the user when missing.** | `action` (`create`/`list`/`update`/`delete`/`run`), `allowParallel` (defaults to false), `title`, `kind` (`reminder`/`agent`), `time`, `recurrence`, `reminderText`, `agentName`, `agentInput`, `id`, `date`, `deleteAll` |
 
 ## Agent management
 
