@@ -26,7 +26,7 @@ keywords:
 
 Mocu's agents call **tools** to act. Most tools are available by default—the agent uses them on its own when you ask in plain language; no slash command is needed. Skills, extensions, MCP servers, and saved agents are **opt-in resources** selected with `/skill`, `/extension`, `/mcp`, and `/agent`. Their tools are exposed only for that request; do not assume opt-in tools are always available.
 
-This reference covers file, terminal, web, desktop vision, speech, skills, schedules, saved agents, knowledge docs, notes, project and specialist memory, and run-graph tools.
+This reference covers file, terminal, web, desktop vision, speech, skills, schedules, saved agents, knowledge docs, notes, project memory, and run-graph tools.
 
 ## Choosing a tool
 
@@ -52,7 +52,7 @@ Use absolute paths. Search inside the project path unless the user specifies ano
 
 | Tool | What it does | Key parameters |
 |------|--------------|----------------|
-| `read_file` | Reads a text file and returns content with 1-based line numbers (`12 \| text`). Use `offset`/`limit` for large files. | `path` (absolute), `offset`, `limit` |
+| `read_file` | Reads a text file and returns content with 1-based line numbers (`12 \| text`). Use `offset`/`limit` for UTF-8 files up to 2 MiB. Follow the returned `column` for partial lines. Read a complete line before replacing it. | `path` (absolute), `offset`, `limit`, `column` |
 | `write_file` | Creates a new text file (creates parent folders). Never overwrites unless `overwrite=true`, which replaces the ENTIRE file. To change part of a file, use `edit_file`. | `path`, `content`, `overwrite` |
 | `edit_file` | Edits an existing file using current `read_file` line numbers. Replace `startLine..endLine` inclusive; `text=''` deletes; `endLine=startLine-1` inserts before a line. Batch edits use the same original numbering and must not overlap. | `path`, `edits[]` (`startLine`, `endLine`, `text`) |
 | `find_file` | Searches a directory for files and content. `namePattern` for filenames (plain JS regex), `contentPattern` for exact text/regex, or `query` + short `patterns` for semantic search. Hidden/build folders are skipped. | `root`, `namePattern`, `contentPattern`, `query`, `patterns`, `extensions`, `threshold` |
@@ -71,7 +71,7 @@ When a call stops or hits its limit, inspect the current state before retrying o
 
 | Tool | What it does | Key parameters |
 |------|--------------|----------------|
-| `terminal_executor` | Executes a single terminal command. On Windows it runs PowerShell; in project chat commands start inside the project folder. | `command` (single line) |
+| `terminal_executor` | Executes a single terminal command. Each call starts a fresh shell in the selected project when available. On Windows use PowerShell 5.1 syntax, quoted literal paths and npm.cmd. Avoid interactive prompts. Inspect the exit code and final output before retrying. | `command` (single line) |
 
 ## Web search
 
@@ -110,7 +110,7 @@ The saved-agent tool catalog includes `desktop_notification`. Extensions must de
 
 | Tool | What it does | Key parameters |
 |------|--------------|----------------|
-| `schedule_action` | Creates, lists, updates, deletes, or queues a manual run of a schedule. `kind=reminder` makes Mocu tell the user something at the time; `kind=agent` runs a saved agent with `agentInput` at the time. Recurrence: `none` \| `daily` \| `weekly` \| `monthly`. Times are local `YYYY-MM-DDTHH:mm` (24-hour). **Never invent a date or time—ask the user when missing.** | `action` (`create`/`list`/`update`/`delete`/`run`), `allowParallel` (defaults to false), `title`, `kind` (`reminder`/`agent`), `time`, `recurrence`, `reminderText`, `agentName`, `agentInput`, `id`, `date`, `deleteAll` |
+| `schedule_action` | Use schedule_action with action=targets to look up IDs without running anything. Schedule a Build system with kind=system and systemId, or an unattended extension command with kind=extension, extensionId and commandId. Only confirm after creation succeeds. `kind=reminder` makes Mocu tell the user something at the time; `kind=agent` runs a saved agent with `agentInput` at the time. Recurrence: `none` \| `daily` \| `weekly` \| `monthly`. Times are local `YYYY-MM-DDTHH:mm` (24-hour). **Never invent a date or time—ask the user when missing.** | `action` (`targets`/`create`/`list`/`update`/`delete`/`run`), `allowParallel` (defaults to false), `title`, `kind` (`reminder`/`agent`/`system`/`extension`), `systemId`, `systemInput`, `extensionId`, `commandId`, `extensionInput` (JSON string), `time`, `recurrence`, `reminderText`, `agentName`, `agentInput`, `id`, `date`, `deleteAll` |
 
 ## Agent management
 
@@ -145,14 +145,12 @@ See [Mocu Notes](mocu-notes.md). Note text is saved exactly as given.
 | `delete_note` | Deletes a note by exact file name (only when the user clearly asks). | `fileName` |
 | `list_notes` | Lists all saved notes with file names and titles. Call first when the exact file name is unknown. | — |
 
-## Project memory and specialist sessions (project chat)
+## Project memory (project chat)
 
 See [Mocu Projects](mocu-projects.md) for the concepts.
 
 | Tool | What it does | Key parameters |
 |------|--------------|----------------|
-| `find_specialist_project_memory` | Finds tagged Focus / Step-by-Step section summaries in the active project's memory. Pass the exact `tag` (`mocu:specialist:<type>:<sessionId>:<section>`) when known, or `sessionType` (`focus` \| `step-by-step`) and/or `sessionId` / `sectionNumber`. Returns compact summaries plus the exact coordinates for history reads. | `tag`, `sessionType`, `sessionId`, `sectionNumber` |
-| `read_specialist_section_history` | Reads history for exactly ONE returned section (never a whole session) when a summary is insufficient. | `sessionType`, `sessionId`, `sectionNumber`, `offset`, `limit`, `entryOffset`, `entryLength`, `entryId` |
 | `get_relevant_run_graph_digest` | Retrieves only prior tool names and inputs from a similar saved run graph (never full logs). | `query`, `runId` (optional) |
 | `get_run_graph_tool_log` | Retrieves the complete saved input and result for one specific tool call from a prior run graph. | `runId`, `toolCallId` |
 
@@ -172,8 +170,8 @@ These are resource selectors, not single tools. Their tools are generated dynami
 ## Related documents
 
 - [Mocu User Guide](mocu-user-guide.md) — app overview
-- [Mocu Chat, Slash Commands, Focus and Step-by-Step](mocu-chat-commands.md) — commands and specialist modes
-- [Mocu Projects](mocu-projects.md) — project memory and specialist tools
+- [Mocu Chat Commands](mocu-chat-commands.md)
+- [Mocu Projects](mocu-projects.md) — project memory
 - [Mocu Knowledge Docs](mocu-knowledge-docs.md) — doc tools
 - [Mocu Notes](mocu-notes.md) — note tools
 - [Mocu Schedule](mocu-schedule.md) — `schedule_action`

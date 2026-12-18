@@ -2,12 +2,9 @@
 //
 // Core types for the Mocu schedule system.
 //
-// A schedule item is either a "reminder" (Mocu tells the user something
-// at the given time) or an "agent" task (Mocu automatically runs a saved
-// agent with a given input at the given time). Items can repeat daily,
-// weekly, or monthly. Scheduled and manual runs appear in Run history.
+// Schedules fire reminders, saved agents, Build systems or extension commands.
 
-export type ScheduleKind = 'reminder' | 'agent' | 'system';
+export type ScheduleKind = 'reminder' | 'agent' | 'system' | 'extension';
 
 export type ScheduleRecurrence =
   | 'none'
@@ -43,8 +40,10 @@ export type ScheduleItem = {
   /** For kind = "agent": the saved agent to run. */
   agentName?: string;
   systemId?: string;
+  extensionId?: string;
+  commandId?: string;
 
-  /** For kind = "agent": the instruction given to the agent when it fires. */
+  /** Agent instruction, optional Build input or serialized extension JSON. */
   agentInput?: string;
 
   /** For kind = "reminder": the sentence Mocu says/shows when it fires. */
@@ -99,6 +98,8 @@ export type ScheduleRunLog = {
 
   agentName?: string;
   systemId?: string;
+  extensionId?: string;
+  commandId?: string;
 
   /** Older logs without a kind are agent runs. */
   kind?: ScheduleKind;

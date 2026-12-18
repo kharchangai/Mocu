@@ -4,12 +4,8 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getChatGptStatus, type ChatGptModel } from "./chatgpt-account";
 import { readSettings } from "../../store";
 
-const REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-
-export type GatewayReasoningEffort = (typeof REASONING_EFFORTS)[number];
-
-export const isReasoningEffort = (value: unknown): value is GatewayReasoningEffort =>
-  REASONING_EFFORTS.some((effort) => effort === value);
+import { REASONING_EFFORTS, isReasoningEffort, type GatewayReasoningEffort } from "./reasoning";
+export { isReasoningEffort, type GatewayReasoningEffort } from "./reasoning";
 
 export type GatewayModel = {
   id: string;

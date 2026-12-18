@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cachedDirectoryReader,
   findActiveFileMention,
   searchProjectFilesRecursively,
   splitFileMentionPath,
@@ -35,6 +36,24 @@ describe('findActiveFileMention', () => {
 });
 
 describe('searchProjectFilesRecursively', () => {
+  it('hides internal folders from browsing and search without reading their contents', async () => {
+    const visited: string[] = [];
+    const read = async (path: string) => {
+      visited.push(path);
+      return [
+        { name: path ? '.MOCU' : '.mocu', isDirectory: true, isFile: false },
+        { name: 'mocu.md', isDirectory: false, isFile: true },
+      ];
+    };
+    const browse = cachedDirectoryReader(read);
+    expect((await browse('')).map(entry => entry.name)).toEqual(['mocu.md']);
+    expect(await browse('src\\.Mocu\\memory')).toEqual([]);
+    expect(await searchProjectFilesRecursively(read, 'chat', '.mocu/memory')).toEqual([]);
+    const matches = await searchProjectFilesRecursively(read, 'mocu', 'src');
+    expect(matches.map(entry => entry.relativePath)).toEqual(['src/mocu.md']);
+    expect(visited).toEqual(['', 'src']);
+  });
+
   it('finds matching files in nested folders and returns project-relative paths', async () => {
     const tree: Record<string, SearchableFileEntry[]> = {
       '': [

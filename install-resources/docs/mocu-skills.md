@@ -78,7 +78,7 @@ The agent should not claim it used a skill unless it actually loaded it. It shou
 ## Related documents
 
 - [Mocu User Guide](mocu-user-guide.md) — app overview
-- [Mocu Chat, Slash Commands, Focus and Step-by-Step](mocu-chat-commands.md) — the `/skill` command
+- [Mocu Chat Commands](mocu-chat-commands.md)
 - [Mocu Built-in Tools Reference](mocu-tools-reference.md) — `load_skill` parameters
 - [Mocu Agents](mocu-agents.md) — agents can also be bound to skills
 

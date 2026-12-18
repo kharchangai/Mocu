@@ -1,7 +1,9 @@
+import { chatSystems, systemSelection, type ChatSystem } from './chatSystems';
+import { BUILD_SYSTEMS_CHANGED } from '../../build/storage';
 import {
   Mic,
   Paperclip,
-  SendHorizontal,
+  ArrowUp, AtSign,
   Square,
   Blocks,
   Check,
@@ -82,7 +84,7 @@ import { FileMentionMenu, type ProjectFileEntry } from './FileMentionMenu';
 import {
   findActiveFileMention,
   splitFileMentionPath,
-  searchProjectFilesRecursively,
+  searchProjectFilesRecursively, cachedDirectoryReader,
   type ActiveFileMention,
 } from './fileMentionAutocomplete';
 import { resolveFileMentions, type SelectedFileReference } from './fileMentionReferences';
@@ -97,7 +99,9 @@ export type SendOptions = {
   selectedSkills: SelectedSkill[];
   selectedExtensions: SelectedExtension[];
   selectedMcpServers: SelectedMcpServer[];
+  selectedBuildSystems?: string[];
   selectedAgent: SelectedAgent | null;
+  selectedAgentNames?: string[];
   /*
    * Model override chosen with the model picker. It applies only to the
    * two main agents (chat agent and project agent); null means the
@@ -119,7 +123,6 @@ export type ChatInputProps = {
   value?: string;
   chatId?: string | null;
   projectPath?: string;
-  projectChat?: boolean;
   isLoading?: boolean;
   agentName?: string;
   modelLabel?: string;
@@ -141,7 +144,7 @@ export type ChatInputProps = {
   onInteractionChoose?: (actionId: string) => void;
 };
 
-type CommandMenuMode = 'commands' | 'skills' | 'extensions' | 'agents' | 'mcp';
+type CommandMenuMode = 'commands' | 'skills' | 'extensions' | 'agents' | 'mcp' | 'systems';
 
 /*
  * Keys of a resource selection that identify the same resource. The
@@ -200,7 +203,6 @@ export function ChatInput({
   value = '',
   chatId = null,
   projectPath = '',
-  projectChat = false,
   isLoading = false,
   askUserQuestion = null,
   onAskUserAnswer,
@@ -375,6 +377,18 @@ export function ChatInput({
 
   const inputDirection = getTextDirection(safeValue);
 
+  const [systems, setSystems] = useState<ChatSystem[]>([]);
+  const [systemError, setSystemError] = useState<string | null>(null);
+  useEffect(() => {
+    const refresh = () => {
+      try { setSystems(chatSystems()); setSystemError(null); }
+      catch { setSystemError('Could not read saved systems.'); }
+    };
+    refresh();
+    window.addEventListener(BUILD_SYSTEMS_CHANGED, refresh);
+    return () => window.removeEventListener(BUILD_SYSTEMS_CHANGED, refresh);
+  }, [isResourceMenuOpen, activeCommand?.command === 'system']);
+  const pinnedSystems = pinnedResources.systems ?? [];
   const mentionResourceNames = useMemo(
     () => ({
       skill: [
@@ -392,6 +406,7 @@ export function ChatInput({
         ...(selectedAgent ? [selectedAgent.name] : []),
         ...(pinnedResources.agent ? [pinnedResources.agent.name] : []),
       ],
+      system: systems.map(item => item.name),
       mcp: [
         ...availableMcpServers.map((server) => server.name),
         ...selectedMcpServers.map((server) => server.name),
@@ -401,7 +416,7 @@ export function ChatInput({
     [
       availableSkills,
       availableExtensions,
-      availableAgents,
+      systems, availableAgents,
       availableMcpServers,
       selectedSkills,
       selectedExtensions,
@@ -444,7 +459,7 @@ export function ChatInput({
   );
   const pinnedAgentName = pinnedResources.agent?.name ?? null;
 
-  const hasPinnedResources =
+  const hasPinnedResources = pinnedSystems.length > 0 ||
     pinnedResources.skills.length > 0 ||
     pinnedResources.extensions.length > 0 ||
     pinnedResources.mcpServers.length > 0 ||
@@ -459,6 +474,9 @@ export function ChatInput({
     );
   };
 
+  const toggleSystem = (id: string) => persistPinnedResources({
+    ...pinnedResources, systems: pinnedSystems.includes(id) ? pinnedSystems.filter(key => key !== id) : [...pinnedSystems, id],
+  });
   const handleToggleSkill = (
     skill: AvailableSkill,
     nextActive: boolean,
@@ -571,12 +589,10 @@ export function ChatInput({
    * "/skill" or "/extension", the menu switches to the matching list
    * for the query after the command.
    */
-  const isDirectSlashCommand =
-    activeCommand?.command === 'focus' || activeCommand?.command === 'step';
   const commandMenuMode: CommandMenuMode | null =
-    activeCommand === null || isDirectSlashCommand
+    activeCommand === null
       ? null
-      : activeCommand.command === 'skill'
+      : activeCommand.command === 'system' ? 'systems' : activeCommand.command === 'skill'
         ? 'skills'
         : activeCommand.command === 'extension'
           ? 'extensions'
@@ -587,7 +603,7 @@ export function ChatInput({
               : 'commands';
 
   const activeCommandQuery =
-    (activeCommand?.command === 'skill' ||
+    (activeCommand?.command === 'system' || activeCommand?.command === 'skill' ||
       activeCommand?.command === 'extension' ||
       activeCommand?.command === 'agent' ||
       activeCommand?.command === 'mcp'
@@ -595,8 +611,8 @@ export function ChatInput({
       : '') ?? '';
   const activeCommandNameQuery =
     commandMenuMode === 'commands' ? activeCommand?.command ?? '' : '';
+  const filteredSystems = systems.filter(item => item.name.toLowerCase().includes(activeCommandQuery.trim().toLowerCase()));
   const filteredCommands = COMMANDS.filter((command) =>
-    (projectChat || (command.command !== 'focus' && command.command !== 'step')) &&
     command.command.startsWith(activeCommandNameQuery.toLowerCase()),
   );
 
@@ -946,6 +962,13 @@ export function ChatInput({
     const files = Array.from(event.dataTransfer.files);
     void addImageFiles(async () => files);
   };
+  const readRelativeDirectory = useMemo(() => cachedDirectoryReader(async relative => {
+    if (!normalizedProjectPath) return [];
+    const path = relative ? await join(normalizedProjectPath, ...relative.split('/')) : normalizedProjectPath;
+    return (await readDir(path)).map(entry => ({
+      name: entry.name, isDirectory: entry.isDirectory && !entry.isSymlink, isFile: entry.isFile,
+    }));
+  }), [normalizedProjectPath]);
   useEffect(() => {
     if (!activeFileMention || !normalizedProjectPath) {
       setProjectEntries([]);
@@ -955,31 +978,20 @@ export function ChatInput({
     }
 
     let cancelled = false;
+    setProjectEntries([]);
+    setSelectedItemIndex(0);
     setIsLoadingProjectEntries(true);
     setProjectEntriesError(null);
 
     const loadProjectEntries = async () => {
       try {
         if (isDeepFileSearch) {
-          const readRelativeDirectory = async (relativeDirectory: string) => {
-            const directoryParts = relativeDirectory
-              .split('/')
-              .filter(Boolean);
-            const directory = directoryParts.length > 0
-              ? await join(normalizedProjectPath, ...directoryParts)
-              : normalizedProjectPath;
-            const entries = await readDir(directory);
-            return entries.map((entry) => ({
-              name: entry.name,
-              isDirectory: Boolean(entry.isDirectory),
-              isFile: Boolean(entry.isFile),
-            }));
-          };
           const matches = await searchProjectFilesRecursively(
             readRelativeDirectory,
             fileMentionSearchQuery,
             fileMentionDirectory,
             () => cancelled,
+            { onResults: entries => { if (!cancelled) setProjectEntries(entries); } },
           );
           if (!cancelled) {
             setProjectEntries(matches);
@@ -987,13 +999,7 @@ export function ChatInput({
           return;
         }
 
-        const directoryParts = activeFileMentionDirectory
-          .split('/')
-          .filter(Boolean);
-        const directory = directoryParts.length > 0
-          ? await join(normalizedProjectPath, ...directoryParts)
-          : normalizedProjectPath;
-        const entries = await readDir(directory);
+        const entries = await readRelativeDirectory(activeFileMentionDirectory);
         const mappedEntries = entries
           .filter((entry) => entry.isDirectory || entry.isFile)
           .map((entry) => ({
@@ -1029,7 +1035,7 @@ export function ChatInput({
 
     const timeout = window.setTimeout(
       () => void loadProjectEntries(),
-      isDeepFileSearch ? 180 : 0,
+      isDeepFileSearch ? 65 : 0,
     );
 
     return () => {
@@ -1037,6 +1043,7 @@ export function ChatInput({
       window.clearTimeout(timeout);
     };
   }, [
+    readRelativeDirectory,
     activeFileMention !== null,
     activeFileMentionDirectory,
     fileMentionDirectory,
@@ -1091,7 +1098,7 @@ export function ChatInput({
             ? filteredAgents.length
             : commandMenuMode === 'mcp'
               ? filteredMcpServers.length
-              : filteredCommands.length;
+              : commandMenuMode === 'systems' ? filteredSystems.length : filteredCommands.length;
 
     if (
       selectedItemIndex >= menuItemCount &&
@@ -1102,7 +1109,7 @@ export function ChatInput({
   }, [
     filteredSkills.length,
     filteredExtensions.length,
-    filteredAgents.length,
+    filteredSystems.length, filteredAgents.length,
     filteredMcpServers.length,
     filteredCommands.length,
     selectedItemIndex,
@@ -1160,9 +1167,11 @@ export function ChatInput({
           command.end >= mention.end,
       );
 
-    setActiveCommand(matchesSettledMention ? null : command);
-
+    setIsResourceMenuOpen(false);
     const fileMention = findActiveFileMention(nextValue, caretPosition);
+    setActiveCommand(matchesSettledMention || fileMention ? null : command);
+
+
     if (fileMention?.start !== activeFileMention?.start) {
       setFileMentionDirectory('');
     }
@@ -1179,6 +1188,21 @@ export function ChatInput({
     setActiveFileMention(null);
     setSelectedItemIndex(0);
   };
+
+  useEffect(() => {
+    if (!isResourceMenuOpen && !isFileMentionMenuOpen && !isCommandMenuOpen) return;
+    const dismiss = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (!target.closest('.resource-toggle-menu, .chat-tools-button')) setIsResourceMenuOpen(false);
+      if (!target.closest('.command-menu, .chat-input-editor')) {
+        setActiveCommand(null);
+        setActiveFileMention(null);
+      }
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [isResourceMenuOpen, isFileMentionMenuOpen, isCommandMenuOpen]);
 
   const setTextareaCaret = (position: number) => {
     requestAnimationFrame(() => {
@@ -1278,6 +1302,18 @@ export function ChatInput({
     );
   };
 
+  const insertShortcut = (symbol: '/' | '@') => {
+    const field = textareaRef.current;
+    if (!field || field.disabled || field.readOnly) return;
+    const before = safeValue.slice(0, field.selectionStart);
+    const prefix = before + (before && !/\s$/.test(before) ? ' ' : '') + symbol;
+    const value = prefix + safeValue.slice(field.selectionEnd);
+    keepSelectedResourcesInSync(value);
+    onValueChange(value);
+    updateActiveCommand(value, prefix.length);
+    setTextareaCaret(prefix.length);
+  };
+
   const handleMessageChange = (
     event: React.ChangeEvent<HTMLTextAreaElement>,
   ) => {
@@ -1369,10 +1405,7 @@ export function ChatInput({
       (command !== 'skill' &&
         command !== 'extension' &&
         command !== 'agent' &&
-        command !== 'mcp' &&
-        command !== 'focus' &&
-        command !== 'step') ||
-      (!projectChat && (command === 'focus' || command === 'step'))
+        command !== 'system' && command !== 'mcp')
     ) {
       return;
     }
@@ -1479,7 +1512,7 @@ export function ChatInput({
   };
 
   const handleAgentSelect = (agent: AvailableAgent) => {
-    const nextValue = replaceActiveMention(`/agent ${agent.name}`);
+    const nextValue = replaceActiveMention(`/agent ${agent.name} `);
 
     if (nextValue === null) {
       return;
@@ -1671,12 +1704,13 @@ export function ChatInput({
       ...pinnedResources.mcpServers,
       ...selectedMcpServers,
     ]);
-    const mentionedAgent = resolveSlashMentions(
+    const mentionedAgents = resolveSlashMentions(
       message,
       'agent',
       [...availableAgents, ...(selectedAgent ? [selectedAgent] : []), ...(pinnedResources.agent ? [pinnedResources.agent] : [])],
       (agent) => [agent.name, agent.id],
-    )[0];
+    );
+    const mentionedAgent = mentionedAgents[0];
     const agentToSend = mentionedAgent
       ? { id: mentionedAgent.id, name: mentionedAgent.name, path: mentionedAgent.path }
       : selectedAgent ?? pinnedResources.agent;
@@ -1701,7 +1735,9 @@ export function ChatInput({
         selectedSkills: skillsToSend,
         selectedExtensions: extensionsToSend,
         selectedMcpServers: mcpServersToSend,
+        selectedBuildSystems: systemSelection(message, systems, pinnedSystems),
         selectedAgent: agentToSend,
+        selectedAgentNames: [...new Set(mentionedAgents.map(item => item.name))],
         selectedModel,
         selectedReasoningEffort,
         fileReferences: fileReferencesToSend,
@@ -1748,6 +1784,7 @@ export function ChatInput({
   const handleKeyDown = (
     event: React.KeyboardEvent<HTMLTextAreaElement>,
   ) => {
+    if (event.nativeEvent.isComposing || (event.shiftKey && event.key === "Enter")) return;
     if (event.key === 'Escape' && (isModelMenuOpen || isEffortMenuOpen)) {
       event.preventDefault();
       setIsModelMenuOpen(false);
@@ -1757,6 +1794,10 @@ export function ChatInput({
 
     if (isFileMentionMenuOpen) {
       const entryCount = filteredProjectEntries.length;
+      if (event.key === 'Enter' && !entryCount && isLoadingProjectEntries) {
+        event.preventDefault();
+        return;
+      }
 
       if (event.key === 'ArrowDown') {
         event.preventDefault();
@@ -1819,7 +1860,7 @@ export function ChatInput({
               ? filteredAgents.length
               : commandMenuMode === 'mcp'
                 ? filteredMcpServers.length
-                : filteredCommands.length;
+                : commandMenuMode === 'systems' ? filteredSystems.length : filteredCommands.length;
 
       if (event.key === 'ArrowDown') {
         event.preventDefault();
@@ -1855,7 +1896,10 @@ export function ChatInput({
       ) {
         event.preventDefault();
 
-        if (commandMenuMode === 'skills') {
+        if (commandMenuMode === 'systems') {
+          const item = filteredSystems[selectedItemIndex];
+          if (item) replaceActiveMention('/system ' + item.name + ' ');
+        } else if (commandMenuMode === 'skills') {
           const selectedSkill =
             filteredSkills[selectedItemIndex];
 
@@ -1920,7 +1964,7 @@ export function ChatInput({
     }
   };
 
-  const loadSuffix =
+  const loadSuffix = commandMenuMode === "systems" ? { isLoading: false, error: systemError } :
     commandMenuMode === 'extensions'
       ? {
           isLoading: isLoadingExtensions,
@@ -2051,6 +2095,8 @@ export function ChatInput({
           />
           {isResourceMenuOpen && (
             <ResourceToggleMenu
+              systems={systems} pinnedSystems={pinnedSystems}
+              toggleSystem={toggleSystem}
               skills={availableSkills}
               extensions={availableExtensions}
               agents={availableAgents}
@@ -2070,12 +2116,12 @@ export function ChatInput({
                 isLoadingMcp
               }
               error={
-                skillsError ??
+                systemError ?? skillsError ??
                 extensionsError ??
                 agentsError ??
                 mcpError
               }
-              onClose={() => setIsResourceMenuOpen(false)}
+              onClose={() => { setIsResourceMenuOpen(false); textareaRef.current?.focus(); }}
             />
           )}
 
@@ -2084,6 +2130,10 @@ export function ChatInput({
               className="resource-chips"
               aria-label="Resources active for this chat"
             >
+              {pinnedSystems.map(id => <span className="resource-chip" key={id}><span className="resource-chip-type">system</span>
+                {systems.find(item => item.id === id)?.name ?? 'Unavailable'}
+                <button type="button" className="resource-chip-remove" aria-label="Remove system" onClick={() => toggleSystem(id)}><X size={12}/></button>
+              </span>)}
               {pinnedResources.skills.map((skill) => (
                 <span
                   key={`skill-${skill.name}`}
@@ -2228,6 +2278,8 @@ export function ChatInput({
                   ? activeCommandNameQuery
                   : activeCommandQuery
               }
+              systems={filteredSystems}
+              onSelectSystem={item => replaceActiveMention('/system ' + item.name + ' ')}
               commands={filteredCommands}
               skills={filteredSkills}
               extensions={filteredExtensions}
@@ -2324,18 +2376,27 @@ export function ChatInput({
             <div className="chat-composer-left-actions">
               <button
                 type="button"
-                className={`composer-icon-button${
+                className={`composer-icon-button chat-tools-button${
                   hasPinnedResources || isResourceMenuOpen
                     ? ' composer-icon-button--active'
                     : ''
                 }`}
-                onClick={() => setIsResourceMenuOpen((open) => !open)}
+                onClick={() => {
+                  closeCommandMenu();
+                  closeFileMentionMenu();
+                  setIsModelMenuOpen(false);
+                  setIsEffortMenuOpen(false);
+                  setIsResourceMenuOpen(open => !open);
+                }}
                 aria-label="Choose resources active for this chat"
                 aria-expanded={isResourceMenuOpen}
                 title="Choose resources active for this chat"
               >
-                <Blocks size={17} />
+                <Blocks size={16} /><span>Tools</span>
               </button>
+              {normalizedProjectPath && <button type="button" className="composer-icon-button"
+                title="Reference a project file (@)" aria-label="Reference a project file"
+                disabled={isLoading || interactionActive} onClick={() => insertShortcut('@')}><AtSign size={17}/></button>}
 
               <button
                 type="button"
@@ -2734,7 +2795,7 @@ export function ChatInput({
                       : 'Send message'
                   }
                 >
-                  <SendHorizontal size={18} />
+                  <ArrowUp size={19} />
                 </button>
               )}
             </div>
@@ -2748,7 +2809,9 @@ export function ChatInput({
         ) : null}
 
         <p className="chat-input-disclaimer">
-          Type <kbd>/</kbd> for commands. Check important information.
+          <button type="button" disabled={isLoading || interactionActive} onClick={() => insertShortcut('/')}><kbd>/</kbd> Commands</button>
+          {normalizedProjectPath && <button type="button" disabled={isLoading || interactionActive} onClick={() => insertShortcut('@')}><kbd>@</kbd> Project files</button>}
+          <span>Shift + Enter for a new line</span>
         </p>
       </div>
     </div>

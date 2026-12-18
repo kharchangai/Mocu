@@ -100,7 +100,7 @@ An agent can combine these resources: it has its own tools, bound skills, enable
 ## Related documents
 
 - [Mocu User Guide](mocu-user-guide.md) — app overview
-- [Mocu Chat, Slash Commands, Focus and Step-by-Step](mocu-chat-commands.md) — the `/agent` command
+- [Mocu Chat Commands](mocu-chat-commands.md)
 - [Mocu Skills](mocu-skills.md) — skills bound to agents
 - [Mocu Extensions](mocu-extensions.md) — extensions enabled for agents
 - [Mocu Extension App UI and Development](mocu-extension-app-ui.md) — extension manifests, iframe sandbox, SDK, and examples

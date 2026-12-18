@@ -176,7 +176,7 @@
 .agents-edit-modal > header { margin-bottom: 2px; }
 .agents-edit-modal > header h2 { margin: 0; color: #2f2d28; font-size: 20px; }
 .agents-edit-modal label { display: flex; flex-direction: column; gap: 6px; color: #55524b; font-size: 12px; font-weight: 600; }
-.agents-edit-modal input, .agents-edit-modal textarea {
+.agents-edit-modal input, .agents-edit-modal textarea, .agents-edit-modal select {
   width: 100%;
   box-sizing: border-box;
   padding: 9px 10px;

@@ -62,7 +62,7 @@ Both expose tools to agents the same way — pick whichever fits the tool you wa
 ## Related documents
 
 - [Mocu User Guide](mocu-user-guide.md) — app overview
-- [Mocu Chat, Slash Commands, Focus and Step-by-Step](mocu-chat-commands.md) — the `/mcp` command
+- [Mocu Chat Commands](mocu-chat-commands.md)
 - [Mocu Extensions](mocu-extensions.md) — the extension system
 - [Mocu Built-in Tools Reference](mocu-tools-reference.md) — how tools are invoked
 

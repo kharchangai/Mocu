@@ -1,9 +1,12 @@
+import { scanInstalledExtensions } from '../../extensions/services/extension-scanner';
+import type { InstalledExtension } from '../../extensions/types/extension';
+import { resolveCommand } from '../extension';
 import { loadSystems } from '../../build/storage';
 // src/schedule/components/SchedulePage.tsx
 
 import { confirm } from '@tauri-apps/plugin-dialog';
 import {
-  Bot,
+  Bot, Puzzle,
   CalendarDays,
   ChevronDown,
   ChevronLeft,
@@ -59,6 +62,9 @@ type Draft = {
   reminderText: string;
   agentName: string;
   systemId: string;
+  extensionId: string;
+  commandId: string;
+  extensionInput: string;
   agentInput: string;
   allowParallel: boolean;
 };
@@ -98,7 +104,10 @@ function toDraft(item: ScheduleItem | null, selectedDay: string): Draft {
     reminderText: item?.reminderText ?? '',
     agentName: item?.agentName ?? '',
     systemId: item?.systemId ?? '',
-    agentInput: item?.agentInput ?? '',
+    extensionId: item?.extensionId ?? '',
+    commandId: item?.commandId ?? '',
+    extensionInput: item?.kind === 'extension' ? item.agentInput ?? '' : '',
+    agentInput: item?.kind === 'extension' ? '' : item?.agentInput ?? '',
     allowParallel: item?.allowParallel ?? false,
   };
 }
@@ -156,6 +165,7 @@ export function SchedulePage() {
   const [selectedDay, setSelectedDay] = useState(today);
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [logs, setLogs] = useState<ScheduleRunLog[]>([]);
+  const [extensions, setExtensions] = useState<InstalledExtension[]>([]);
   const [agents, setAgents] = useState<AvailableAgent[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [editor, setEditor] = useState<{ item: ScheduleItem | null; draft: Draft } | null>(null);
@@ -188,6 +198,7 @@ export function SchedulePage() {
   useEffect(() => {
     void loadSchedules();
     void loadLogs();
+    void scanInstalledExtensions().then(setExtensions).catch(() => setError('Could not load extensions.'));
     void listAvailableAgents()
       .then(setAgents)
       .catch((loadError) => console.error('[Schedule Page] Could not load agents:', loadError));
@@ -299,12 +310,15 @@ export function SchedulePage() {
       reminderText: draft.kind === 'reminder' ? draft.reminderText.trim() || title : undefined,
       agentName: draft.kind === 'agent' ? draft.agentName : undefined,
       systemId: draft.kind === 'system' ? draft.systemId : undefined,
-      agentInput: draft.kind !== 'reminder' ? draft.agentInput.trim() : undefined,
+      extensionId: draft.kind === 'extension' ? draft.extensionId : undefined,
+      commandId: draft.kind === 'extension' ? draft.commandId : undefined,
+      agentInput: draft.kind === 'extension' ? draft.extensionInput.trim() : draft.kind !== 'reminder' ? draft.agentInput.trim() : undefined,
       allowParallel: draft.allowParallel,
       status: item?.status === 'running' ? 'running' : 'pending',
     };
 
     try {
+      if (draft.kind === 'extension') await resolveCommand(payload);
       if (item) {
         const updated = await updateSchedule(item.id, payload, (current) => current.status !== 'running');
         if (!updated) throw new Error('This schedule changed or started running. Close the editor and try again.');
@@ -386,7 +400,7 @@ export function SchedulePage() {
         <div>
           <p className="schedule-page-eyebrow">Planner</p>
           <h1>Schedule</h1>
-          <p>Plan reminders and let your agents work automatically when the time comes.</p>
+          <p>Schedule reminders, agents, Build systems and extension commands.</p>
         </div>
         <button type="button" className="schedule-new-button" onClick={openNewEditor}>
           <Plus size={17} />
@@ -453,6 +467,7 @@ export function SchedulePage() {
           <div className="schedule-calendar-legend">
             <span><i className="schedule-dot schedule-dot-reminder" /> Reminder</span>
             <span><i className="schedule-dot schedule-dot-agent" /> Agent task</span><span><i className="schedule-dot schedule-dot-system" /> Build system</span>
+            <span><i className="schedule-dot schedule-dot-extension" /> Extension</span>
           </div>
         </section>
 
@@ -465,7 +480,7 @@ export function SchedulePage() {
             <button type="button" className="schedule-icon-button" onClick={openNewEditor} aria-label="Add schedule" title="Add schedule"><Plus size={17} /></button>
           </div>
           {isLoading ? <p className="schedule-muted-message">Loading schedules…</p> : selectedItems.length === 0 ? (
-            <div className="schedule-empty-day"><CalendarDays size={25} /><strong>Nothing planned</strong><span>Add a reminder or an agent task for this day.</span><button type="button" onClick={openNewEditor}>Add schedule</button></div>
+            <div className="schedule-empty-day"><CalendarDays size={25} /><strong>Nothing planned</strong><span>Add a schedule for this day.</span><button type="button" onClick={openNewEditor}>Add schedule</button></div>
           ) : (
             <div className="schedule-agenda-list">
               {selectedItems.map((item) => (
@@ -473,8 +488,8 @@ export function SchedulePage() {
                   <div className="schedule-agenda-time"><Clock3 size={13} />{(item.recurrence === 'weekly' && item.recurrenceStartTime ? item.recurrenceStartTime : item.time).slice(11, 16)}</div>
                   <div className="schedule-agenda-content">
                     <h3>{item.title}</h3>
-                    <div className="schedule-agenda-meta"><span className={`schedule-kind-badge schedule-kind-${item.kind}`}>{item.kind === 'agent' ? <Bot size={11} /> : <CalendarDays size={11} />}{item.kind === 'agent' ? item.agentName || 'Agent task' : item.kind === 'system' ? loadSystems().find(({ id }) => id === item.systemId)?.name ?? 'Build system' : 'Reminder'}</span><span className="schedule-repeat-badge">{item.allowParallel ? 'Parallel' : 'Sequential'}</span>{item.recurrence === 'weekly' && item.recurrenceWeekdays?.length ? <span className="schedule-repeat-badge">↻ Weekly · {recurrenceSummary(item.recurrenceWeekdays)}</span> : item.recurrence !== 'none' ? <span className="schedule-repeat-badge">↻ {item.recurrence}</span> : null}</div>
-                    {item.kind === 'agent' && item.agentInput ? <p>{item.agentInput}</p> : item.kind === 'reminder' && item.reminderText ? <p>{item.reminderText}</p> : null}
+                    <div className="schedule-agenda-meta"><span className={`schedule-kind-badge schedule-kind-${item.kind}`}>{item.kind === 'agent' ? <Bot size={11} /> : <CalendarDays size={11} />}{item.kind === 'agent' ? item.agentName || 'Agent task' : item.kind === 'system' ? loadSystems().find(({ id }) => id === item.systemId)?.name ?? 'Build system' : item.kind === 'extension' ? item.extensionId + ' · ' + item.commandId : 'Reminder'}</span><span className="schedule-repeat-badge">{item.allowParallel ? 'Parallel' : 'Sequential'}</span>{item.recurrence === 'weekly' && item.recurrenceWeekdays?.length ? <span className="schedule-repeat-badge">↻ Weekly · {recurrenceSummary(item.recurrenceWeekdays)}</span> : item.recurrence !== 'none' ? <span className="schedule-repeat-badge">↻ {item.recurrence}</span> : null}</div>
+                    {item.kind !== 'reminder' && item.agentInput ? <p>{item.agentInput}</p> : item.kind === 'reminder' && item.reminderText ? <p>{item.reminderText}</p> : null}
                   </div>
                   <span className={`schedule-status schedule-status-${item.status}`}>{requestedRuns.has(item.id) && !logs.some((log) => log.scheduleId === item.id && log.status === 'running') ? 'Queued' : isActive(item.id) ? 'Running' : statusLabel(item.status)}</span>
                   <div className="schedule-agenda-actions"><button type="button" disabled={item.status === 'running' || isActive(item.id)} onClick={() => void requestRun(item)} aria-label={`Run ${item.title} now`} title="Run now"><Play size={14} /></button><button type="button" disabled={item.status === 'running'} onClick={() => openEditEditor(item)} aria-label={`Edit ${item.title}`} title="Edit"><Pencil size={14} /></button><button type="button" onClick={() => void handleDelete(item)} aria-label={`Delete ${item.title}`} title="Delete"><Trash2 size={14} /></button></div>
@@ -487,7 +502,7 @@ export function SchedulePage() {
 
       <section className="schedule-logs-section">
         <header className="schedule-logs-header">
-          <div><h2>Run history</h2><p>Review reminders, agent activity, results, and errors.</p></div>
+          <div><h2>Run history</h2><p>Review activity, results and errors.</p></div>
           <button type="button" className="schedule-clear-button" onClick={() => void handleClearLogs()} disabled={logs.every((log) => log.status === 'running')}>Clear history</button>
         </header>
         {historyError && <p className="schedule-error" role="alert">{historyError}</p>}
@@ -508,7 +523,7 @@ export function SchedulePage() {
               return <article className="schedule-log-card" key={log.id}>
                 <button type="button" className="schedule-log-summary" onClick={() => toggleLog(log.id)} aria-expanded={expanded}>
                   <span className={`schedule-log-status schedule-log-status-${log.status}`} />
-                  <span className="schedule-log-main"><strong>{log.scheduleTitle}</strong><span>{log.kind === 'reminder' ? 'Reminder' : log.kind === 'system' ? 'Build system' : log.agentName || 'Agent'} · {log.trigger === 'manual' ? 'Manual run' : 'Scheduled'} · {formatLogTime(log.startedAt)}</span></span>
+                  <span className="schedule-log-main"><strong>{log.scheduleTitle}</strong><span>{log.kind === 'reminder' ? 'Reminder' : log.kind === 'system' ? 'Build system' : log.kind === 'extension' ? log.extensionId + ' · ' + log.commandId : log.agentName || 'Agent'} · {log.trigger === 'manual' ? 'Manual run' : 'Scheduled'} · {formatLogTime(log.startedAt)}</span></span>
                   <span className={`schedule-log-result schedule-log-result-${log.status}`}>{log.status}</span>
                   <span className="schedule-log-duration">{logDuration(log)}</span>
                   <ChevronDown size={16} className={expanded ? 'schedule-chevron-open' : ''} />
@@ -545,7 +560,11 @@ export function SchedulePage() {
         <form className="schedule-editor-modal" onSubmit={(event) => void handleSave(event)}>
           <div className="schedule-modal-header"><div><p className="schedule-page-eyebrow">{editor.item ? 'Edit plan' : 'New plan'}</p><h2>{editor.item ? 'Update schedule' : 'Create a schedule'}</h2></div><button type="button" onClick={() => setEditor(null)} aria-label="Close"><X size={18} /></button></div>
           <label>Title<input value={editor.draft.title} onChange={(event) => setEditor((current) => current ? { ...current, draft: { ...current.draft, title: event.target.value } } : current)} placeholder="e.g. Daily news analysis" autoFocus /></label>
-          <div className="schedule-kind-toggle" role="radiogroup" aria-label="Schedule type"><button type="button" className={editor.draft.kind === 'reminder' ? 'active' : ''} onClick={() => setEditor((current) => current ? { ...current, draft: { ...current.draft, kind: 'reminder' } } : current)}><CalendarDays size={15} /><span><strong>Reminder</strong><small>Mocu tells me at this time</small></span></button><button type="button" className={editor.draft.kind === 'agent' ? 'active' : ''} onClick={() => setEditor((current) => current ? { ...current, draft: { ...current.draft, kind: 'agent' } } : current)}><Bot size={15} /><span><strong>Agent task</strong><small>Run an agent automatically</small></span></button><button type="button" className={editor.draft.kind === 'system' ? 'active' : ''} onClick={() => setEditor((current) => current ? { ...current, draft: { ...current.draft, kind: 'system' } } : current)}><CalendarDays size={15} /><span><strong>Build system</strong><small>Run a saved workflow</small></span></button></div>
+          <div className="schedule-kind-toggle" role="radiogroup" aria-label="Schedule type"><button type="button" className={editor.draft.kind === 'reminder' ? 'active' : ''} onClick={() => setEditor((current) => current ? { ...current, draft: { ...current.draft, kind: 'reminder' } } : current)}><CalendarDays size={15} /><span><strong>Reminder</strong><small>Mocu tells me at this time</small></span></button><button type="button" className={editor.draft.kind === 'agent' ? 'active' : ''} onClick={() => setEditor((current) => current ? { ...current, draft: { ...current.draft, kind: 'agent' } } : current)}><Bot size={15} /><span><strong>Agent task</strong><small>Run an agent automatically</small></span></button><button type="button" className={editor.draft.kind === 'system' ? 'active' : ''} onClick={() => setEditor((current) => current ? { ...current, draft: { ...current.draft, kind: 'system' } } : current)}><CalendarDays size={15} /><span><strong>Build system</strong><small>Run a saved workflow</small></span></button>
+            <button type="button" className={editor.draft.kind === 'extension' ? 'active' : ''} onClick={() => setEditor({ ...editor, draft: { ...editor.draft, kind: 'extension' } })}>
+              <Puzzle size={15} /><span><strong>Extension</strong><small>Run a command</small></span>
+            </button>
+          </div>
           <div className="schedule-form-row"><label>Date<input type="date" value={editor.draft.date} onChange={(event) => setEditor((current) => current ? { ...current, draft: { ...current.draft, date: event.target.value } } : current)} /></label><label>Time<input type="time" value={editor.draft.time} onChange={(event) => setEditor((current) => current ? { ...current, draft: { ...current.draft, time: event.target.value } } : current)} /></label></div>
           <label>Repeat<select value={editor.draft.recurrence} onChange={(event) => setEditor((current) => current ? { ...current, draft: { ...current.draft, recurrence: event.target.value as ScheduleRecurrence } } : current)}><option value="none">Does not repeat</option><option value="daily">Every day</option><option value="weekly">Every week</option><option value="monthly">Every month</option></select></label>
           {editor.draft.recurrence === 'weekly' ? <fieldset className="schedule-weekday-picker"><legend>Repeat on</legend>{(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const).map((label, day) => <label key={day} className={editor.draft.recurrenceWeekdays.includes(day as ScheduleWeekday) ? 'active' : ''}><input type="checkbox" checked={editor.draft.recurrenceWeekdays.includes(day as ScheduleWeekday)} onChange={() => setEditor((current) => {
@@ -556,7 +575,30 @@ export function SchedulePage() {
               : [...currentDays, day as ScheduleWeekday].sort((a, b) => a - b);
             return { ...current, draft: { ...current.draft, recurrenceWeekdays: nextDays } };
           })} />{label}</label>)}</fieldset> : null}
-          {editor.draft.kind === 'reminder' ? <label>Reminder message <span className="schedule-label-optional">Optional</span><textarea value={editor.draft.reminderText} onChange={(event) => setEditor((current) => current ? { ...current, draft: { ...current.draft, reminderText: event.target.value } } : current)} placeholder="What should Mocu remind you about?" rows={3} /></label> : <>{editor.draft.kind === 'system' ? <label>Build system<select value={editor.draft.systemId} onChange={(event) => setEditor((current) => current ? { ...current, draft: { ...current.draft, systemId: event.target.value } } : current)}><option value="">Select a saved system</option>{loadSystems().map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label> : <label>Agent<select value={editor.draft.agentName} onChange={(event) => setEditor((current) => current ? { ...current, draft: { ...current.draft, agentName: event.target.value } } : current)}><option value="">Select a saved agent</option>{agents.map((agent) => <option value={agent.agentName} key={agent.path}>{agent.agentName}</option>)}</select></label>}<label>{editor.draft.kind === 'system' ? 'Workflow input (optional)' : 'Agent instruction'}<textarea value={editor.draft.agentInput} onChange={(event) => setEditor((current) => current ? { ...current, draft: { ...current.draft, agentInput: event.target.value } } : current)} placeholder="What should the agent do when it runs?" rows={3} /></label></>}
+          {editor.draft.kind === 'extension' ? <>
+            <label>Extension
+              <select value={editor.draft.extensionId} onChange={event => {
+                const extensionId = event.target.value;
+                setEditor({ ...editor, draft: { ...editor.draft, extensionId, commandId: '', extensionInput: '' } });
+              }}>
+                <option value="">Select an extension</option>
+                {extensions.filter(e => e.manifest.commands?.some(c => !c.interactive)).map(({ manifest }) =>
+                  <option key={manifest.id} value={manifest.id}>{manifest.name}</option>)}
+              </select>
+            </label>
+            <label>Command
+              <select disabled={!editor.draft.extensionId} value={editor.draft.commandId}
+                onChange={event => setEditor({ ...editor, draft: { ...editor.draft, commandId: event.target.value, extensionInput: '' } })}>
+                <option value="">Select an unattended command</option>
+                {extensions.find(e => e.manifest.id === editor.draft.extensionId)?.manifest.commands?.filter(c => !c.interactive)
+                  .map(c => <option key={c.id} value={c.id}>{c.title} · {c.id}</option>)}
+              </select>
+            </label>
+            <label>Command input <span className="schedule-label-optional">Optional JSON</span>
+              <textarea rows={3} placeholder='{"query": "daily report"}' value={editor.draft.extensionInput}
+                onChange={event => setEditor({ ...editor, draft: { ...editor.draft, extensionInput: event.target.value } })} />
+            </label>
+          </> : editor.draft.kind === 'reminder' ? <label>Reminder message <span className="schedule-label-optional">Optional</span><textarea value={editor.draft.reminderText} onChange={(event) => setEditor((current) => current ? { ...current, draft: { ...current.draft, reminderText: event.target.value } } : current)} placeholder="What should Mocu remind you about?" rows={3} /></label> : <>{editor.draft.kind === 'system' ? <label>Build system<select value={editor.draft.systemId} onChange={(event) => setEditor((current) => current ? { ...current, draft: { ...current.draft, systemId: event.target.value } } : current)}><option value="">Select a saved system</option>{loadSystems().map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label> : <label>Agent<select value={editor.draft.agentName} onChange={(event) => setEditor((current) => current ? { ...current, draft: { ...current.draft, agentName: event.target.value } } : current)}><option value="">Select a saved agent</option>{agents.map((agent) => <option value={agent.agentName} key={agent.path}>{agent.agentName}</option>)}</select></label>}<label>{editor.draft.kind === 'system' ? 'Workflow input (optional)' : 'Agent instruction'}<textarea value={editor.draft.agentInput} onChange={(event) => setEditor((current) => current ? { ...current, draft: { ...current.draft, agentInput: event.target.value } } : current)} placeholder="What should the agent do when it runs?" rows={3} /></label></>}
           <label className="schedule-parallel-option">
             <input type="checkbox" checked={editor.draft.allowParallel} onChange={(event) => {
               const allowParallel = event.target.checked;

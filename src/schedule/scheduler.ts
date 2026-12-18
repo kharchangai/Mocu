@@ -1,3 +1,4 @@
+import { runScheduledCommand } from './extension';
 import { emit } from '@tauri-apps/api/event';
 import { loadSystems, validateGraph } from '../build/storage';
 import { loadCatalog } from '../build/resources';
@@ -137,6 +138,8 @@ export function rerunScheduleLog(log: ScheduleRunLog): Promise<ScheduleRunLog> {
     time: log.scheduledFor ?? toLocalNaiveIso(new Date(log.startedAt)),
     agentName: log.agentName,
     systemId: log.systemId,
+    extensionId: log.extensionId,
+    commandId: log.commandId,
     agentInput: log.triggerInput,
     reminderText: log.triggerInput,
     recurrence: 'none',
@@ -184,9 +187,11 @@ async function recoverInterruptedRuns(): Promise<void> {
         kind: item.kind,
         agentName: item.agentName,
         systemId: item.systemId,
+        extensionId: item.extensionId,
+        commandId: item.commandId,
         trigger: 'scheduled',
         scheduledFor: item.time,
-        triggerInput: item.kind === 'system' ? item.agentInput ?? '' : (item.kind === 'agent' ? item.agentInput : item.reminderText) || item.title,
+        triggerInput: item.kind === 'system' || item.kind === 'extension' ? item.agentInput ?? '' : (item.kind === 'agent' ? item.agentInput : item.reminderText) || item.title,
         startedAt: item.lastRunAt ?? finishedAt,
         finishedAt,
         status: 'failed',
@@ -265,13 +270,15 @@ async function runTask(item: ScheduleItem, trigger: 'scheduled' | 'manual'): Pro
 
 async function executeTask(item: ScheduleItem, trigger: 'scheduled' | 'manual', startedAt: string): Promise<ScheduleRunLog> {
   const agentName = item.agentName?.trim();
-  const input = item.kind === 'system' ? item.agentInput ?? '' : (item.kind === 'agent' ? item.agentInput : item.reminderText)?.trim() || item.title;
+  const input = item.kind === 'system' || item.kind === 'extension' ? item.agentInput ?? '' : (item.kind === 'agent' ? item.agentInput : item.reminderText)?.trim() || item.title;
   const log = await createScheduleLog({
     scheduleId: item.id,
     scheduleTitle: item.title,
     kind: item.kind,
     agentName,
     systemId: item.systemId,
+    extensionId: item.extensionId,
+    commandId: item.commandId,
     trigger,
     scheduledFor: trigger === 'scheduled' ? item.time : undefined,
     triggerInput: input,
@@ -312,6 +319,9 @@ async function executeTask(item: ScheduleItem, trigger: 'scheduled' | 'manual', 
         scheduleId: item.id, title: item.title, text: input, time: item.time,
       } satisfies ScheduleReminderPayload);
       output = 'Reminder dispatched.';
+    } else if (item.kind === 'extension') {
+      const result = await runScheduledCommand(item);
+      output = typeof result === 'string' ? result : JSON.stringify(result ?? null);
     } else if (item.kind === 'system') {
       const system = loadSystems().find(({ id }) => id === item.systemId);
       if (!system) throw new Error('The saved Build system is unavailable.');

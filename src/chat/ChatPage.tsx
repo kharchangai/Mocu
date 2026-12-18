@@ -18,9 +18,6 @@ import {
 import {
   ChatBox,
 } from './components/ChatBox';
-import { StepWorkflowPanel } from './components/StepWorkflowPanel';
-import { FocusPanel } from './components/FocusPanel';
-import { RightPanelDock } from './components/RightPanelDock';
 
 import {
   SkillsPage,
@@ -189,13 +186,6 @@ function ChatPage() {
     setRecoveredJobsTick,
   ] = useState(0);
 
-  /* Whether a step-by-step workflow is active for the current chat. Drives
-   * the right dock: collapsed (no space) when nothing is active. */
-  const [
-    stepWorkflowActive,
-    setStepWorkflowActive,
-  ] = useState(false);
-  const [focusActive, setFocusActive] = useState(false);
 
   useEffect(() => {
     /*
@@ -777,7 +767,6 @@ function ChatPage() {
     );
 
   const renderConversation = () => (
-    <div className="chat-conversation-layout">
       <div className="chat-conversation-main">
         {hasProjectFolder && (
           <div className="chat-project-actions">
@@ -810,22 +799,6 @@ function ChatPage() {
           onUpdateMessagePostResponseWarnings={updateMessagePostResponseWarnings}
         />
       </div>
-
-      <RightPanelDock hidden={!hasProjectFolder || (!stepWorkflowActive && !focusActive)}>
-        <StepWorkflowPanel
-          key={`step-workflow-sidebar-${activeChatId ?? 'new-chat'}`}
-          chatId={activeChatId}
-          refreshKey={activeChat?.messages.length ?? 0}
-          onActiveChange={setStepWorkflowActive}
-        />
-        <FocusPanel
-          key={`focus-sidebar-${activeChatId ?? 'new-chat'}`}
-          chatId={activeChatId}
-          refreshKey={activeChat?.messages.length ?? 0}
-          onActiveChange={setFocusActive}
-        />
-      </RightPanelDock>
-    </div>
   );
 
   const renderMainContent = () => {

@@ -1,3 +1,4 @@
+import { isReasoningEffort } from "../../services/ai/reasoning";
 import JSZip from 'jszip';
 import {
   exists,
@@ -59,6 +60,7 @@ function parseAgentDefinition(text: string): AgentDefinition {
     tools: readStringArray(record, 'tools'),
     toolSelectionConfigured: typeof record.toolSelectionConfigured === 'boolean' ? record.toolSelectionConfigured : undefined,
     extensions: readStringArray(record, 'extensions'),
+    reasoningEffort: isReasoningEffort(record.reasoningEffort) ? record.reasoningEffort : null,
     llm: readString(record, 'llm', 'model', 'LLM') || null,
   };
 }
@@ -202,6 +204,11 @@ export async function saveEditedAgent(current: AvailableAgent, definition: Agent
   if (duplicate) throw new Error(`Another agent named “${duplicate.agentName}” is already installed.`);
 
   const root = await join(await appDataDir(), 'agents');
+  // Package filenames can differ from display names, including on Windows.
+  if (definition.agentName.trim().toLowerCase() === current.agentName.trim().toLowerCase()) {
+    await writeTextFile(current.path, JSON.stringify(definition, null, 2));
+    return;
+  }
   const nextPath = await getAgentPath(definition.agentName);
   const currentDirectory = await dirname(current.path);
   const nextDirectory = await dirname(nextPath);

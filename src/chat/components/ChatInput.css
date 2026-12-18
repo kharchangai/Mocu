@@ -199,13 +199,6 @@
   border-bottom-color: #10b981;
 }
 
-.slash-mention--focus,
-.slash-mention--step {
-  color: #8a4b18;
-  background: rgba(255, 237, 213, 0.68);
-  border-bottom-color: #f59e0b;
-}
-
 .slash-mention--error {
   color: #dc2626;
   background: rgba(254, 226, 226, 0.72);

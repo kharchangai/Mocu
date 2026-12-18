@@ -9,7 +9,8 @@ import {
   exists,
   mkdir,
   readDir,
-  readTextFile,
+  lstat,
+  readFile,
   writeTextFile,
 } from "@tauri-apps/plugin-fs";
 import { dirname, isAbsolute, normalize } from "@tauri-apps/api/path";
@@ -25,6 +26,7 @@ export async function resolveAbsolutePath(
 ): Promise<string> {
   const trimmed = rawPath.trim();
 
+  if (trimmed.includes("\0")) throw new Error("Invalid null byte in path.");
   if (!trimmed) {
     throw new Error("A non-empty file path is required.");
   }
@@ -49,33 +51,54 @@ export function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
-export async function readText(
-  filePath: string,
-): Promise<string> {
-  return readTextFile(filePath);
-}
+const MAX_BYTES = 2 * 1024 * 1024;
+const writing = new Set<string>();
 
-/**
- * Writes text to a file, creating parent directories when needed.
- */
-export async function writeText(
-  filePath: string,
-  content: string,
-): Promise<void> {
-  const parent = await dirname(filePath);
-
-  if (parent && !(await exists(parent))) {
-    await mkdir(parent, { recursive: true });
+export async function readText(filePath: string, signal?: AbortSignal, preserveBom = false): Promise<string> {
+  const info = await lstat(filePath);
+  throwIfAborted(signal);
+  if (!info.isFile || info.isSymlink) throw new Error("Expected a regular file: " + filePath);
+  if (info.size > MAX_BYTES) throw new Error("File exceeds the 2 MiB limit: " + filePath);
+  const bytes = await readFile(filePath);
+  throwIfAborted(signal);
+  if (bytes.length > MAX_BYTES) throw new Error("File exceeds the 2 MiB limit: " + filePath);
+  if (bytes.includes(0)) throw new Error("Binary or UTF-16 file. Use a format-aware reader: " + filePath);
+  try {
+    return new TextDecoder("utf-8", {fatal:true, ignoreBOM:preserveBom}).decode(bytes);
+  } catch {
+    throw new Error("Invalid UTF-8. Check the encoding before editing: " + filePath);
   }
-
-  await writeTextFile(filePath, content);
 }
 
-export type DirectoryEntryInfo = {
-  name: string;
-  path: string;
-  isDirectory: boolean;
-};
+export async function writeText(
+  filePath: string, content: string, signal?: AbortSignal, expected?: string, createOnly = false,
+): Promise<void> {
+  const key = /^[a-z]:/i.test(filePath) ? filePath.toLowerCase() : filePath;
+  if (writing.has(key)) throw new Error("Another write is in progress. Read the file again before editing.");
+  if (content.includes("\0")) throw new Error("Text files cannot contain null bytes.");
+  if (utf8ByteLength(content) > MAX_BYTES) throw new Error("Result exceeds the 2 MiB file limit.");
+  writing.add(key);
+  try {
+    throwIfAborted(signal);
+    if (expected !== undefined) {
+      if (await readText(filePath, signal, true) !== expected)
+        throw new Error("File changed during editing. Read the latest lines and recalculate the edits.");
+    } else {
+      const parent = await dirname(filePath);
+      if (parent && !(await exists(parent))) {
+        throwIfAborted(signal);
+        await mkdir(parent, {recursive:true});
+      }
+    }
+    throwIfAborted(signal);
+    if (createOnly) await writeTextFile(filePath,content,{createNew:true});
+    else await writeTextFile(filePath,content);
+  } finally {
+    writing.delete(key);
+  }
+}
+
+export type DirectoryEntryInfo = { name:string; path:string; isDirectory:boolean };
 
 /**
  * Lists one directory level (non-recursive).
@@ -116,6 +139,7 @@ const SKIPPED_DIRECTORIES = new Set([
 export async function* walkFiles(
   rootPath: string,
   signal?: AbortSignal,
+  skipped?: () => void,
 ): AsyncGenerator<{ path: string; name: string }> {
   const stack: string[] = [rootPath];
 
@@ -127,7 +151,10 @@ export async function* walkFiles(
     let entries: Awaited<ReturnType<typeof readDir>>;
     try {
       entries = await readDir(directory);
-    } catch {
+    } catch (error) {
+      throwIfAborted(signal);
+      if (directory === rootPath) throw error;
+      skipped?.();
       continue;
     }
 

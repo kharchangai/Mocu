@@ -45,6 +45,7 @@ const MAX_TOOLS_PER_AGENT = 24;
  * One installed extension command exposed as an agent tool.
  */
 export interface ExtensionToolEntry {
+  extensionName?: string;
   /** Tool name as exposed to the model (e.g. extension_pi_node_ask). */
   name: string;
 
@@ -181,25 +182,6 @@ export const loadExtensionAgentTools =
   async (
     selectedExtensionIds: string[] = [],
   ): Promise<ExtensionAgentToolSet> => {
-    let installed: InstalledExtension[] = [];
-
-    try {
-      installed = await scanInstalledExtensions();
-    } catch (error) {
-      console.error(
-        "[Extension Tools] Failed to scan installed extensions:",
-        error,
-      );
-
-      return {
-        tools: [],
-        entries: [],
-        registerAll: () => undefined,
-        prompt: "",
-        missingExtensions: [],
-      };
-    }
-
     /*
      * Restrict the tool set to explicitly selected extensions and track
      * selected extension IDs that are not installed.
@@ -216,6 +198,25 @@ export const loadExtensionAgentTools =
      * extension processes just because they happen to exist on disk.
      */
     if (requestedIds.length === 0) {
+      return {
+        tools: [],
+        entries: [],
+        registerAll: () => undefined,
+        prompt: "",
+        missingExtensions: [],
+      };
+    }
+
+    let installed: InstalledExtension[] = [];
+
+    try {
+      installed = await scanInstalledExtensions();
+    } catch (error) {
+      console.error(
+        "[Extension Tools] Failed to scan installed extensions:",
+        error,
+      );
+
       return {
         tools: [],
         entries: [],
@@ -417,6 +418,7 @@ export const loadExtensionAgentTools =
         );
 
         entries.push({
+          extensionName: extension.manifest.name,
           name: toolName,
           description,
         });

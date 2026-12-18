@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
-type MentionCommand = 'skill' | 'extension' | 'agent' | 'mcp';
-type MentionCommandType = MentionCommand | 'focus' | 'step' | 'error';
+type MentionCommand = 'skill' | 'extension' | 'agent' | 'mcp' | 'system';
+type MentionCommandType = MentionCommand | 'error';
 
 export type MentionResourceNames = Partial<
   Record<MentionCommand, string[]>
@@ -53,11 +53,7 @@ export function SlashMentionText({
             ? 'agent'
             : command === 'mcp'
               ? 'mcp'
-              : command === 'focus'
-                ? 'focus'
-                : command === 'step'
-                  ? 'step'
-                  : 'error';
+              : command === 'system' ? 'system' : 'error';
 
     const commandText = `/${match[1]}`;
     const commandEnd = matchStart + commandText.length;
@@ -73,8 +69,6 @@ export function SlashMentionText({
 
     if (
       commandType !== 'error' &&
-      commandType !== 'focus' &&
-      commandType !== 'step' &&
       whitespace
     ) {
       const candidates = [...(resourceNames[commandType] ?? [])]

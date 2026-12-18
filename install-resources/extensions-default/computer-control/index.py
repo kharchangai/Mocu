@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import ctypes
 import os
-import random
+
 import subprocess
 import sys
 import time
 import unicodedata
-import base64
+
 from ctypes import wintypes
 from typing import Any
 
@@ -30,75 +30,11 @@ if _VENDOR_DIR not in sys.path:
     sys.path.insert(0, _VENDOR_DIR)
 from mocu_extension_sdk import create_extension
 
+from feedback import pulse
+
 extension = create_extension()
 
 _SCREEN_COORDINATE_AGENT_NAME = "Screen Coordinate Finder"
-
-_SCREEN_ICON_SVG = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
-    '<rect x="7" y="10" width="50" height="36" rx="6" fill="#eef5ff" stroke="#4d83c3" stroke-width="4"/>'
-    '<path d="M24 54h16M32 46v8" fill="none" stroke="#4d83c3" stroke-width="4" stroke-linecap="round"/>'
-    '<circle cx="49" cy="18" r="7" fill="#4caa78" stroke="white" stroke-width="3"/>'
-    '</svg>'
-)
-_SCREEN_ICON_DATA_URL = "data:image/svg+xml;base64," + base64.b64encode(_SCREEN_ICON_SVG.encode("utf-8")).decode("ascii")
-_MOUSE_NOTICE_UNTIL = 0.0
-
-
-def _show_desktop_status(kind: str) -> None:
-    """Show a temporary status toast via Mocu's desktop notification API."""
-    global _MOUSE_NOTICE_UNTIL
-    if kind == "mouse" and time.monotonic() < _MOUSE_NOTICE_UNTIL:
-        return
-    if kind == "screenshot":
-        options = {
-            "icon": _SCREEN_ICON_DATA_URL,
-            "css": (
-                "html,body{width:100%;height:100%;margin:0;padding:0;overflow:hidden}"
-                ".notice{width:100%;height:100%;min-height:0;display:grid;place-items:center;"
-                "padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}"
-                ".brand{display:grid;width:100%;height:100%;place-items:center;gap:0}"
-                ".icon{display:block;width:32px;height:32px;object-fit:contain;border-radius:0}"
-                ".brand>div{display:none}"
-            ),
-            "position": "bottom-center",
-            "width": 48,
-            "height": 48,
-            "durationMs": 10_000,
-        }
-    elif kind == "mouse":
-        options = {
-            "title": "Computer control is using the mouse",
-            "body": "Please avoid interacting with the application until the agent is done.",
-            "html": (
-                '<main style="display:flex;align-items:center;gap:13px;width:100%;height:100%;min-height:0;'
-                'overflow:hidden;padding:16px 18px;box-sizing:border-box;border:1px solid #e4e7ec;'
-                'border-radius:18px;background:linear-gradient(145deg,#fff,#f4f7fb);color:#202938;'
-                'font:13px Segoe UI,Arial,sans-serif;box-shadow:0 12px 34px #10182824">'
-                '<span style="display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;'
-                'border-radius:13px;background:#edf3fb;color:#4275ad">'
-                '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" '
-                'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
-                '<path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="5"/>'
-                '<circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/></svg></span>'
-                '<span><strong style="display:block;margin-bottom:5px;font-size:14px">Agent is using the mouse</strong>'
-                '<span style="color:#667085;line-height:1.45">Please avoid interacting with the app while it works.</span></span></main>'
-            ),
-            "css": "html,body{width:100%;height:100%;margin:0;padding:0;overflow:hidden}",
-            "position": "bottom-center",
-            "width": 360,
-            "height": 120,
-            "durationMs": 5_000,
-        }
-    else:
-        return
-    try:
-        extension.notifications.show(**options)
-        if kind == "mouse":
-            _MOUSE_NOTICE_UNTIL = time.monotonic() + 3.5
-    except Exception as error:
-        sys.stderr.write(f"[Computer Control] Could not show desktop notice: {error}\n")
-
 
 def _find_screen_coordinate_agent() -> dict[str, str]:
     agents = extension.agents.list()
@@ -306,7 +242,7 @@ def _enumerate_visible_windows() -> list[dict[str, Any]]:
         if size<=0:return True
         title=ctypes.create_unicode_buffer(size+1)
         if user.GetWindowTextW(hwnd,title,len(title)):
-            pid=wintypes.DWORD();user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid));windows.append({"hwnd":int(hwnd),"pid":pid.value,"title":title.value.strip()})
+            pid=wintypes.DWORD();user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid));windows.append({"hwnd":ctypes.cast(hwnd, ctypes.c_void_p).value,"pid":pid.value,"title":title.value.strip()})
         return True
     callback=proc(collect);user.EnumWindows.argtypes=[proc,wintypes.LPARAM];user.EnumWindows.restype=wintypes.BOOL
     if not user.EnumWindows(callback,0):raise ctypes.WinError(ctypes.get_last_error())
@@ -329,6 +265,7 @@ def _mouse_event(dx:int=0,dy:int=0,data:int=0,flags:int=0)->_INPUT:
     event=_INPUT();event.type=0;event.payload.mi=_MOUSEINPUT(dx,dy,data&0xffffffff,flags,0,0);return event
 
 def _keyboard_event(vk:int,flags:int=0,scan:int=0)->_INPUT:
+    if vk in {33,34,35,36,37,38,39,40,44,45,46,91,92,93,144}: flags |= 1
     event=_INPUT();event.type=1;event.payload.ki=_KEYBDINPUT(vk,scan,flags,0,0);return event
 
 
@@ -363,28 +300,14 @@ def _mouse_move_event(x:Any,y:Any)->tuple[_INPUT,tuple[int,int]]:
     _enable_physical_dpi_awareness();user=ctypes.WinDLL("user32",use_last_error=True);user.GetSystemMetrics.argtypes=[ctypes.c_int];user.GetSystemMetrics.restype=ctypes.c_int
     left,top=user.GetSystemMetrics(76),user.GetSystemMetrics(77);width,height=user.GetSystemMetrics(78),user.GetSystemMetrics(79)
     if width<=0 or height<=0 or not(left<=x<left+width and top<=y<top+height):raise ValueError(f"Physical-pixel coordinates must be inside virtual desktop ({left},{top}) to ({left+width-1},{top+height-1}).")
-    ax=round((x-left)*65535/max(width-1,1));ay=round((y-top)*65535/max(height-1,1))
+    ax=((x-left)*65536+32768)//width;ay=((y-top)*65536+32768)//height
     return _mouse_event(ax,ay,flags=0x0001|0x8000|0x4000),(x,y)
 
-class _POINT(ctypes.Structure):_fields_=[("x",wintypes.LONG),("y",wintypes.LONG)]
-
-def _move_pointer_smoothly(x:Any,y:Any)->tuple[int,int]:
-    _mouse_move_event(x,y);target=(x,y);user=ctypes.WinDLL("user32",use_last_error=True)
-    user.GetCursorPos.argtypes=[ctypes.POINTER(_POINT)];user.GetCursorPos.restype=wintypes.BOOL;user.GetSystemMetrics.argtypes=[ctypes.c_int];user.GetSystemMetrics.restype=ctypes.c_int
-    left,top=user.GetSystemMetrics(76),user.GetSystemMetrics(77);right=left+user.GetSystemMetrics(78)-1;bottom=top+user.GetSystemMetrics(79)-1
-    start=_POINT()
-    if not user.GetCursorPos(ctypes.byref(start)):raise ctypes.WinError(ctypes.get_last_error())
-    sx,sy=start.x,start.y;distance=((x-sx)**2+(y-sy)**2)**0.5
-    if distance<1:return target
-    steps=max(12,min(80,int(distance/12)));duration=min(1.4,0.25+distance/1600);px,py=-(y-sy)/distance,(x-sx)/distance;curve=random.uniform(-1,1)*min(24,distance*0.06)
-    c1=(sx+(x-sx)*0.28+px*curve,sy+(y-sy)*0.28+py*curve);c2=(sx+(x-sx)*0.72+px*curve*random.uniform(0.4,1.2),sy+(y-sy)*0.72+py*curve*random.uniform(0.4,1.2))
-    for step in range(1,steps+1):
-        t=step/steps;e=t*t*(3-2*t);inv=1-e
-        if step==steps:mx,my=target
-        else:mx=round(inv**3*sx+3*inv**2*e*c1[0]+3*inv*e**2*c2[0]+e**3*x);my=round(inv**3*sy+3*inv**2*e*c1[1]+3*inv*e**2*c2[1]+e**3*y)
-        event,_=_mouse_move_event(max(left,min(right,mx)),max(top,min(bottom,my)));_send_desktop_inputs([event])
-        if step<steps:time.sleep(duration/steps*random.uniform(0.8,1.2))
+def _move_pointer(x, y):
+    event, target = _mouse_move_event(x, y)
+    _send_desktop_inputs([event])
     return target
+
 
 def _resolve_virtual_key(key:Any)->int:
     if not isinstance(key,str) or not key.strip():raise ValueError("Provide a key name, such as Enter, Escape, A, or F5.")
@@ -395,6 +318,43 @@ def _resolve_virtual_key(key:Any)->int:
     if name.startswith("f") and name[1:].isdigit() and 1<=int(name[1:])<=24:return 0x70+int(name[1:])-1
     raise ValueError(f"Unsupported key name {key!r}. Use a named key, A-Z, 0-9, or F1-F24.")
 
+def _select_windows(matches, payload):
+    if isinstance(payload, dict) and "hwnd" in payload:
+        handle = payload["hwnd"]
+        if type(handle) is not int or handle <= 0:
+            raise ValueError("hwnd must be a positive integer from get_app_window_state.")
+        return [w for w in matches if w["hwnd"] == handle]
+    return matches
+
+
+def _foreground():
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    user.GetForegroundWindow.restype = wintypes.HWND
+    return user.GetForegroundWindow()
+
+
+def _guard(payload, pointer=False):
+    expected = payload.get("hwnd")
+    if "hwnd" in payload and (type(expected) is not int or expected <= 0 or _foreground() != expected):
+        raise RuntimeError("Target is not foreground. Inspect window state before retrying.")
+    if not pointer:
+        return
+    _enable_physical_dpi_awareness()
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    point = wintypes.POINT()
+    if not user.GetCursorPos(ctypes.byref(point)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    if "x" in payload and (point.x, point.y) != (payload["x"], payload["y"]):
+        raise RuntimeError("Cursor moved away from target. Inspect the screen again.")
+    if expected:
+        user.WindowFromPoint.argtypes = [wintypes.POINT]
+        user.WindowFromPoint.restype = wintypes.HWND
+        user.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+        user.GetAncestor.restype = wintypes.HWND
+        if user.GetAncestor(user.WindowFromPoint(point), 2) != expected:
+            raise RuntimeError("Pointer is outside the target or covered by another window.")
+
+
 @extension.command("desktop_input")
 def desktop_input(input:Any,context:dict[str,Any],config:dict[str,Any])->dict[str,Any]:
     """Control desktop mouse/keyboard. Scroll: vertical positive delta=up, negative=down; use -120..-1200 over page content and repeat with screenshot checks to reach bottom. Coordinates are optional as a pair; otherwise current pointer is used."""
@@ -403,10 +363,12 @@ def desktop_input(input:Any,context:dict[str,Any],config:dict[str,Any])->dict[st
     if not isinstance(action,str) or action.strip().casefold() not in {"move","click","scroll","press_key","hotkey","type_text"}:raise ValueError("Action must be move, click, scroll, press_key, hotkey, or type_text.")
     action=action.strip().casefold()
     if sys.platform!="win32":return {"supported":False,"success":False,"action":action,"message":"Desktop mouse and keyboard input is supported on Windows only."}
-    if action in {"move", "click", "scroll"}:
-        _show_desktop_status("mouse")
+    _guard(input)
+    pulse(pointer=action in {"move", "click", "scroll"})
     if action=="move":
-        pos=_move_pointer_smoothly(input.get("x"),input.get("y"));return {"supported":True,"success":True,"action":action,"position":{"x":pos[0],"y":pos[1]},"message":f"Moved pointer to physical pixels ({pos[0]}, {pos[1]})."}
+        pos=_move_pointer(input.get("x"),input.get("y"))
+        _guard(input, True)
+        return {"supported":True,"success":True,"action":action,"position":{"x":pos[0],"y":pos[1]},"message":f"Moved pointer to physical pixels ({pos[0]}, {pos[1]})."}
     if action=="click":
         button=input.get("button","left");flags={"left":(2,4),"right":(8,16),"middle":(32,64)}
         if not isinstance(button,str) or button.strip().casefold() not in flags:raise ValueError("button must be left, right, or middle.")
@@ -415,11 +377,12 @@ def desktop_input(input:Any,context:dict[str,Any],config:dict[str,Any])->dict[st
         pos=None
         if "x" in input or "y" in input:
             if "x" not in input or "y" not in input:raise ValueError("Provide both x and y before clicking.")
-            pos=_move_pointer_smoothly(input["x"],input["y"]);time.sleep(random.uniform(0.08,0.18))
+            pos=_move_pointer(input["x"],input["y"])
         down,up=flags[button]
         for i in range(count):
-            _send_desktop_inputs([_mouse_event(flags=down)]);time.sleep(random.uniform(0.055,0.12));_send_desktop_inputs([_mouse_event(flags=up)])
-            if i+1<count:time.sleep(random.uniform(0.09,0.17))
+            _guard(input, True)
+            _send_desktop_inputs([_mouse_event(flags=down), _mouse_event(flags=up)])
+            if i+1<count:time.sleep(.04)
         result={"supported":True,"success":True,"action":action,"button":button,"count":count,"message":f"Clicked {button} button {count} time(s)."}
         if pos:result["position"]={"x":pos[0],"y":pos[1]}
         return result
@@ -430,7 +393,8 @@ def desktop_input(input:Any,context:dict[str,Any],config:dict[str,Any])->dict[st
         pos=None
         if "x" in input or "y" in input:
             if "x" not in input or "y" not in input:raise ValueError("Provide both x and y before scrolling.")
-            pos=_move_pointer_smoothly(input["x"],input["y"])
+            pos=_move_pointer(input["x"],input["y"])
+        _guard(input, True)
         _send_desktop_inputs([_mouse_event(data=delta,flags=0x0800 if direction.strip().casefold()=="vertical" else 0x1000)])
         result={"supported":True,"success":True,"action":action,"direction":direction.strip().casefold(),"delta":delta,"message":f"Scrolled {direction.strip().casefold()} by {delta} wheel units."}
         if pos:result["position"]={"x":pos[0],"y":pos[1]}
@@ -461,11 +425,16 @@ def _png_chunk(kind:bytes,data:bytes)->bytes:
 def _write_png(path:str,width:int,height:int,bgra:bytes)->None:
     import struct,zlib
     if width<=0 or height<=0 or len(bgra)!=width*height*4:raise ValueError("Captured window image has invalid dimensions or pixel data.")
-    raw=bytearray();stride=width*4
+    stride = width * 3 + 1
+    raw = bytearray(height * stride)
     for y in range(height):
-        raw.append(0);row=bgra[y*stride:(y+1)*stride]
-        for x in range(width):p=x*4;raw.extend((row[p+2],row[p+1],row[p]))
-    data=b"\x89PNG\r\n\x1a\n"+_png_chunk(b"IHDR",struct.pack(">IIBBBBB",width,height,8,2,0,0,0))+_png_chunk(b"IDAT",zlib.compress(bytes(raw)))+_png_chunk(b"IEND",b"")
+        start = y * stride + 1
+        end = start + width * 3
+        row = bgra[y * width * 4:(y + 1) * width * 4]
+        raw[start:end:3] = row[2::4]
+        raw[start+1:end:3] = row[1::4]
+        raw[start+2:end:3] = row[::4]
+    data=b"\x89PNG\r\n\x1a\n"+_png_chunk(b"IHDR",struct.pack(">IIBBBBB",width,height,8,2,0,0,0))+_png_chunk(b"IDAT",zlib.compress(raw, 1))+_png_chunk(b"IEND",b"")
     with open(path,"xb") as f:f.write(data)
 
 def _set_physical_pixel_dpi_context(user:Any)->tuple[Any,Any]|None:
@@ -616,14 +585,15 @@ def _find_application_launch_targets(app:str)->list[str]:
 
 @extension.command("control_app")
 def control_app(input:Any,context:dict[str,Any],config:dict[str,Any])->dict[str,Any]:
-    """Open, minimize, maximize, or gracefully close a Windows application."""
+    """Open, focus, restore, minimize, maximize, or gracefully close a Windows application."""
     if not isinstance(input,dict):raise ValueError("Provide an object with an action and application name.")
     action=input.get("action")or input.get("operation");app=input.get("name")or input.get("program")or input.get("app")
-    if not isinstance(action,str)or action.strip().casefold()not in{"open","minimize","maximize","close"}:raise ValueError("Action must be open, minimize, maximize, or close.")
+    if not isinstance(action,str)or action.strip().casefold()not in{"open","focus","restore","minimize","maximize","close"}:raise ValueError("Action must be open, focus, restore, minimize, maximize, or close.")
     action=action.strip().casefold()
     if not isinstance(app,str)or not app.strip():raise ValueError("Provide an application name.")
     app=app.strip()
     if sys.platform!="win32":return{"supported":False,"action":action,"query":app,"message":"This command is supported on Windows only."}
+    pulse()
     if action=="open":
         tried=set();last=0
         for target in (([app] if os.path.exists(app) else []) + _find_application_launch_targets(app)[:2] + [app]):
@@ -635,9 +605,26 @@ def control_app(input:Any,context:dict[str,Any],config:dict[str,Any])->dict[str,
         raise OSError(f"Could not open {app!r} (ShellExecute code {last}).")
     query=_normalize(app)
     if not query:raise ValueError("Application name must contain searchable characters.")
-    matches=_find_matching_window_targets(query)
+    matches=_select_windows(_find_matching_window_targets(query), input)
     if not matches:return{"supported":True,"action":action,"query":app,"success":False,"matches":[],"message":f"No visible application window matching {app!r} was found."}
+    if len(matches) > 1: raise ValueError("Multiple windows matched. Specify hwnd from get_app_window_state.")
     target=matches[0];user=ctypes.WinDLL("user32",use_last_error=True);hwnd=wintypes.HWND(target["hwnd"])
+    if action in {"focus", "restore"}:
+        user.IsIconic.argtypes = [wintypes.HWND]
+        user.ShowWindowAsync.argtypes = [wintypes.HWND, ctypes.c_int]
+        user.SetForegroundWindow.argtypes = [wintypes.HWND]
+        if user.IsIconic(hwnd) or action == "restore":
+            user.ShowWindowAsync(hwnd, 9)
+            deadline = time.monotonic() + 1
+            while user.IsIconic(hwnd) and time.monotonic() < deadline:
+                time.sleep(.03)
+        user.SetForegroundWindow(hwnd)
+        deadline = time.monotonic() + .6
+        while _foreground() != target["hwnd"] and time.monotonic() < deadline:
+            time.sleep(.03)
+        focused = _foreground() == target["hwnd"] and not user.IsIconic(hwnd)
+        return {"supported": True, "action": action, "success": focused, "selectedWindow": target,
+                "message": "Foreground confirmed." if focused else "Windows did not grant focus. Do not send input."}
     if action in{"minimize","maximize"}:
         user.IsWindow.argtypes=[wintypes.HWND];user.IsWindow.restype=wintypes.BOOL
         if not user.IsWindow(hwnd):raise OSError("Selected window no longer exists.")
@@ -712,7 +699,7 @@ def get_app_window_state(input: Any, context: dict[str, Any], config: dict[str, 
             info.cbSize = ctypes.sizeof(MONITORINFO)
             if not user.GetMonitorInfoW(monitor, ctypes.byref(info)):
                 raise ctypes.WinError(ctypes.get_last_error())
-            is_foreground = int(hwnd or 0) == int(foreground or 0)
+            is_foreground = target["hwnd"] == foreground
 
             def bounds(rect: RECT) -> dict[str, int]:
                 return {"left": rect.left, "top": rect.top,
@@ -748,10 +735,10 @@ def screenshot_app(input:Any,context:dict[str,Any],config:dict[str,Any])->dict[s
     if sys.platform!="win32":return{"supported":False,"query":app,"success":False,"message":"Screenshot capture is supported on Windows only."}
     query=_normalize(app)
     if not query:raise ValueError("Application name must contain searchable characters.")
-    targets=_find_matching_window_targets(query)
+    targets=_select_windows(_find_matching_window_targets(query), input)
     if not targets:return{"supported":True,"query":app,"success":False,"matches":[],"message":f"No visible application window matching {app!r} was found."}
     target=targets[0];destination=_screenshot_path(path);user=ctypes.WinDLL("user32",use_last_error=True);hwnd=wintypes.HWND(target["hwnd"])
-    _show_desktop_status("screenshot")
+    pulse()
     user.IsIconic.argtypes=[wintypes.HWND];user.IsIconic.restype=wintypes.BOOL;user.ShowWindowAsync.argtypes=[wintypes.HWND,ctypes.c_int];was_minimized=bool(user.IsIconic(hwnd))
     if was_minimized:
         user.ShowWindowAsync(hwnd,9);deadline=time.monotonic()+3

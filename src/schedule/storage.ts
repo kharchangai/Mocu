@@ -109,6 +109,8 @@ function normalizeItem(
     time: item.time,
     agentName: item.agentName?.trim() || undefined,
     systemId: item.systemId?.trim() || undefined,
+    extensionId: item.extensionId?.trim() || undefined,
+    commandId: item.commandId?.trim() || undefined,
     agentInput: item.agentInput?.trim() || undefined,
     reminderText: item.reminderText?.trim() || undefined,
     allowParallel: item.allowParallel === true,

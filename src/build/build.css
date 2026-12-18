@@ -376,3 +376,59 @@
   .build-workshop-body { grid-template-columns:minmax(0,1fr); grid-template-rows:480px auto; overflow:auto; }
   .build-workshop-body > .studio-preview { height:auto; overflow:visible; }
 }
+
+.studio-preview .studio-option { padding:10px 0; border-bottom:1px solid #e8eee9; cursor:pointer; }
+.studio-preview .studio-option small { margin-left:19px; font-weight:400; }
+
+.build-scroll, .build-scroll * { user-select:none; -webkit-user-select:none; -webkit-user-drag:none; }
+.build-scroll { overflow:clip; }
+.build-card-body > * { pointer-events:none; }
+.build-card[data-moving=true] { z-index:5; box-shadow:0 10px 24px #18382926; }
+.build-page .build-port::after { content:''; position:absolute; inset:-7px; border-radius:50%; }
+.build-page .build-port.is-active { background:var(--build-data); box-shadow:0 0 0 6px #36746236; }
+.build-page .build-port-capability.is-active { background:var(--build-capability); box-shadow:0 0 0 6px #7960aa36; }
+
+/* Build canvas connections */
+.build-page .build-card-body { height:76px; padding:6px 14px; border-radius:14px 14px 0 0; }
+.build-card { --port:#257866; }
+.build-card-condition { background:linear-gradient(#f2f8ff,white 80px); border-color:#c1d3eb; }
+.build-card-condition .build-card-body svg { color:#405fc2; }
+.build-card[data-state=skipped] { opacity:.62; border-style:dashed; }
+.build-inline-rule { position:absolute; inset:76px 12px auto; display:grid; gap:4px; min-width:0; border:0; padding:0; margin:0; }
+.build-page .build-inline-rule :is(input,select) { font-size:11px; height:27px; padding:3px 6px; background:#f7f9f8; border-color:#e3e9e6; }
+.build-inline-rule small { text-align:center; font-size:10px; }
+.build-card :is(input,textarea) { user-select:text; -webkit-user-select:text; cursor:text; }
+.build-socket.call { --port:#3964bc; }
+.build-socket.capability { --port:var(--build-capability); }
+.build-socket[data-branch=no] { --port:#b65a34; }
+.build-wire[data-branch=no] { stroke:#bf7148; }
+.build-wire-call { stroke:#416ac7; stroke-dasharray:9 3 2 3; }
+.build-wire-legend span:nth-child(3)::before { border-color:#416ac7; border-top-style:dashed; }
+.build-card .build-socket .build-port { border-color:var(--port); width:15px; height:15px; }
+.build-card .build-socket .build-port::after { inset:-5px; }
+.build-card .linked .build-port { background:var(--port); box-shadow:inset 0 0 0 2px white; }
+.build-page .build-socket-label { position:absolute; transform:translateY(-50%); display:block; font-size:11px; font-weight:550; color:var(--port); background:transparent; max-width:94px; border:0; padding:4px 6px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.build-socket-label.left { left:9px; }
+.build-socket-label.right { right:9px; }
+.build-page .linked .build-socket-label { background:color-mix(in srgb,var(--port) 8%, white); }
+.build-page .build-link-pop { position:absolute; top:40px; left:-6px; width:236px; box-sizing:border-box; z-index:12; display:grid; gap:8px; padding:14px; background:white; border:1px solid #d5e0dc; border-radius:15px; box-shadow:0 12px 40px #19352824; font-size:12px; }
+.build-link-pop label { display:block; color:#465850; font-size:11px; }
+.build-link-pop > div { display:flex; justify-content:space-between; }
+.build-page .build-link-pop button:last-child { background:#196853; color:white; }
+.build-page .build-link-pop button:first-child { color:#aa3c36; }
+
+.build-page .build-args { position:absolute; left:9px; top:4px; color:#526a63; background:transparent; padding:2px; border:none; }
+.build-page .build-arrange { position:absolute; right:86px; bottom:12px; z-index:3; }
+.build-page .build-card-body { padding-top:18px; }
+.build-card-body > span { padding-top:0; }
+.build-page .build-card-body strong { margin:1px 0; }
+.build-card .build-link-pop textarea { min-height:86px; }
+
+.build-card-decision { background:linear-gradient(#f4f1ff,white 84px); border-color:#cfc5ec; --port:#7453af; }
+.build-card-decision .build-card-body svg { color:#7453af; }
+.build-page .build-decision textarea { height:46px; min-height:46px; resize:none; padding:5px; font-size:11px; }
+.build-decision > div { display:grid; grid-template-columns:16px 1fr 22px; align-items:center; gap:3px; height:27px; color:#614798; font-size:11px; }
+.build-page .build-decision button { padding:2px 4px; justify-content:center; height:24px; font-size:11px; color:#634893; }
+.build-decision label { font-size:11px; line-height:17px; }
+.build-decision small { white-space:nowrap; }
+.build-decision input { accent-color:#7453af; }

@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { FileToolRecovery, isFileToolError } from "./file-tool-recovery";
 import { ToolExecutor } from "./tool-executor";
 import { FILE_TOOLS_SYSTEM_PROMPT } from "../tools/filesystem/prompt";
-import { shortToolDescription } from "./tool-summaries";
 
 const args = { path: "E:\\project\\file.ts", edits: [{ startLine: 8, endLine: 7, text: "new" }] };
 
@@ -122,12 +121,10 @@ describe("file tool recovery", () => {
     expect(execute).toHaveBeenCalledOnce();
   });
 
-  it("keeps the prompt compact and permits terminal fallback in specialist summaries", () => {
+  it("keeps the prompt compact and permits terminal fallback", () => {
     expect(FILE_TOOLS_SYSTEM_PROMPT.length).toBeLessThan(1700);
     expect(FILE_TOOLS_SYSTEM_PROMPT).toContain("AFTER");
     expect(FILE_TOOLS_SYSTEM_PROMPT).toContain("never repeat");
     expect(FILE_TOOLS_SYSTEM_PROMPT).toContain("terminal_executor");
-    expect(shortToolDescription("terminal_executor")).not.toContain("Do NOT use");
-    expect(shortToolDescription("terminal_executor")).toContain("verify the diff");
   });
 });

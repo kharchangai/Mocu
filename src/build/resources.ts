@@ -1,3 +1,5 @@
+import type { GatewayReasoningEffort } from '../services/ai/reasoning';
+import { selectCapabilities, type Selection } from './agent-capabilities';
 import { appDataDir, dirname, join } from '@tauri-apps/api/path';
 import { exists, lstat, mkdir, readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
 import { listAvailableAgents } from '../chat/agent/agent-loader';
@@ -14,7 +16,7 @@ export async function loadCatalog() {
   return { agents, skills, extensions, servers };
 }
 
-export type ResourceDraft = { description: string; content: string; commands?: ExtensionCommand[]; model?: string };
+export type ResourceDraft = Selection & { description: string; content: string; commands?: ExtensionCommand[]; model?: string; reasoningEffort?: GatewayReasoningEffort | null };
 
 export async function createResource(kind: 'agent' | 'skill' | 'extension', title: string, draft?: ResourceDraft) {
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
@@ -23,11 +25,12 @@ export async function createResource(kind: 'agent' | 'skill' | 'extension', titl
   const folder = await join(root, kind === 'agent' ? 'agents' : kind === 'skill' ? 'skills' : 'extensions', kind === 'extension' ? `com.mocu.${slug}` : slug);
   if (await exists(folder)) throw new Error('A resource with that name already exists.');
   if (kind === 'agent' && (await listAvailableAgents()).some((agent) => agent.agentName.toLowerCase() === title.toLowerCase())) throw new Error('An agent with that name already exists.');
+  const selected = kind === 'agent' && draft ? selectCapabilities(draft, await loadCatalog(), title) : {};
   await mkdir(folder, { recursive: true });
   if (kind === 'agent') {
     await writeTextFile(await join(folder, `${slug}.json`), JSON.stringify({
       agentName: title, description: draft?.description ?? '', mainInstruction: draft?.content || 'Describe what this agent should do with the input and what it should return.',
-      agents: [], extensions: [], skills: [], tools: [], toolSelectionConfigured: true, llm: draft?.model || null,
+      agents: [], extensions: [], skills: [], tools: [], ...selected, toolSelectionConfigured: true, llm: draft?.model || null, reasoningEffort:draft?.reasoningEffort ?? null,
     }, null, 2));
     return title;
   }

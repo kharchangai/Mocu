@@ -288,60 +288,50 @@
     .markdown-book-position { min-width:95px; color:var(--md-muted); font-size:11px; text-align:center; font-variant-numeric:tabular-nums; }
     @media(max-width:680px) { .shell.markdown-reading .reader-body { padding:16px 10px 20px; } .markdown-document { padding:24px 19px; line-height:1.82; } .reader-theme { max-width:94px; } }
 
-    /* Keep Markdown controls quiet and leave more room for the text. */
-    .shell.markdown-reading .reader-head { min-height:46px; padding:6px 14px; gap:12px; border-bottom-color:var(--md-line); }
-    .shell.markdown-reading .doc-info { gap:2px; }
-    .shell.markdown-reading .doc-name { font-size:12px; }
-    .shell.markdown-reading .doc-meta { font-size:10px; }
-    .shell.markdown-reading .reader-actions { gap:4px; }
-    .shell.markdown-reading .reader-actions .button { min-height:28px; padding:0 8px; border-color:transparent; border-radius:7px; background:transparent; font-size:11px; font-weight:550; }
-    .shell.markdown-reading .reader-actions .button:hover:not(:disabled),.shell.markdown-reading .markdown-book-foot .button:hover:not(:disabled) { background:var(--md-soft); }
-    .shell.markdown-reading .reader-theme { height:28px; border-color:transparent; border-radius:7px; background:transparent; }
-    .shell.markdown-reading .reader-body { padding:clamp(14px,3vh,30px) 20px 18px; }
-    .shell.markdown-reading .markdown-document { border-color:transparent; box-shadow:none; }
-    .shell.markdown-reading .markdown-book-foot { min-height:42px; gap:10px; padding:5px 12px; }
-    .shell.markdown-reading .markdown-book-foot .button { min-height:29px; padding:0 9px; border-color:transparent; border-radius:7px; background:transparent; font-size:11px; font-weight:550; }
-    .shell.markdown-reading .markdown-book-position { min-width:72px; font-size:10px; }
-    @media(max-width:680px) {
-      .shell.markdown-reading .reader-head { padding:6px 10px; overflow-x:auto; scrollbar-width:none; }
-      .shell.markdown-reading .reader-head::-webkit-scrollbar { display:none; }
-      .shell.markdown-reading .doc-info { flex:0 0 auto; max-width:32vw; }
-      .shell.markdown-reading .doc-name { max-width:100%; }
-      .shell.markdown-reading .reader-actions { flex:0 0 auto; }
-      .shell.markdown-reading .reader-body { padding:14px 10px 16px; }
-      .shell.markdown-reading .markdown-book-foot { min-height:40px; }
-    }
-
-    /* Compact folder navigation floats at the lower-right and does not reserve a full footer row. */
-    .shell.markdown-reading .reader-body { padding-bottom:64px; }
-    .shell.markdown-reading .markdown-book-foot { position:absolute; z-index:4; right:12px; bottom:12px; left:auto; width:max-content; min-height:0; gap:3px; padding:3px; border:1px solid var(--md-line); border-radius:9px; background:color-mix(in srgb,var(--md-paper) 94%,transparent); box-shadow:0 2px 10px #15151514; pointer-events:auto; backdrop-filter:blur(10px); }
-    .shell.markdown-reading .markdown-book-foot .button { width:26px; height:26px; min-height:26px; padding:0; display:grid; place-items:center; border:0; border-radius:6px; font-size:0; }
-    .shell.markdown-reading .markdown-book-foot .button svg { width:13px; height:13px; }
-    .shell.markdown-reading .markdown-book-position { min-width:48px; font-size:10px; }
-    @media(max-width:680px) { .shell.markdown-reading .markdown-book-foot { right:8px; bottom:8px; } .shell.markdown-reading .reader-body { padding-bottom:58px; } }
-
-    /* Match PDF's small floating tool islands and keep the reading canvas unobstructed. */
-    .shell.markdown-reading .reader-head { position:absolute; z-index:4; top:12px; right:12px; left:12px; min-height:0; padding:0; justify-content:space-between; gap:10px; border:0; background:transparent; pointer-events:none; }
-    .shell.markdown-reading .doc-info,.shell.markdown-reading .reader-actions { pointer-events:auto; padding:4px; border:1px solid var(--md-line); border-radius:10px; background:color-mix(in srgb,var(--md-paper) 95%,transparent); box-shadow:0 3px 14px #15151512; backdrop-filter:blur(10px); }
-    .shell.markdown-reading .doc-info { max-width:min(30vw,300px); }
-    .shell.markdown-reading .reader-actions { gap:2px; }
-    .shell.markdown-reading .reader-actions .button { width:auto; min-width:27px; min-height:27px; padding:0 6px; border:0; border-radius:6px; font-size:10px; }
-    .shell.markdown-reading .reader-actions .button svg { width:14px; height:14px; }
-    .shell.markdown-reading .reader-theme { width:76px; max-width:76px; height:27px; padding:0 4px; font-size:10px; }
-    .shell.markdown-reading .reader-body { padding-top:58px; }
-    .shell.markdown-reading .markdown-book-foot { right:12px; bottom:12px; gap:2px; padding:3px; border-radius:10px; }
-    .shell.markdown-reading .markdown-book-foot .button { width:28px; height:28px; min-height:28px; }
-    .shell.markdown-reading .markdown-book-position { min-width:46px; }
+    /* Keep controls outside the scrolling article. */
+    .shell.markdown-reading .reader-head { position:relative; gap:12px; padding:10px 18px; min-height:58px; border-bottom:1px solid var(--md-line); }
+    .shell.markdown-reading .doc-info { flex:1; gap:2px; }
+    .shell.markdown-reading .doc-name { max-width:100%; font-size:13px; }
+    .shell.markdown-reading .doc-meta { color:var(--md-muted); font-size:11px; }
+    .shell.markdown-reading .reader-actions { gap:5px; flex-wrap:wrap; }
+    .shell.markdown-reading .markdown-reading-tools { gap:3px; flex-wrap:wrap; }
+    .shell.markdown-reading .reader-actions .button,.shell.markdown-reading .reader-theme { height:33px; width:auto; min-height:33px; border-radius:9px; font-size:12px; padding:0 9px; }
+    .shell.markdown-reading .reader-actions .button { border-color:transparent; }
+    .shell.markdown-reading .reader-theme { max-width:128px; cursor:pointer; }
+    .shell.markdown-reading .reader-control { background:var(--md-soft); }
+    .shell.markdown-reading #open-another,#landing .primary { color:white; background:#246553; border-color:#246553; }
+    .shell.markdown-reading #open-another:hover,#landing .primary:hover { background:#194e40; }
+    #reading-progress { width:100%; height:3px; flex:none; border:none; appearance:none; }
+    #reading-progress::-webkit-progress-bar { background:var(--md-line); }
+    #reading-progress::-webkit-progress-value { background:var(--md-link); }
+    .shell.markdown-reading .reader-body { min-height:0; min-width:0; padding:24px clamp(8px,2vw,28px) 36px; scrollbar-gutter:stable both-edges; }
+    .shell.markdown-reading .markdown-document { box-sizing:border-box; width:min(880px,100%); padding:clamp(20px,4vw,56px); border:1px solid var(--md-line); border-radius:18px; box-shadow:0 4px 20px #18272008; line-height:1.75; }
+    .markdown-document :is(h1,h2,h3,h4,h5,h6) { scroll-margin-top:24px; }
+    .markdown-document h1 { font-size:1.72em; line-height:1.35; }
+    .markdown-document h2 { font-size:1.3em; margin-top:1.6em; }
+    .markdown-document li { margin:.48em 0; }
+    .markdown-document li::marker { color:var(--md-link); }
     .markdown-document bdi { direction:ltr; unicode-bidi:isolate; }
-    @media(max-width:680px) {
-      .shell.markdown-reading .reader-head { top:8px; right:8px; left:8px; gap:5px; }
-      .shell.markdown-reading .doc-info { max-width:25vw; }
-      .shell.markdown-reading .doc-name { max-width:100%; }
-      .shell.markdown-reading .reader-actions { gap:1px; padding:3px; }
-      .shell.markdown-reading .reader-actions .button { min-width:25px; min-height:25px; padding:0 4px; }
-      .shell.markdown-reading .reader-theme { width:68px; max-width:68px; height:25px; }
-      .shell.markdown-reading .reader-body { padding-top:50px; }
-      .shell.markdown-reading .markdown-book-foot { right:8px; bottom:8px; }
+    .markdown-document :not(pre)>code { white-space:normal; overflow-wrap:anywhere; color:var(--md-link); border-color:var(--md-line); padding:.08em .28em; font-size:.86em; }
+    .markdown-document math[display="inline"] { display:inline-block; max-width:100%; vertical-align:middle; overflow-x:auto; }
+    .markdown-document :is(td,th) { border-color:var(--md-line); }
+    .shell.markdown-reading:not(.has-folder) .markdown-book-foot { display:none; }
+    .shell.markdown-reading .markdown-book-foot { min-height:42px; padding:5px; gap:9px; }
+    .shell.markdown-reading .markdown-book-foot button { min-height:30px; }
+    .shell.markdown-reading #reader-status { margin:0; padding:5px; color:var(--md-ink); background:var(--md-soft); }
+    .shell:not(.reading):not(.markdown-reading) { max-width:1024px; }
+    .intro h1 { font-size:clamp(28px,4vw,44px); font-weight:650; letter-spacing:-.04em; }
+    .intro .eyebrow,.upload-icon,.feature-icon { color:#236352; }
+    .dropzone { border-color:#a9c8ba; background:linear-gradient(145deg,#f3faf6,#fff); border-radius:22px; }
+    .dropzone:hover { border-color:#43826d; }
+    .shell.reading .reader-actions,.shell.reading .doc-info,.shell.reading .page-controls { border-radius:14px; box-shadow:0 5px 20px #192d2420; }
+    @media(max-width:940px) {
+      .shell.markdown-reading .reader-head { flex-wrap:wrap; gap:7px; padding:8px 12px; }
+      .shell.markdown-reading .doc-info { flex-basis:100%; }
+      .shell.markdown-reading .doc-meta { display:none; }
+      .shell.markdown-reading .reader-actions { flex:1 1 100%; min-width:0; }
+      .shell.markdown-reading .reader-body { padding:10px 6px; scrollbar-gutter:auto; }
+      .shell.markdown-reading .reader-theme { max-width:100px; }
     }
   </style>
 </head>
@@ -349,23 +339,23 @@
   <main id="shell" class="shell">
     <header class="topbar">
       <div class="brand"><span class="logo" aria-hidden="true">M.</span><span>PDF &amp; Markdown Reader</span></div>
-      <span class="local">Private · processed locally</span>
+      <span class="local">Local reader</span>
     </header>
 
     <section id="landing" aria-labelledby="title">
       <div class="intro">
-        <p class="eyebrow">A faithful way to read</p>
-        <h1 id="title">A more thoughtful<br>way to read.</h1>
-        <p class="subtitle">Read original PDF pages or beautifully formatted Markdown, with right-to-left text, highlights, translation, and explanations. Your files stay on this device.</p>
+        <p class="eyebrow">Your reading space</p>
+        <h1 id="title">Open a document</h1>
+        <p class="subtitle">Read PDFs and Markdown, highlight passages, or ask for a translation or explanation.</p>
       </div>
       <section id="dropzone" class="dropzone" aria-label="Open a PDF or Markdown document" tabindex="0">
         <div class="upload-inner">
           <span class="upload-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14"/></svg>
           </span>
-          <p class="upload-title">Choose a PDF or Markdown file</p>
-          <p class="upload-help">Open a PDF, .md or .markdown file, or drop it here.</p>
-          <div class="landing-actions"><button id="choose-file" class="button primary" type="button">Open a document</button><button id="choose-folder" class="button" type="button">Open Markdown folder</button></div>
+          <p class="upload-title">Drop your document here</p>
+          <p class="upload-help">Choose a single file or browse a folder of Markdown chapters.</p>
+          <div class="landing-actions"><button id="choose-file" class="button primary" type="button">Choose file</button><button id="choose-folder" class="button" type="button">Open Markdown folder</button></div>
           <div class="format-row"><span>PDF, Markdown</span><span>Up to 100 MB</span><span>Processed on this device</span></div>
         </div>
       </section>
@@ -377,7 +367,7 @@
       <section class="features" aria-label="Reader features">
         <div class="feature"><span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h3"/></svg></span><div><strong>Original pages</strong><span>View the PDF itself, not a converted or reformatted text copy.</span></div></div>
         <div class="feature"><span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.2 4.2M11 8v6m-3-3h6"/></svg></span><div><strong>Read comfortably</strong><span>Turn pages, enter a page number, and zoom to fit your screen.</span></div></div>
-        <div class="feature"><span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-3.5 7-9V5l-7-2-7 2v7c0 5.5 7 9 7 9Z"/><path d="m9 12 2 2 4-4"/></svg></span><div><strong>Private by design</strong><span>Pages are rendered on your device. Nothing is uploaded.</span></div></div>
+        <div class="feature"><span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-3.5 7-9V5l-7-2-7 2v7c0 5.5 7 9 7 9Z"/><path d="m9 12 2 2 4-4"/></svg></span><div><strong>Private by design</strong><span>Reading is local. AI actions share text and context with the configured model.</span></div></div>
       </section>
       <footer class="footer">Rendered on your device with bundled Mozilla PDF.js · No OCR or extra installation required</footer>
     </section>
@@ -394,7 +384,7 @@
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m12.5 12.5 4 4M8.5 6v5m-2.5-2.5h5"/></svg>
           </button>
           <button id="fit-page" class="button pdf-only" type="button" title="Fit the whole page on screen">Fit page</button>
-          <div class="markdown-only markdown-reading-tools" aria-label="Markdown reading settings"><button id="font-smaller" class="button reader-control" type="button" aria-label="Decrease text size" title="Decrease text size">A&#8722;</button><button id="font-larger" class="button reader-control" type="button" aria-label="Increase text size" title="Increase text size">A+</button><label class="visually-hidden" for="reading-theme">Reading color theme</label><select id="reading-theme" class="reader-theme" aria-label="Reading color theme"><option value="light">Soft light</option><option value="warm">Warm</option><option value="dark">Dark</option></select><label class="visually-hidden" for="reading-font">Reading font</label><select id="reading-font" class="reader-theme reader-font" aria-label="Reading font"><option value="vazirmatn">Vazirmatn</option><option value="amiri">Amiri</option></select></div>
+          <div class="markdown-only markdown-reading-tools" aria-label="Markdown reading settings"><select id="reading-outline" hidden class="reader-theme" aria-label="Jump to heading"></select><button id="font-smaller" class="button reader-control" type="button" aria-label="Decrease text size" title="Decrease text size">A&#8722;</button><button id="font-larger" class="button reader-control" type="button" aria-label="Increase text size" title="Increase text size">A+</button><label class="visually-hidden" for="reading-theme">Reading color theme</label><select id="reading-theme" class="reader-theme" aria-label="Reading color theme"><option value="light">Soft light</option><option value="warm">Warm</option><option value="dark">Dark</option></select><label class="visually-hidden" for="reading-font">Reading font</label><select id="reading-font" class="reader-theme reader-font" aria-label="Reading font"><option value="vazirmatn">Vazirmatn</option><option value="amiri">Amiri</option></select></div>
           <button id="open-folder" class="button markdown-only" type="button" title="Open a folder of Markdown files">Folder</button>
           <button id="open-settings" class="button" type="button" title="Translation settings">Settings</button>
           <button id="open-another" class="button" type="button" title="Open another PDF or Markdown file">
@@ -403,6 +393,7 @@
           </button>
         </div>
       </header>
+      <progress id="reading-progress" class="markdown-only" aria-label="Reading progress" max="1" value="0"></progress>
       <div id="reader-status" class="status" role="status" aria-live="polite" hidden></div>
       <div id="reader-progress" class="progress" role="progressbar" aria-label="Rendering PDF page" hidden><span></span></div>
       <div id="reader-body" class="reader-body"><article id="markdown-content" class="markdown-document" aria-label="Markdown document" hidden></article><div id="page-stage" class="page-stage"><div id="pdf-page" class="pdf-page"><canvas id="pdf-canvas" aria-label="Original PDF page"></canvas><div id="text-layer" class="text-layer" aria-label="Selectable PDF text"></div><div id="highlight-layer" class="highlight-layer" aria-label="Saved highlights"></div></div></div></div>

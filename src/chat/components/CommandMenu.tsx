@@ -1,3 +1,4 @@
+import type { ChatSystem } from './chatSystems';
 import { Bot, Box, Puzzle, Server, TerminalSquare } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { AvailableSkill } from './skillTypes';
@@ -10,11 +11,13 @@ import type { AvailableMcpServer } from './mcpTypes';
  * on a bare "/", then switches to the matching skill or extension list
  * once the user types or selects "/skill" or "/extension".
  */
-type CommandMenuMode = 'commands' | 'skills' | 'extensions' | 'agents' | 'mcp';
+type CommandMenuMode = 'commands' | 'skills' | 'extensions' | 'agents' | 'mcp' | 'systems';
 
 export type SlashCommand = (typeof COMMANDS)[number];
 
 type CommandMenuProps = {
+  systems: ChatSystem[];
+  onSelectSystem: (system: ChatSystem) => void;
   mode: CommandMenuMode;
   commandQuery: string;
   commands: SlashCommand[];
@@ -34,6 +37,7 @@ type CommandMenuProps = {
 };
 
 export const COMMANDS = [
+  { command: 'system', name: '/system', description: 'Choose a saved Build system for this message' },
   {
     command: 'skill',
     name: '/skill',
@@ -54,20 +58,10 @@ export const COMMANDS = [
     name: '/mcp',
     description: 'Use tools from a connected MCP server in this request',
   },
-  {
-    command: 'focus',
-    name: '/focus',
-    description: 'Focus on a goal, inferred from this conversation if omitted',
-  },
-  {
-    command: 'step',
-    name: '/step',
-    description: 'Plan a task, inferred from this conversation if omitted',
-  },
 ] as const;
 
 export function CommandMenu({
-  mode,
+  systems, onSelectSystem, mode,
   commandQuery,
   commands,
   skills,
@@ -101,7 +95,7 @@ export function CommandMenu({
         ? 'Extensions'
         : mode === 'mcp'
           ? 'MCP Servers'
-          : 'Agents';
+          : mode === 'systems' ? 'Systems' : 'Agents';
 
   return (
     <div
@@ -138,7 +132,7 @@ export function CommandMenu({
               }}
             >
               <span className="command-menu-icon">
-                {commandItem.command === 'skill' ? (
+                {commandItem.command === 'system' ? <Box size={17}/> : commandItem.command === 'skill' ? (
                   <TerminalSquare size={17} />
                 ) : commandItem.command === 'extension' ? (
                   <Puzzle size={17} />
@@ -160,6 +154,17 @@ export function CommandMenu({
               </span>
             </button>
           ))
+        ) : mode === 'systems' ? (
+          error ? <div className="command-menu-status">{error}</div> :
+          !systems.length ? <div className="command-menu-status">{commandQuery ? 'No matching systems' : 'Create your first system in Build.'}</div> :
+          systems.map((item, index) => <button key={item.id} type="button" ref={index === selectedIndex ? selectedItemRef : null}
+            className={'command-menu-skill' + (index === selectedIndex ? ' command-menu-skill--selected' : '')}
+            role="option" aria-selected={index === selectedIndex} onMouseEnter={() => onHover(index)}
+            onMouseDown={event => event.preventDefault()} onClick={() => onSelectSystem(item)}>
+            <span className="command-menu-icon"><Box size={17}/></span>
+            <span className="command-menu-information"><span className="command-menu-skill-name" dir="auto">{item.name}</span>
+            <span className="command-menu-skill-description">{item.description}</span></span>
+          </button>)
         ) : isLoading ? (
           <div className="command-menu-status">
             Loading...

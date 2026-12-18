@@ -4,7 +4,7 @@
 // Keeping the accent colors and the per-tool icons in one place.
 //
 // EVERY tool the Mocu avatar can use (see src/services/ai/nodes.ts and
-// the planning / focus tools) has its OWN icon here. When the avatar
+// the available tools) has its OWN icon here. When the avatar
 // runs a tool, the bubble above it shows that tool's icon so the user
 // always sees which tool is being used.
 
@@ -180,94 +180,6 @@ const ListNotesIcon = () => (
 );
 
 /* -------------------------------------------------------------- */
-/* Planning / workflow / focus tools — one icon each.               */
-/* -------------------------------------------------------------- */
-
-const UpdatePlanIcon = () => (
-  <Glyph color="#a78bfa">
-    <path d="M21 12a9 9 0 00-9-9 9.75 9.75 0 00-6.74 2.74L3 8" />
-    <path d="M3 3v5h5" />
-    <path d="M3 12a9 9 0 009 9 9.75 9.75 0 006.74-2.74L21 16" />
-    <path d="M16 16h5v5" />
-  </Glyph>
-);
-
-const MoveToNextStepIcon = () => (
-  <Glyph color="#60a5fa">
-    <path d="M3 12h12M12 7l5 5-5 5M20 5v14" />
-  </Glyph>
-);
-
-const FinishWorkflowIcon = () => (
-  <Glyph color="#4ade80">
-    <path d="M6 21V4" />
-    <path d="M6 5c4-2 8 2 12 0v8c-4 2-8-2-12 0" />
-  </Glyph>
-);
-
-const ReadStepLogsIcon = () => (
-  <Glyph color="#22d3ee">
-    <rect x="4" y="5" width="16" height="14" rx="1" />
-    <path d="M4 9h16M9 9v10" />
-  </Glyph>
-);
-
-const ReadLogEntryIcon = () => (
-  <Glyph color="#fbbf24">
-    <path d="M7 3h7l4 4v14H7z" />
-    <path d="M14 3v4h4" />
-    <path d="M10 12h5M10 16h3" />
-  </Glyph>
-);
-
-const ReadStepMemoryIcon = () => (
-  <Glyph color="#c084fc">
-    <rect x="9" y="9" width="6" height="6" rx="1" />
-    <path d="M4 10h4M4 14h4M16 10h4M16 14h4M10 4v4M14 4v4M10 16v4M14 16v4" />
-  </Glyph>
-);
-
-const ReadFocusSectionMemoryIcon = () => (
-  <Glyph color="#f472b6">
-    <path d="M7 3h10a1 1 0 011 1v17l-6-4-6 4V4a1 1 0 011-1z" />
-  </Glyph>
-);
-
-const ReadFocusSectionHistoryIcon = () => (
-  <Glyph color="#fb923c">
-    <path d="M11 5L4 12l7 7M20 5l-7 7 7 7" />
-  </Glyph>
-);
-
-const ReadFocusHistoryEntryIcon = () => (
-  <Glyph color="#fcd34d">
-    <path d="M7 3h10M7 21h10" />
-    <path d="M8 3c0 5 8 5 8 9s-8 4-8 9" />
-    <path d="M16 3c0 5-8 5-8 9s8 4 8 9" />
-  </Glyph>
-);
-
-const RecordFocusMilestoneIcon = () => (
-  <Glyph color="#f59e0b">
-    <circle cx="12" cy="9" r="6" />
-    <path d="M8.5 14L7 22l5-3 5 3-1.5-8" />
-  </Glyph>
-);
-
-const NextFocusSectionIcon = () => (
-  <Glyph color="#818cf8">
-    <path d="M6 5l6 7-6 7M13 5l6 7-6 7" />
-  </Glyph>
-);
-
-const EndFocusIcon = () => (
-  <Glyph color="#f87171">
-    <circle cx="12" cy="12" r="9" />
-    <rect x="9" y="9" width="6" height="6" rx="1" />
-  </Glyph>
-);
-
-/* -------------------------------------------------------------- */
 /* Older avatar states kept for compatibility.                      */
 /* -------------------------------------------------------------- */
 
@@ -358,19 +270,6 @@ export const AVATAR_TOOL_ICONS: Record<string, React.FC> = {
   update_note: UpdateNoteIcon,
   delete_note: DeleteNoteIcon,
   list_notes: ListNotesIcon,
-  // Planning / workflow / focus tools
-  update_plan: UpdatePlanIcon,
-  move_to_next_step: MoveToNextStepIcon,
-  finish_workflow: FinishWorkflowIcon,
-  read_step_logs: ReadStepLogsIcon,
-  read_log_entry: ReadLogEntryIcon,
-  read_step_memory: ReadStepMemoryIcon,
-  read_focus_section_memory: ReadFocusSectionMemoryIcon,
-  read_focus_section_history: ReadFocusSectionHistoryIcon,
-  read_focus_history_entry: ReadFocusHistoryEntryIcon,
-  record_focus_milestone: RecordFocusMilestoneIcon,
-  next_focus_section: NextFocusSectionIcon,
-  end_focus: EndFocusIcon,
   // Older avatar states
   memory_action: MemoryActionIcon,
   execute_research_pipeline: ExecuteResearchPipelineIcon,
@@ -394,18 +293,6 @@ const ACCENT_COLORS: Record<string, string> = {
   update_note: '#e879f9',
   delete_note: '#f87171',
   list_notes: '#a3e635',
-  update_plan: '#a78bfa',
-  move_to_next_step: '#60a5fa',
-  finish_workflow: '#4ade80',
-  read_step_logs: '#22d3ee',
-  read_log_entry: '#fbbf24',
-  read_step_memory: '#c084fc',
-  read_focus_section_memory: '#f472b6',
-  read_focus_section_history: '#fb923c',
-  read_focus_history_entry: '#fcd34d',
-  record_focus_milestone: '#f59e0b',
-  next_focus_section: '#818cf8',
-  end_focus: '#f87171',
   memory_action: '#c084fc',
   execute_research_pipeline: '#818cf8',
   generate_personalized_prompt: '#f472b6',

@@ -2,7 +2,7 @@
 //
 // Per-chat pinned resources, stored OUTSIDE React.
 //
-// The slash-command flow (/skill, /extension, /mcp, /agent) selects
+// The slash-command flow (/skill, /extension, /mcp, /system, /agent) selects
 // resources for a single request. This store adds the complementary
 // flow: the user toggles resources ON for a conversation and they stay
 // active for every message of that conversation until toggled OFF, so
@@ -34,6 +34,7 @@ const MAX_PERSISTED_CHATS = 50;
 export type ChatResourceSelection = {
   skills: SelectedSkill[];
   extensions: SelectedExtension[];
+  systems?: string[];
   mcpServers: SelectedMcpServer[];
   agent: SelectedAgent | null;
   /*
@@ -76,6 +77,7 @@ function isSelection(value: unknown): value is ChatResourceSelection {
   return (
     Array.isArray(candidate.skills) &&
     Array.isArray(candidate.extensions) &&
+    (candidate.systems === undefined || (Array.isArray(candidate.systems) && candidate.systems.every(id => typeof id === 'string'))) &&
     Array.isArray(candidate.mcpServers) &&
     (candidate.agent === null || typeof candidate.agent === 'object') &&
     /*
@@ -168,6 +170,7 @@ export function setChatResourceSelection(
   selection: ChatResourceSelection,
 ): void {
   const isEmpty =
+    !selection.systems?.length &&
     selection.skills.length === 0 &&
     selection.extensions.length === 0 &&
     selection.mcpServers.length === 0 &&
@@ -180,6 +183,7 @@ export function setChatResourceSelection(
     selections.delete(chatId);
   } else {
     selections.set(chatId, {
+      ...(selection.systems?.length ? { systems: [...selection.systems] } : {}),
       skills: [...selection.skills],
       extensions: [...selection.extensions],
       mcpServers: [...selection.mcpServers],

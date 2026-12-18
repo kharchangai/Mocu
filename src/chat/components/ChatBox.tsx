@@ -1,3 +1,4 @@
+import { chatSystems, systemSelection } from './chatSystems';
 import {
   memo,
   useCallback,
@@ -6,7 +7,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type UIEvent,
 } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import {
@@ -14,7 +14,8 @@ import {
   ChatMessageListHeader,
   ChatMessageListFooter,
 } from './ChatMessageList';
-import { Eye, EyeOff, List } from 'lucide-react';
+import { ActivityPanel, ConversationTrace, isDelegate } from "./ProjectActivity";
+import { Users } from 'lucide-react';
 
 import {
   AIMessage,
@@ -37,7 +38,7 @@ import { UserMessage } from './UserMessage';
 import { ChatStatusBubble } from './ChatStatusBubble';
 import { AssistantMessage } from './AssistantMessage';
 import { MemorySaveIndicator } from './MemorySaveIndicator';
-import { ToolActivityFeed } from './ToolActivityFeed';
+
 import {
   respondToExtensionInteraction,
   useExtensionInteraction,
@@ -68,25 +69,6 @@ import {
   CHAT_ID_CONFIG_KEY,
   type AgentToolActivity,
 } from '../services/toolActivity';
-import {
-  getStepWorkflowLogs,
-  hasActiveStepWorkflow,
-  getStepWorkflowOverviews,
-  resumeStepByStepWorkflow,
-  type StepWorkflowLogPage,
-  type StepWorkflowOverview,
-} from '../../services/ai/stepbystep/workflowManager';
-import { parseStepToolCallFailureMessage } from '../../services/ai/stepbystep/toolCallFailure';
-import { StepExecutorModelError } from '../../services/ai/stepbystep/StepExecutor';
-import {
-  getFocusChatTurns,
-  getFocusOverviews,
-  hasActiveFocusSession,
-  parseFocusStartGoal,
-  resumeFocusSession,
-  type FocusChatTurn,
-  type FocusOverview,
-} from '../../services/ai/focus/focusManager';
 
 import {
   finishToolActivities,
@@ -115,7 +97,6 @@ import {
   NEW_CHAT_RESOURCE_KEY,
   useChatResourceSelection,
 } from '../services/chatResourceToggles';
-import { parseSpecialistSlashCommand } from '../services/specialistSlashCommands';
 
 import {
   loadShortTermMemory,
@@ -136,6 +117,7 @@ import type { SelectedMcpServer } from './mcpTypes';
 import { isReasoningEffort, type GatewayReasoningEffort } from '../../services/ai/model-catalog';
 
 import './ChatBox.css';
+import './Conversation.css';
 
 /*
  * Per-message wrapper around UserMessage. The memoized UserMessage
@@ -213,7 +195,9 @@ type SendOptions = {
   selectedSkills?: SelectedSkill[];
   selectedExtensions?: SelectedExtension[];
   selectedMcpServers?: SelectedMcpServer[];
+  selectedBuildSystems?: string[];
   selectedAgent?: SelectedAgent | null;
+  selectedAgentNames?: string[];
   selectedModel?: string | null;
   selectedReasoningEffort?: GatewayReasoningEffort | null;
   fileReferences?: SelectedFileReference[];
@@ -226,438 +210,6 @@ type ProjectAgentFailureDetails = {
   summary: string;
   progress: string;
 };
-
-type WorkflowLogEntry = StepWorkflowLogPage['entries'][number];
-
-type WorkflowLogTurn = {
-  workflowId: string;
-  stepNumber: number;
-  message: string;
-  time: string;
-  entries: WorkflowLogEntry[];
-};
-
-type ChatThreadMarker = {
-  type: 'step' | 'focus';
-  sessionId: string;
-  sectionNumber: number;
-  position: 'start' | 'middle' | 'end' | 'single';
-  label: boolean;
-  canResume: boolean;
-};
-
-type ThreadMessageGroup = {
-  type: 'step' | 'focus';
-  id: string;
-  sectionNumber: number;
-  userMessageIds: string[];
-  firstIndex: number;
-  lastIndex: number;
-};
-
-type WorkflowMessageMapping = {
-  activitiesByMessage: Map<string, AgentToolActivity[]>;
-  threadMarkers: Map<string, ChatThreadMarker>;
-};
-
-type ThreadSectionNavigationItem = {
-  key: string;
-  type: 'step' | 'focus';
-  sessionId: string;
-  sectionNumber: number;
-  title: string;
-  subtitle: string;
-  firstIndex: number | null;
-  canResume: boolean;
-};
-
-function getThreadSectionKey(
-  type: 'step' | 'focus',
-  sessionId: string,
-  sectionNumber: number,
-): string {
-  return `${type}:${sessionId}:${sectionNumber}`;
-}
-
-function getThreadGroupKey(type: 'step' | 'focus', sessionId: string): string {
-  return `${type}:${sessionId}`;
-}
-
-function getThreadGroupKeyFromSectionKey(sectionKey: string): string {
-  return sectionKey.slice(0, sectionKey.lastIndexOf(':'));
-}
-
-function getThreadGroupKeyFromMarker(marker: ChatThreadMarker): string {
-  return getThreadGroupKey(marker.type, marker.sessionId);
-}
-
-function getThreadSectionElementId(key: string): string {
-  return `chat-thread-${encodeURIComponent(key)}`;
-}
-
-function getThreadViewStorageKey(chatId: string): string {
-  return `mocu-chat-thread-view:${chatId}`;
-}
-
-function readSavedThreadKey(chatId: string | null): string | null {
-  if (!chatId) return null;
-  try {
-    return window.localStorage.getItem(getThreadViewStorageKey(chatId));
-  } catch {
-    return null;
-  }
-}
-
-function saveThreadView(chatId: string | null, threadKey: string | null): void {
-  if (!chatId) return;
-  try {
-    const storageKey = getThreadViewStorageKey(chatId);
-    if (threadKey) {
-      window.localStorage.setItem(storageKey, threadKey);
-    } else {
-      window.localStorage.removeItem(storageKey);
-    }
-  } catch {
-    // Chat view preferences are best-effort when browser storage is unavailable.
-  }
-}
-
-function workflowLogData(entry: WorkflowLogEntry): Record<string, unknown> {
-  try {
-    const value: unknown = JSON.parse(entry.preview);
-
-    return value && typeof value === 'object' && !Array.isArray(value)
-      ? value as Record<string, unknown>
-      : {};
-  } catch {
-    // Large tool output can truncate the JSON preview. Recover the leading
-    // scalar fields (especially callId/name) so completed calls still update.
-    const partial: Record<string, unknown> = {};
-
-    for (const key of ['callId', 'name', 'message', 'reply', 'result', 'action']) {
-      const match = new RegExp(`"${key}"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)`).exec(entry.preview);
-
-      if (!match) {
-        continue;
-      }
-
-      try {
-        partial[key] = JSON.parse(`"${match[1]}"`);
-      } catch {
-        partial[key] = match[1]
-          .replace(/\\"/g, '"')
-          .replace(/\\\\/g, '\\');
-      }
-    }
-
-    return partial;
-  }
-}
-
-function buildWorkflowMessageMapping(
-  entries: WorkflowLogEntry[],
-  messages: ChatMessage[],
-  resumableWorkflowIds: ReadonlySet<string>,
-): WorkflowMessageMapping {
-  const turns: WorkflowLogTurn[] = [];
-  let currentTurn: WorkflowLogTurn | null = null;
-
-  for (const entry of entries) {
-    if (entry.kind === 'user') {
-      if (currentTurn) {
-        turns.push(currentTurn);
-      }
-
-      const message = workflowLogData(entry).message;
-      currentTurn = typeof message === 'string'
-        ? { workflowId: entry.workflowId, stepNumber: entry.stepNumber, message, time: entry.time, entries: [] }
-        : null;
-    } else if (currentTurn) {
-      currentTurn.entries.push(entry);
-    }
-  }
-
-  if (currentTurn) {
-    turns.push(currentTurn);
-  }
-
-  const userMessageIndexes = messages
-    .map((message, index) => message.role === 'user' ? index : -1)
-    .filter((index) => index >= 0);
-  const userMessages = userMessageIndexes.map((index) => messages[index]);
-  const activitiesByMessage = new Map<string, AgentToolActivity[]>();
-  const groups = new Map<string, ThreadMessageGroup[]>();
-  const lastMessageByWorkflowId = new Map<string, string>();
-  let messageSearchStart = 0;
-
-  for (const turn of turns) {
-    const matchingIndexes = userMessages
-      .map((message, index) => ({ message, index }))
-      .filter(({ message, index }) =>
-        index >= messageSearchStart &&
-        message.content.trim() === turn.message.trim(),
-      )
-      .map(({ index }) => index);
-
-    const turnTime = Date.parse(turn.time);
-    const fallbackIndexes = userMessages
-      .map((_message, index) => index)
-      .filter((index) =>
-        index >= messageSearchStart &&
-        Number.isFinite(Date.parse(userMessages[index].createdAt)),
-      );
-    const candidateIndexes = matchingIndexes.length > 0
-      ? matchingIndexes
-      : Number.isFinite(turnTime)
-        ? fallbackIndexes
-        : [];
-
-    if (candidateIndexes.length === 0) {
-      continue;
-    }
-
-    const messageIndex = Number.isFinite(turnTime)
-      ? candidateIndexes.reduce((closest, candidate) => {
-          const closestTime = Math.abs(
-            Date.parse(userMessages[closest].createdAt) - turnTime,
-          );
-          const candidateTime = Math.abs(
-            Date.parse(userMessages[candidate].createdAt) - turnTime,
-          );
-          return candidateTime < closestTime ? candidate : closest;
-        }, candidateIndexes[0])
-      : candidateIndexes[0];
-
-    if (
-      matchingIndexes.length === 0 &&
-      Number.isFinite(turnTime) &&
-      Math.abs(Date.parse(userMessages[messageIndex].createdAt) - turnTime) > 5 * 60 * 1000
-    ) {
-      continue;
-    }
-
-    const matchedMessage = userMessages[messageIndex];
-    const fullMessageIndex = userMessageIndexes[messageIndex];
-    const groupKey = `${turn.workflowId}:${turn.stepNumber}`;
-    const segments = groups.get(groupKey) ?? [];
-    const messageEndIndex = messages[fullMessageIndex + 1]?.role === 'assistant'
-      ? fullMessageIndex + 1
-      : fullMessageIndex;
-    let group = segments[segments.length - 1];
-    if (!group || fullMessageIndex > group.lastIndex + 1) {
-      group = {
-        type: 'step',
-        id: turn.workflowId,
-        sectionNumber: turn.stepNumber,
-        userMessageIds: [],
-        firstIndex: fullMessageIndex,
-        lastIndex: messageEndIndex,
-      };
-      segments.push(group);
-    }
-    group.userMessageIds.push(matchedMessage.id);
-    group.lastIndex = Math.max(group.lastIndex, messageEndIndex);
-    lastMessageByWorkflowId.set(turn.workflowId, matchedMessage.id);
-    groups.set(groupKey, segments);
-
-    const activities: AgentToolActivity[] = [];
-    const activityByCallId = new Map<string, number>();
-
-    for (const entry of turn.entries) {
-      const data = workflowLogData(entry);
-
-      if (entry.kind === 'tool_call') {
-        const callId = typeof data.callId === 'string' ? data.callId : entry.id;
-        const args = data.arguments;
-        const activity: AgentToolActivity = {
-          id: callId,
-          tool: typeof data.name === 'string' ? data.name : 'workflow_tool',
-          args: args && typeof args === 'object' && !Array.isArray(args)
-            ? args as Record<string, unknown>
-            : {},
-          status: 'running',
-        };
-
-        activityByCallId.set(callId, activities.length);
-        activities.push(activity);
-      } else if (entry.kind === 'tool_result') {
-        const callId = typeof data.callId === 'string' ? data.callId : '';
-        const activityIndex = activityByCallId.get(callId);
-
-        if (activityIndex === undefined) {
-          continue;
-        }
-
-        const result = typeof data.result === 'string'
-          ? data.result
-          : JSON.stringify(data.result ?? '');
-        let status: AgentToolActivity['status'] = 'done';
-
-        try {
-          const parsed: unknown = JSON.parse(result);
-          if (
-            parsed && typeof parsed === 'object' &&
-            ('ok' in parsed && parsed.ok === false || 'error' in parsed)
-          ) {
-            status = 'error';
-          }
-        } catch {
-          // Most successful tool results are plain text, not JSON.
-        }
-
-        activities[activityIndex] = {
-          ...activities[activityIndex],
-          result,
-          status,
-        };
-      }
-    }
-
-    if (activities.length > 0) {
-      activitiesByMessage.set(matchedMessage.id, activities);
-    }
-
-    messageSearchStart = messageIndex + 1;
-  }
-
-  const threadMarkers = new Map<string, ChatThreadMarker>();
-  for (const segments of groups.values()) {
-    for (const group of segments) {
-      const firstUserId = group.userMessageIds[0];
-      const finalIndex = group.lastIndex;
-      for (let index = group.firstIndex; index <= finalIndex; index += 1) {
-        const message = messages[index];
-        if (!message) continue;
-        const isFirst = index === group.firstIndex;
-        const isLast = index === finalIndex;
-        const position = isFirst && isLast ? 'single' : isFirst ? 'start' : isLast ? 'end' : 'middle';
-        threadMarkers.set(message.id, {
-          type: group.type,
-          sessionId: group.id,
-          sectionNumber: group.sectionNumber,
-          position,
-          label: message.id === firstUserId,
-          canResume: false,
-        });
-      }
-    }
-  }
-
-  for (const workflowId of resumableWorkflowIds) {
-    const resumableMessageId = lastMessageByWorkflowId.get(workflowId);
-    const resumableMarker = resumableMessageId ? threadMarkers.get(resumableMessageId) : undefined;
-    if (resumableMessageId && resumableMarker) {
-      threadMarkers.set(resumableMessageId, { ...resumableMarker, canResume: true });
-    }
-  }
-
-  return {
-    activitiesByMessage,
-    threadMarkers,
-  };
-}
-
-function buildFocusMessageMapping(
-  turns: FocusChatTurn[],
-  messages: ChatMessage[],
-  resumableFocusIds: ReadonlySet<string>,
-): Map<string, ChatThreadMarker> {
-  const userMessageIndexes = messages
-    .map((message, index) => message.role === 'user' ? index : -1)
-    .filter((index) => index >= 0);
-  const userMessages = userMessageIndexes.map((index) => messages[index]);
-  const groups = new Map<string, ThreadMessageGroup[]>();
-  const lastMessageByFocusId = new Map<string, string>();
-  let messageSearchStart = 0;
-
-  for (const turn of turns) {
-    const matchingIndexes = userMessages
-      .map((message, index) => ({ message, index }))
-      .filter(({ message, index }) =>
-        index >= messageSearchStart && message.content.trim() === turn.message.trim(),
-      )
-      .map(({ index }) => index);
-    const turnTime = Date.parse(turn.time);
-    const fallbackIndexes = userMessages
-      .map((_message, index) => index)
-      .filter((index) => index >= messageSearchStart && Number.isFinite(Date.parse(userMessages[index].createdAt)));
-    const candidates = matchingIndexes.length > 0
-      ? matchingIndexes
-      : Number.isFinite(turnTime) ? fallbackIndexes : [];
-    if (candidates.length === 0) continue;
-
-    const messageIndex = Number.isFinite(turnTime)
-      ? candidates.reduce((closest, candidate) => {
-          const closestDistance = Math.abs(Date.parse(userMessages[closest].createdAt) - turnTime);
-          const candidateDistance = Math.abs(Date.parse(userMessages[candidate].createdAt) - turnTime);
-          return candidateDistance < closestDistance ? candidate : closest;
-        }, candidates[0])
-      : candidates[0];
-    if (
-      matchingIndexes.length === 0 && Number.isFinite(turnTime) &&
-      Math.abs(Date.parse(userMessages[messageIndex].createdAt) - turnTime) > 5 * 60 * 1000
-    ) continue;
-
-    const message = userMessages[messageIndex];
-    const messageId = message.id;
-    const fullMessageIndex = userMessageIndexes[messageIndex];
-    const groupKey = `${turn.focusId}:${turn.sectionNumber}`;
-    const segments = groups.get(groupKey) ?? [];
-    const messageEndIndex = messages[fullMessageIndex + 1]?.role === 'assistant'
-      ? fullMessageIndex + 1
-      : fullMessageIndex;
-    let group = segments[segments.length - 1];
-    if (!group || fullMessageIndex > group.lastIndex + 1) {
-      group = {
-        type: 'focus',
-        id: turn.focusId,
-        sectionNumber: turn.sectionNumber,
-        userMessageIds: [],
-        firstIndex: fullMessageIndex,
-        lastIndex: messageEndIndex,
-      };
-      segments.push(group);
-    }
-    group.userMessageIds.push(messageId);
-    group.lastIndex = Math.max(group.lastIndex, messageEndIndex);
-    lastMessageByFocusId.set(turn.focusId, messageId);
-    groups.set(groupKey, segments);
-    messageSearchStart = messageIndex + 1;
-  }
-
-  const threadMarkers = new Map<string, ChatThreadMarker>();
-  for (const segments of groups.values()) {
-    for (const group of segments) {
-      const firstUserId = group.userMessageIds[0];
-      const finalIndex = group.lastIndex;
-      for (let index = group.firstIndex; index <= finalIndex; index += 1) {
-        const message = messages[index];
-        if (!message) continue;
-        const isFirst = index === group.firstIndex;
-        const isLast = index === finalIndex;
-        const position = isFirst && isLast ? 'single' : isFirst ? 'start' : isLast ? 'end' : 'middle';
-        threadMarkers.set(message.id, {
-          type: group.type,
-          sessionId: group.id,
-          sectionNumber: group.sectionNumber,
-          position,
-          label: message.id === firstUserId,
-          canResume: false,
-        });
-      }
-    }
-  }
-
-  for (const focusId of resumableFocusIds) {
-    const resumableMessageId = lastMessageByFocusId.get(focusId);
-    const resumableMarker = resumableMessageId ? threadMarkers.get(resumableMessageId) : undefined;
-    if (resumableMessageId && resumableMarker) {
-      threadMarkers.set(resumableMessageId, { ...resumableMarker, canResume: true });
-    }
-  }
-
-  return threadMarkers;
-}
 
 function getProjectAgentFailureDetails(
   content: string,
@@ -770,33 +322,6 @@ export function ChatBox({
   const [rerunModelByMessageId, setRerunModelByMessageId] = useState<
     Record<string, { model: string | null; reasoningEffort: GatewayReasoningEffort | null }>
   >({});
-  const [resumableWorkflows, setResumableWorkflows] = useState<StepWorkflowOverview[]>([]);
-  const [resumableFocuses, setResumableFocuses] = useState<FocusOverview[]>([]);
-  const [allWorkflows, setAllWorkflows] = useState<StepWorkflowOverview[]>([]);
-  const [allFocuses, setAllFocuses] = useState<FocusOverview[]>([]);
-  const [focusChatTurns, setFocusChatTurns] = useState<FocusChatTurn[]>([]);
-  const [resumingType, setResumingType] = useState<'step' | 'focus' | null>(null);
-  const [savedWorkRefreshKey, setSavedWorkRefreshKey] = useState(0);
-  const [sectionsMenuOpen, setSectionsMenuOpen] = useState(false);
-  const [currentThreadKey, setCurrentThreadKey] = useState<string | null>(null);
-  const [sectionOnlyVisible, setSectionOnlyVisible] = useState(false);
-  const [liveSectionThreadKey, setLiveSectionThreadKey] = useState<string | null>(null);
-  const [sectionTransientMessageThreadKeys, setSectionTransientMessageThreadKeys] =
-    useState<Map<string, string>>(() => new Map());
-
-  const currentThreadGroupKey = currentThreadKey
-    ? getThreadGroupKeyFromSectionKey(currentThreadKey)
-    : null;
-  const currentThreadIsActive = Boolean(currentThreadGroupKey && (
-    allFocuses.some((focus) =>
-      focus.status === 'active' &&
-      currentThreadGroupKey === getThreadGroupKey('focus', focus.id),
-    ) || allWorkflows.some((workflow) =>
-      workflow.status === 'active' &&
-      currentThreadGroupKey === getThreadGroupKey('step', workflow.id),
-    )
-  ));
-
   /*
    * Busy state of THIS chat. The run store lives outside React, so a
    * running request keeps going when the user navigates to another page
@@ -811,97 +336,12 @@ export function ChatBox({
     chatId ?? NEW_CHAT_RESOURCE_KEY,
   );
 
-  useEffect(() => {
-    const savedThreadKey = isProjectChat ? readSavedThreadKey(chatId) : null;
-    setSectionsMenuOpen(false);
-    setCurrentThreadKey(savedThreadKey);
-    setSectionOnlyVisible(savedThreadKey !== null);
-    setLiveSectionThreadKey(null);
-    setSectionTransientMessageThreadKeys(new Map());
-  }, [chatId, isProjectChat]);
-
-  useEffect(() => {
-    const handleSavedWorkChanged = (event: Event): void => {
-      const detail = (event as CustomEvent<{ chatId?: string }>).detail;
-      if (detail?.chatId === chatId) {
-        setSavedWorkRefreshKey((current) => current + 1);
-      }
-    };
-    window.addEventListener('mocu_saved_work_changed', handleSavedWorkChanged);
-    return () => window.removeEventListener('mocu_saved_work_changed', handleSavedWorkChanged);
-  }, [chatId]);
-
   const handleAskUserAnswer = useCallback(
     (toolCallId: string, answer: string): void => {
       resolveAskUserAnswer(toolCallId, answer, chatId ?? undefined);
     },
     [chatId],
   );
-
-  useEffect(() => {
-    if (!chatId || !isProjectChat) {
-      setResumableWorkflows([]);
-      setResumableFocuses([]);
-      setAllWorkflows([]);
-      setAllFocuses([]);
-      setFocusChatTurns([]);
-      setCurrentThreadKey(null);
-      setSectionOnlyVisible(false);
-      return;
-    }
-
-    let cancelled = false;
-    void Promise.all([
-      getStepWorkflowOverviews(chatId),
-      getFocusOverviews(chatId),
-      getFocusChatTurns(chatId),
-    ]).then(([workflows, focuses, focusTurns]) => {
-      if (cancelled) return;
-      setAllWorkflows(workflows);
-      setAllFocuses(focuses);
-      setResumableWorkflows(workflows.filter((workflow) => workflow.status !== 'active'));
-      setResumableFocuses(focuses.filter((focus) => focus.status !== 'active'));
-      setFocusChatTurns(focusTurns);
-    }).catch(() => {
-      if (!cancelled) {
-        setResumableWorkflows([]);
-        setResumableFocuses([]);
-        setAllWorkflows([]);
-        setAllFocuses([]);
-        setFocusChatTurns([]);
-      }
-    });
-
-    return () => { cancelled = true; };
-  }, [chatId, isProjectChat, messages.length, savedWorkRefreshKey]);
-
-  const handleResumeWorkflow = async (workflowId: string): Promise<void> => {
-    if (!chatId || !resumableWorkflows.some((workflow) => workflow.id === workflowId) || resumingType) return;
-    setResumingType('step');
-    try {
-      await resumeStepByStepWorkflow(chatId, workflowId);
-      setResumableWorkflows((current) => current.filter((workflow) => workflow.id !== workflowId));
-      onAppendMessage(chatId, 'assistant', 'Step-by-Step is ready to continue from your saved progress. Send a message to pick up where you left off.');
-    } catch (error) {
-      window.alert(error instanceof Error ? error.message : 'Could not resume this workflow.');
-    } finally {
-      setResumingType(null);
-    }
-  };
-
-  const handleResumeFocus = async (focusId: string): Promise<void> => {
-    if (!chatId || !resumableFocuses.some((focus) => focus.id === focusId) || resumingType) return;
-    setResumingType('focus');
-    try {
-      await resumeFocusSession(chatId, focusId);
-      setResumableFocuses((current) => current.filter((focus) => focus.id !== focusId));
-      onAppendMessage(chatId, 'assistant', 'Focus is ready to continue from your saved progress. Send a message to pick up where you left off.');
-    } catch (error) {
-      window.alert(error instanceof Error ? error.message : 'Could not resume this Focus session.');
-    } finally {
-      setResumingType(null);
-    }
-  };
 
   const handleExtensionAction = async (actionId: string): Promise<void> => {
     if (!chatId) {
@@ -928,6 +368,8 @@ export function ChatBox({
    * response. Parallel conversations never share activities.
    */
   const toolActivity = useToolActivity(chatId);
+  const [activityView, setActivityView] = useState<{ chatId: string | null; message?: string; run?: string; closed?: boolean }>();
+  const view = activityView?.chatId === chatId ? activityView : undefined;
   const generatedImages = useSyncExternalStore(
     subscribeGeneratedImages,
     () => getGeneratedImages(chatId),
@@ -943,87 +385,6 @@ export function ChatBox({
     () => getGeneratedVideos(chatId),
     () => [],
   );
-  const [stepWorkflowLogEntries, setStepWorkflowLogEntries] =
-    useState<WorkflowLogEntry[]>([]);
-
-  useEffect(() => {
-    setStepWorkflowLogEntries([]);
-  }, [chatId]);
-
-  /*
-   * Step-workflow tool calls are persisted separately from regular agent
-   * activities. Load them for this chat and refresh while a turn is running
-   * so the same compact activity cards can appear under the matching user
-   * message in real time.
-   */
-  useEffect(() => {
-    if (!chatId || !isProjectChat) {
-      setStepWorkflowLogEntries([]);
-      return;
-    }
-
-    let cancelled = false;
-    let loading = false;
-
-    const loadLogs = async () => {
-      if (cancelled || loading) {
-        return;
-      }
-
-      loading = true;
-
-      try {
-        const result = await getStepWorkflowLogs(
-          chatId,
-          null,
-          0,
-          Number.MAX_SAFE_INTEGER,
-        );
-        const all = result.entries;
-
-        if (!cancelled) {
-          setStepWorkflowLogEntries((current) => {
-            // Completing/canceling a workflow clears its active chat pointer.
-            // Keep the already-loaded turn logs visible in this chat instead
-            // of erasing them on the final refresh.
-            if (all.length === 0 && current.length > 0) {
-              return current;
-            }
-
-            const unchanged = current.length === all.length &&
-              current.every((entry, index) =>
-                entry.id === all[index]?.id &&
-                entry.preview === all[index]?.preview,
-              );
-
-            return unchanged ? current : all;
-          });
-        }
-      } catch {
-        // Workflow logging is supplemental; it must not interrupt chat.
-      } finally {
-        loading = false;
-      }
-    };
-
-    void loadLogs();
-
-    if (!isLoading) {
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    const interval = window.setInterval(() => {
-      void loadLogs();
-    }, 2500);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-    };
-  }, [chatId, isProjectChat, isLoading, messages.length]);
-
   /*
    * Names of every available skill, extension, and agent, so sent user
    * messages highlight exactly the selected resource names.
@@ -1047,7 +408,6 @@ export function ChatBox({
   ] = useState<ChatMessage[]>([]);
 
   const virtuosoRef = useRef<VirtuosoHandle | null>(null);
-  const pendingThreadMessageIdRef = useRef<string | null>(null);
   const [historyWindow, setHistoryWindow] = useState({
     viewKey: `${chatId ?? 'new'}:all`,
     start: Math.max(0, messages.length - MESSAGE_WINDOW_SIZE),
@@ -1217,15 +577,6 @@ export function ChatBox({
     projectMemoryRef.current = [];
   }, [chatId]);
 
-  const markMessageAsPartOfThread = (messageId: string, threadKey: string | null): void => {
-    if (!threadKey) return;
-    setSectionTransientMessageThreadKeys((current) => {
-      const next = new Map(current);
-      next.set(messageId, threadKey);
-      return next;
-    });
-  };
-
   const handleSendMessage = async (
     text: string,
     options?: SendOptions,
@@ -1239,10 +590,6 @@ export function ChatBox({
     let resumeSnapshot: ProjectAgentResumeSnapshot | null =
       cancelledCheckpoint?.resumeSnapshot ?? null;
     const isResumeOnly = Boolean(options?.resumeCancelledRun);
-    const requestThreadKey = sectionOnlyVisible && currentThreadIsActive
-      ? currentThreadGroupKey
-      : null;
-
     /*
      * Block a second send only while THIS conversation is busy: its own
      * agent run is active, or its conversation is still being created.
@@ -1268,20 +615,6 @@ export function ChatBox({
     const hasSelectedProject =
       effectiveProjectPath.length > 0;
 
-    if (!hasSelectedProject) {
-      const asksForSpecialist = Boolean(
-        parseSpecialistSlashCommand(normalizedText) ||
-        parseFocusStartGoal(normalizedText) !== null
-      );
-      const specialistIsActive = Boolean(chatId && (
-        await hasActiveFocusSession(chatId) ||
-        await hasActiveStepWorkflow(chatId)
-      ));
-      if (asksForSpecialist || specialistIsActive) {
-        throw new Error('Focus and Step-by-Step are available only in project chats. Open a project chat to use /focus or /step.');
-      }
-    }
-
     /* Lock the composer before the routing decision to avoid duplicate sends. */
     setIsPreparingChat(true);
     let discardedCancelledTask = false;
@@ -1300,26 +633,28 @@ export function ChatBox({
         throw error;
       }
     }
+    // A follow-up can select a different delegate without losing the previous tool exchanges.
+    if (resumeSnapshot && !isResumeOnly && options) {
+      const agents = options.selectedAgentNames?.length ? options.selectedAgentNames :
+        options.selectedAgent ? [options.selectedAgent.name] : [];
+      resumeSnapshot = { ...resumeSnapshot, configurable: {
+        ...resumeSnapshot.configurable,
+        ...(agents.length ? { selectedAgentNames: agents, selectedAgent: agents[0] } : {}),
+        ...(options.selectedExtensions?.length ? { selectedExtensions: options.selectedExtensions.map(item => item.id) } : {}),
+        ...(options.selectedMcpServers?.length ? { selectedMcpServers: options.selectedMcpServers.map(item => item.id) } : {}),
+        ...(options.selectedBuildSystems?.length ? { selectedBuildSystems: options.selectedBuildSystems } : {}),
+      }};
+    }
     const isResumingCancelledRun = Boolean(resumeSnapshot);
 
     let requestChatId: string;
     let wasCreated: boolean;
 
     try {
-      /* Focus requests and active Focus turns do not load global project memory. */
-      const requestedSpecialistCommand =
-        parseSpecialistSlashCommand(normalizedText);
-      const isFocusTurn =
-        requestedSpecialistCommand?.command === 'focus' ||
-        requestedSpecialistCommand?.command === 'step' ||
-        parseFocusStartGoal(normalizedText) !== null ||
-        Boolean(chatId && await hasActiveFocusSession(chatId));
-
       /*
        * Load project memory before creating the chat only for normal turns.
        */
       if (
-        !isFocusTurn &&
         hasSelectedProject &&
         projectMemoryLoadStateRef.current !==
           effectiveProjectPath
@@ -1333,7 +668,7 @@ export function ChatBox({
        * Only project conversations should receive project history.
        */
       const initialHistory =
-        hasSelectedProject && !isFocusTurn
+        hasSelectedProject
           ? projectMemoryMessagesRef.current
           : [];
 
@@ -1385,13 +720,12 @@ export function ChatBox({
      */
     try {
       if (!wasCreated) {
-        const userMessage = onAppendMessage(
+        onAppendMessage(
           requestChatId,
           'user',
           isResumeOnly ? 'Continue task' : normalizedText,
           isResumeOnly ? undefined : imageAttachments,
         );
-        markMessageAsPartOfThread(userMessage.id, requestThreadKey);
       }
     } catch (error) {
       endChatRun(requestChatId, controller);
@@ -1399,7 +733,6 @@ export function ChatBox({
       notifyChatRun(requestChatId, 'error');
       throw error;
     }
-    setLiveSectionThreadKey(requestThreadKey);
     setDraftMessage('');
 
     setIsPreparingChat(false);
@@ -1573,7 +906,6 @@ export function ChatBox({
         'assistant',
         cancellationMessage,
       );
-      markMessageAsPartOfThread(assistantMessage.id, requestThreadKey);
 
       /*
        * Persist this interrupted turn's tool trace with the cancellation
@@ -1636,10 +968,11 @@ export function ChatBox({
             options?.selectedMcpServers?.map(
               (server) => server.id,
             ) ?? [],
+          selectedBuildSystems: resumeSnapshot ? resumeSnapshot.configurable.selectedBuildSystems : options?.selectedBuildSystems,
           selectedAgent:
             resumeSnapshot
-              ? resumeSnapshot.configurable.selectedAgent
-              : options?.selectedAgent?.name ?? null,
+              ? resumeSnapshot.configurable.selectedAgentNames ?? resumeSnapshot.configurable.selectedAgent
+              : options?.selectedAgentNames?.length ? options.selectedAgentNames : options?.selectedAgent?.name ?? null,
           projectDescription: resumeSnapshot?.configurable.projectDescription ?? projectDescription,
           /*
            * Model override chosen in the composer model picker. Only the
@@ -1733,7 +1066,6 @@ export function ChatBox({
         postResponseWarnings,
       );
       completedAssistantMessage = assistantMessage;
-      markMessageAsPartOfThread(assistantMessage.id, requestThreadKey);
 
       /*
        * Persist tool cards on the assistant message as part of chat history.
@@ -1744,42 +1076,35 @@ export function ChatBox({
       );
       onUpdateMessageToolActivities(requestChatId, assistantMessage.id, toolActivities);
 
-      /* Focus stays isolated from the ordinary short-memory store. */
-      const isFocusResponse =
-        lastAssistantMessage instanceof AIMessage &&
-        lastAssistantMessage.additional_kwargs?.mocuFocus === true;
+      try {
+        const saveResult = await saveShortTermMemory({
+          userMessage: normalizedText,
+          agentResponse: response,
+          projectPath: effectiveProjectPath,
+        });
 
-      if (!isFocusResponse) {
-        try {
-          const saveResult = await saveShortTermMemory({
-            userMessage: normalizedText,
-            agentResponse: response,
-            projectPath: effectiveProjectPath,
-          });
-
-          console.log(
-            `[Short Memory] Saved for chat ${requestChatId}:`,
-            saveResult,
-          );
-        } catch (memoryError) {
-          console.error(
-            `[Short Memory] Failed for chat ${requestChatId}:`,
-            memoryError,
-          );
-          completedPostResponseWarnings = [
-            ...completedPostResponseWarnings,
-            "The answer is complete, but saving short-term memory failed.",
-          ];
-          if (completedAssistantMessage) {
-            try {
-              onUpdateMessagePostResponseWarnings(
-                requestChatId,
-                completedAssistantMessage.id,
-                completedPostResponseWarnings,
-              );
-            } catch (warningError) {
-              console.error('[Chat Box] Could not display the short-term-memory warning:', warningError);
-            }
+        console.log(
+          `[Short Memory] Saved for chat ${requestChatId}:`,
+          saveResult,
+        );
+      } catch (memoryError) {
+        console.error(
+          `[Short Memory] Failed for chat ${requestChatId}:`,
+          memoryError,
+        );
+        completedPostResponseWarnings = [
+          ...completedPostResponseWarnings,
+          "The answer is complete, but saving short-term memory failed.",
+        ];
+        if (completedAssistantMessage) {
+          try {
+            onUpdateMessagePostResponseWarnings(
+              requestChatId,
+              completedAssistantMessage.id,
+              completedPostResponseWarnings,
+            );
+          } catch (warningError) {
+            console.error('[Chat Box] Could not display the short-term-memory warning:', warningError);
           }
         }
       }
@@ -1825,7 +1150,6 @@ export function ChatBox({
               takeGeneratedVideos(requestChatId),
               completedPostResponseWarnings,
             );
-            markMessageAsPartOfThread(savedAssistantMessage.id, requestThreadKey);
             completedAssistantMessage = savedAssistantMessage;
           } catch (appendError) {
             console.error('[Chat Box] Could not preserve the completed answer after a follow-up failure:', appendError);
@@ -1856,8 +1180,6 @@ export function ChatBox({
                 ? error.progressSummary.join('\n\n')
                 : 'No project tool actions completed before the model error.',
             ].join('\n')
-          : error instanceof StepExecutorModelError
-            ? `The step-by-step model request failed after ${error.attempts} attempts: ${error.originalError instanceof Error ? error.originalError.message : String(error.originalError)}`
             : 'Sorry, I encountered an error while processing that request.';
       const failedImages = takeGeneratedImages(requestChatId);
       const failedAudio = takeGeneratedAudio(requestChatId);
@@ -1871,7 +1193,6 @@ export function ChatBox({
         failedAudio,
         failedVideos,
       );
-      markMessageAsPartOfThread(errorMessage.id, requestThreadKey);
 
       /* Keep completed activities on the error response in chat history. */
       const toolActivities = toolActivity.commit(
@@ -1888,7 +1209,6 @@ export function ChatBox({
       takeGeneratedImages(requestChatId);
       takeGeneratedAudio(requestChatId);
       takeGeneratedVideos(requestChatId);
-      setLiveSectionThreadKey(null);
 
       /*
        * End this chat's run (other chats keep theirs), then release the
@@ -1917,11 +1237,7 @@ export function ChatBox({
     // append another user message or create a duplicate turn in the history.
     if (
       userIndex < 0 ||
-      assistantMessage?.role !== 'assistant' ||
-      parseSpecialistSlashCommand(userMessage.content) ||
-      parseFocusStartGoal(userMessage.content) ||
-      allFocuses.some((focus) => focus.status === 'active') ||
-      allWorkflows.some((workflow) => workflow.status === 'active')
+      assistantMessage?.role !== 'assistant'
     ) {
       return;
     }
@@ -1975,6 +1291,7 @@ export function ChatBox({
           selectedSkills: chatResourceSelection.skills.map((skill) => skill.name),
           selectedExtensions: chatResourceSelection.extensions.map((extension) => extension.id),
           selectedMcpServers: chatResourceSelection.mcpServers.map((server) => server.id),
+          selectedBuildSystems: systemSelection(userMessage.content, chatSystems(), chatResourceSelection.systems),
           selectedAgent: chatResourceSelection.agent?.name ?? null,
           projectDescription,
           selectedModel: model?.trim() || null,
@@ -2085,128 +1402,11 @@ export function ChatBox({
       return occurrence === 0 ? message.id : `${message.id}:duplicate:${occurrence}`;
     });
   }, [displayMessages]);
-  const stepWorkflowMessageMapping = useMemo(
-    () => buildWorkflowMessageMapping(
-      stepWorkflowLogEntries,
-      displayMessages,
-      new Set(resumableWorkflows.map((workflow) => workflow.id)),
-    ),
-    [stepWorkflowLogEntries, displayMessages, resumableWorkflows],
-  );
-  const focusMessageMapping = useMemo(
-    () => buildFocusMessageMapping(
-      focusChatTurns,
-      displayMessages,
-      new Set(resumableFocuses.map((focus) => focus.id)),
-    ),
-    [focusChatTurns, displayMessages, resumableFocuses],
-  );
-  const chatThreadMarkers = useMemo(() => {
-    if (!isProjectChat) return new Map<string, ChatThreadMarker>();
-    const markers = new Map(stepWorkflowMessageMapping.threadMarkers);
-    focusMessageMapping.forEach((marker, messageId) => markers.set(messageId, marker));
-    return markers;
-  }, [isProjectChat, stepWorkflowMessageMapping.threadMarkers, focusMessageMapping]);
-
-  useEffect(() => {
-    if (sectionTransientMessageThreadKeys.size === 0) return;
-    setSectionTransientMessageThreadKeys((current) => {
-      let changed = false;
-      const next = new Map(current);
-      for (const [messageId, threadKey] of current) {
-        const marker = chatThreadMarkers.get(messageId);
-        if (
-          marker && getThreadGroupKeyFromMarker(marker) === threadKey
-        ) {
-          next.delete(messageId);
-          changed = true;
-        }
-      }
-      return changed ? next : current;
-    });
-  }, [chatThreadMarkers, sectionTransientMessageThreadKeys.size]);
-
-  const sectionNavigationItems = useMemo(() => {
-    const firstMessageIndexBySection = new Map<string, number>();
-    displayMessages.forEach((message, index) => {
-      const marker = chatThreadMarkers.get(message.id);
-      if (!marker) return;
-      const key = getThreadSectionKey(marker.type, marker.sessionId, marker.sectionNumber);
-      if (!firstMessageIndexBySection.has(key)) {
-        firstMessageIndexBySection.set(key, index);
-      }
-    });
-
-    const items: ThreadSectionNavigationItem[] = [];
-    for (const focus of allFocuses) {
-      for (const section of focus.sections) {
-        const key = getThreadSectionKey('focus', focus.id, section.sectionNumber);
-        items.push({
-          key,
-          type: 'focus',
-          sessionId: focus.id,
-          sectionNumber: section.sectionNumber,
-          title: `Focus · Section ${section.sectionNumber}`,
-          subtitle: focus.title,
-          firstIndex: firstMessageIndexBySection.get(key) ?? null,
-          canResume: resumableFocuses.some((item) => item.id === focus.id),
-        });
-      }
-    }
-    for (const workflow of allWorkflows) {
-      for (const step of workflow.steps) {
-        const key = getThreadSectionKey('step', workflow.id, step.stepNumber);
-        items.push({
-          key,
-          type: 'step',
-          sessionId: workflow.id,
-          sectionNumber: step.stepNumber,
-          title: `Step-by-Step · Step ${step.stepNumber}`,
-          subtitle: step.title || workflow.finalGoal,
-          firstIndex: firstMessageIndexBySection.get(key) ?? null,
-          canResume: resumableWorkflows.some((item) => item.id === workflow.id),
-        });
-      }
-    }
-
-    return items.sort((first, second) => {
-      if (first.firstIndex === null && second.firstIndex !== null) return 1;
-      if (first.firstIndex !== null && second.firstIndex === null) return -1;
-      return (first.firstIndex ?? 0) - (second.firstIndex ?? 0);
-    });
-  }, [
-    allFocuses,
-    allWorkflows,
-    chatThreadMarkers,
-    displayMessages,
-    resumableFocuses,
-    resumableWorkflows,
-  ]);
-  const sectionNavigationMessageIds = useMemo(() => {
-    const messageIds = new Map<string, string>();
-    for (const item of sectionNavigationItems) {
-      if (item.firstIndex !== null) {
-        const message = displayMessages[item.firstIndex];
-        if (message) messageIds.set(item.key, message.id);
-      }
-    }
-    return messageIds;
-  }, [displayMessages, sectionNavigationItems]);
-
-  /*
-   * Workflow logs remain the fallback for older conversations, but live
-   * workflow tool calls now also use the regular per-turn activity feed.
-   * Hide log copies already present there to avoid rendering each box twice.
-   */
-  const renderedToolActivityIds = new Set(
-    toolActivity.pendingActivities.map((activity) => activity.id),
-  );
-
+  const activityTurns = new Map<string, AgentToolActivity[]>();
   for (const message of displayMessages) {
     if (message.role === 'assistant') {
-      for (const activity of message.toolActivities ?? toolActivity.getForMessage(message.id)) {
-        renderedToolActivityIds.add(activity.id);
-      }
+      const entries = message.toolActivities ?? toolActivity.getForMessage(message.id);
+      if (entries.some(isDelegate)) activityTurns.set(message.id, entries);
     }
   }
 
@@ -2238,7 +1438,13 @@ export function ChatBox({
     for (let index = messageIndex - 1; index >= 0; index -= 1) {
       const previousMessage = displayMessages[index];
       if (previousMessage.role === 'user') {
-        void handleSendMessage(previousMessage.content);
+        void handleSendMessage(previousMessage.content, {
+          selectedAgent: chatResourceSelection.agent,
+          selectedExtensions: chatResourceSelection.extensions,
+          selectedMcpServers: chatResourceSelection.mcpServers,
+          selectedSkills: chatResourceSelection.skills,
+          selectedBuildSystems: systemSelection(previousMessage.content, chatSystems(), chatResourceSelection.systems),
+        });
         return;
       }
     }
@@ -2279,84 +1485,8 @@ export function ChatBox({
     }
   };
 
-  const handleThreadScroll = (event: UIEvent<HTMLDivElement>): void => {
-    const container = event.currentTarget;
-    const containerRect = container.getBoundingClientRect();
-    const visibleThreadRow = Array.from(
-      container.querySelectorAll<HTMLElement>('[data-chat-thread-key]'),
-    ).find((row) => {
-      const rowRect = row.getBoundingClientRect();
-      return rowRect.bottom > containerRect.top + 36 && rowRect.top < containerRect.bottom;
-    });
-    const nextKey = visibleThreadRow?.dataset.chatThreadKey;
-
-    if (nextKey) {
-      setCurrentThreadKey((current) => current === nextKey ? current : nextKey);
-      if (sectionOnlyVisible && currentThreadKey !== nextKey) {
-        saveThreadView(chatId, nextKey);
-      }
-    } else if (!sectionOnlyVisible) {
-      setCurrentThreadKey(null);
-    }
-  };
-
-  const jumpToThreadSection = (item: ThreadSectionNavigationItem): void => {
-    setCurrentThreadKey(item.key);
-    if (sectionOnlyVisible) saveThreadView(chatId, item.key);
-    setSectionsMenuOpen(false);
-    if (item.firstIndex === null) return;
-
-    const messageId = sectionNavigationMessageIds.get(item.key);
-    if (!messageId) return;
-    pendingThreadMessageIdRef.current = messageId;
-
-    // A section can be anywhere in the full history. Materialize its page;
-    // the effect below scrolls to it once the selected view has been applied.
-    const fullIndex = displayMessages.findIndex((message) => message.id === messageId);
-    if (fullIndex < 0) return;
-
-    // In section-only mode the effect below recalculates the filtered index
-    // after the selected section changes; full-history indices are not valid
-    // offsets into that filtered list.
-    if (sectionOnlyVisible) return;
-
-    setHistoryWindow({
-      viewKey: `${chatId ?? 'new'}:all`,
-      start: Math.max(0, fullIndex - MESSAGE_WINDOW_SIZE / 2),
-      end: Math.min(displayMessages.length, fullIndex + MESSAGE_WINDOW_SIZE / 2),
-    });
-  };
-
-  const toggleSectionOnlyVisible = (): void => {
-    if (!currentThreadKey) return;
-    const nextVisible = !sectionOnlyVisible;
-    setSectionOnlyVisible(nextVisible);
-    saveThreadView(chatId, nextVisible ? currentThreadKey : null);
-  };
-
-  const visibleMessageIndexes = useMemo(() => {
-    if (!isProjectChat || !sectionOnlyVisible || !currentThreadKey) {
-      return displayMessages.map((_message, index) => index);
-    }
-    const selectedThreadGroupKey = getThreadGroupKeyFromSectionKey(currentThreadKey);
-    return displayMessages.reduce<number[]>((visible, message, index) => {
-      const marker = chatThreadMarkers.get(message.id);
-      const belongsToSelectedThread = Boolean(
-        marker && getThreadGroupKeyFromMarker(marker) === selectedThreadGroupKey
-      ) || sectionTransientMessageThreadKeys.get(message.id) === selectedThreadGroupKey;
-      if (belongsToSelectedThread) visible.push(index);
-      return visible;
-    }, []);
-  }, [
-    isProjectChat,
-    chatThreadMarkers,
-    currentThreadKey,
-    displayMessages,
-    sectionOnlyVisible,
-    sectionTransientMessageThreadKeys,
-  ]);
-
-  const historyViewKey = `${chatId ?? 'new'}:${sectionOnlyVisible ? currentThreadKey ?? 'section' : 'all'}`;
+  const visibleMessageIndexes = useMemo(() => displayMessages.map((_, index) => index), [displayMessages]);
+  const historyViewKey = chatId ?? 'new';
   const messageWindow = historyWindow.viewKey === historyViewKey
     ? historyWindow
     : {
@@ -2411,119 +1541,30 @@ export function ChatBox({
     };
   }, [historyViewKey, visibleMessageIndexes.length]);
 
-  useEffect(() => {
-    const messageId = pendingThreadMessageIdRef.current;
-    if (!messageId) return;
-    const visibleIndex = visibleMessageIndexes.findIndex(
-      (index) => displayMessages[index]?.id === messageId,
-    );
-    if (visibleIndex < 0) return;
 
-    if (visibleIndex < messageWindowStart || visibleIndex >= messageWindow.end) {
-      setHistoryWindow({
-        viewKey: historyViewKey,
-        start: visibleIndex,
-        end: Math.min(visibleMessageIndexes.length, visibleIndex + MESSAGE_WINDOW_SIZE),
-      });
-      return;
-    }
-
-    pendingThreadMessageIdRef.current = null;
-    const frame = window.requestAnimationFrame(() => {
-      virtuosoRef.current?.scrollToIndex({
-        index: visibleIndex - messageWindowStart,
-        align: 'start',
-        behavior: 'smooth',
-      });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [
-    displayMessages,
-    historyViewKey,
-    messageWindow.end,
-    messageWindowStart,
-    visibleMessageIndexes,
-  ]);
-
-  const showLiveSectionActivity = !sectionOnlyVisible || Boolean(
-    currentThreadGroupKey && liveSectionThreadKey === currentThreadGroupKey,
-  );
-  const isolatedThreadLabel = currentThreadGroupKey?.startsWith('focus:')
-    ? 'this Focus session'
-    : 'this Step-by-Step workflow';
-
+  const live = toolActivity.pendingActivities;
+  const lastTurn = [...activityTurns.keys()].pop();
+  const liveAgents = live.filter(isDelegate);
+  const latest = liveAgents.length ? undefined : lastTurn;
+  const selected = view?.message && activityTurns.has(view.message) ? view.message : latest;
+  const activities = selected ? activityTurns.get(selected) ?? [] : live;
+  const hasAgents = Boolean(liveAgents.length || lastTurn);
+  const showActivity = hasAgents && (view ? !view.closed : window.innerWidth > 1100 && liveAgents.length > 0);
+  const renderFeed = (entries: AgentToolActivity[], message?: string) =>
+    <ConversationTrace activities={entries} open={run => setActivityView({ chatId, message, run })}/>;
   return (
     <section
-      className="chat-box"
+      className={showActivity ? "chat-box pa-open" : "chat-box"}
       aria-label={`Chat with ${agentName}`}
     >
-      {isProjectChat && (
+      {showActivity && <ActivityPanel key={chatId + '/' + selected}
+        activities={activities} selected={view?.run}
+        select={run => setActivityView({chatId, message: selected, run})}
+        close={() => setActivityView({ chatId, closed: true })}
+        latest={selected !== latest ? () => setActivityView({ chatId }) : undefined}/>}
+      {hasAgents && !showActivity && (
       <div className="chat-box-thread-controls">
-        <button
-          type="button"
-          className="chat-box-thread-control"
-          aria-label="Browse Focus and Step-by-Step sections"
-          aria-expanded={sectionsMenuOpen}
-          title="Browse sections"
-          onClick={() => setSectionsMenuOpen((open) => !open)}
-        >
-          <List size={17} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={`chat-box-thread-control${sectionOnlyVisible ? ' chat-box-thread-control--active' : ''}`}
-          aria-label={sectionOnlyVisible ? 'Show the full chat' : `Show only ${isolatedThreadLabel}`}
-          aria-pressed={sectionOnlyVisible}
-          title={sectionOnlyVisible ? 'Show the full chat' : `Show only ${isolatedThreadLabel}`}
-          disabled={!currentThreadKey}
-          onClick={toggleSectionOnlyVisible}
-        >
-          {sectionOnlyVisible
-            ? <EyeOff size={17} aria-hidden="true" />
-            : <Eye size={17} aria-hidden="true" />}
-        </button>
-        {sectionsMenuOpen ? (
-          <div className="chat-box-thread-menu" role="dialog" aria-label="Focus and Step-by-Step sections">
-            <div className="chat-box-thread-menu-heading">
-              <strong>Sections</strong>
-              <span>{sectionNavigationItems.length}</span>
-            </div>
-            {sectionNavigationItems.length > 0 ? (
-              <div className="chat-box-thread-menu-list">
-                {sectionNavigationItems.map((item) => (
-                  <div className={`chat-box-thread-menu-item chat-box-thread-menu-item--${item.type}`} key={item.key}>
-                    <button
-                      type="button"
-                      className="chat-box-thread-menu-jump"
-                      disabled={item.firstIndex === null}
-                      onClick={() => jumpToThreadSection(item)}
-                      title={item.firstIndex === null ? 'No chat messages in this section yet' : `Go to ${item.title}`}
-                    >
-                      <strong>{item.title}</strong>
-                      <span>{item.subtitle}</span>
-                    </button>
-                    {item.canResume ? (
-                      <button
-                        type="button"
-                        className="chat-box-thread-menu-resume"
-                        disabled={resumingType !== null}
-                        onClick={() => void (
-                          item.type === 'focus'
-                            ? handleResumeFocus(item.sessionId)
-                            : handleResumeWorkflow(item.sessionId)
-                        )}
-                      >
-                        {resumingType === item.type ? 'Resuming…' : 'Resume'}
-                      </button>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="chat-box-thread-menu-empty">No Focus or Step-by-Step sections in this chat yet.</p>
-            )}
-          </div>
-        ) : null}
+        <button type="button" className="chat-box-thread-control" title="Delegated agents" aria-label="Delegated agents" aria-expanded={showActivity} onClick={() => setActivityView({ chatId, closed: showActivity })}><Users size={17}/></button>
       </div>
       )}
       {hasMessages ? (
@@ -2532,7 +1573,6 @@ export function ChatBox({
           ref={virtuosoRef}
           className="chat-box-messages"
           aria-live="polite"
-          onScroll={handleThreadScroll}
           data={windowedMessageIndexes}
           firstItemIndex={VIRTUOSO_INDEX_BASE + messageWindowStart}
           initialTopMostItemIndex={windowedMessageIndexes.length - 1}
@@ -2556,7 +1596,6 @@ export function ChatBox({
           }}
           itemContent={(_virtualIndex, messageIndex) => {
               const message = displayMessages[messageIndex];
-              const thread = chatThreadMarkers.get(message.id);
               const cancelledRun = cancelledRunByIndex.get(messageIndex);
               const rerunAssistantId = displayMessages[messageIndex + 1]?.id;
               const rerunModelChoice = rerunAssistantId
@@ -2572,27 +1611,12 @@ export function ChatBox({
                 message.role === 'user' &&
                 messageIndex + 1 === displayMessages.length - 1 &&
                 Boolean(cancelledRunByIndex.get(messageIndex + 1)?.resumeSnapshot);
-              const rowClass = thread
-                ? `chat-thread-row chat-thread-row--${thread.type} chat-thread-row--${thread.position}`
-                : 'chat-thread-row';
-              const sectionLabel = thread?.type === 'focus'
-                ? `Focus · Section ${thread.sectionNumber}`
-                : `Step-by-Step · Step ${thread?.sectionNumber}`;
-
-              const threadKey = thread
-                ? getThreadSectionKey(thread.type, thread.sessionId, thread.sectionNumber)
-                : null;
 
               return (
                 <div
-                  className={rowClass}
-                  id={threadKey && sectionNavigationMessageIds.get(threadKey) === message.id
-                    ? getThreadSectionElementId(threadKey)
-                    : undefined}
-                  data-chat-thread-key={threadKey ?? undefined}
+                  className="chat-thread-row"
                   key={uniqueMessageKeys[messageIndex] ?? message.id}
                 >
-                  {thread?.label ? <span className="chat-thread-label">{sectionLabel}</span> : null}
                   {message.role === 'user' ? (
                     <>
                       <EditableUserMessage
@@ -2601,12 +1625,7 @@ export function ChatBox({
                         onEdit={handleEditMessage}
                         canRerun={Boolean(
                           chatId &&
-                          displayMessages[messageIndex + 1]?.role === 'assistant' &&
-                          !thread &&
-                          !parseSpecialistSlashCommand(message.content) &&
-                          !parseFocusStartGoal(message.content) &&
-                          !allFocuses.some((focus) => focus.status === 'active') &&
-                          !allWorkflows.some((workflow) => workflow.status === 'active')
+                          displayMessages[messageIndex + 1]?.role === 'assistant'
                         )}
                         rerunDisabled={isLoading}
                         currentModel={rerunModelChoice
@@ -2644,14 +1663,9 @@ export function ChatBox({
                           </button>
                         </div>
                       ) : null}
-                      <ToolActivityFeed
-                        activities={(
-                          stepWorkflowMessageMapping.activitiesByMessage.get(message.id) ?? []
-                        ).filter((activity) => !renderedToolActivityIds.has(activity.id))}
-                      />
-                      {showLiveSectionActivity && message.id === liveRequestUserMessageId ? (
+                      {message.id === liveRequestUserMessageId ? (
                         <>
-                          <ToolActivityFeed activities={toolActivity.pendingActivities} />
+                          {renderFeed(live)}
                           <ImageGenerationProgress active={toolActivity.pendingActivities.some((activity) => activity.tool === 'generate_image' && activity.status === 'running')} />
                           <VideoGenerationProgress active={toolActivity.pendingActivities.some((activity) => activity.tool === 'generate_video' && activity.status === 'running')} />
                           {toolActivity.liveAnswer ? (
@@ -2663,7 +1677,7 @@ export function ChatBox({
                               isLoading
                               projectChatId={isProjectChat ? chatId ?? undefined : undefined}
                               activeTool={toolActivity.pendingActivities.find((activity) =>
-                                activity.status === 'running' && activity.kind !== 'thought',
+                                !activity.ownerRunId && activity.status === 'running' && activity.kind !== 'thought',
                               )?.tool}
                               showFallback={!toolActivity.liveAnswer}
                             />
@@ -2673,7 +1687,7 @@ export function ChatBox({
                     </>
                   ) : (
                     <>
-                      <ToolActivityFeed activities={message.toolActivities ?? toolActivity.getForMessage(message.id)} />
+                      {renderFeed(message.toolActivities ?? toolActivity.getForMessage(message.id), message.id)}
                       {cancelledRun ? (
                         <CancelledRunCard
                           data={cancelledRun}
@@ -2692,7 +1706,6 @@ export function ChatBox({
                             postResponseWarnings={message.postResponseWarnings}
                             footer={messageIndex === lastAssistantIndex ? memoryFooter : undefined}
                             failureDetails={getProjectAgentFailureDetails(message.content)}
-                            workflowToolCallFailure={parseStepToolCallFailureMessage(message.content)}
                             onRegenerate={message.content.includes(PROJECT_AGENT_PARTIAL_PROGRESS_MARKER)
                               ? () => retryFromAssistantMessage(messageIndex)
                               : undefined}
@@ -2701,20 +1714,6 @@ export function ChatBox({
                       )}
                     </>
                   )}
-                  {thread?.canResume ? (
-                    <button
-                      type="button"
-                      className="chat-thread-resume"
-                      disabled={resumingType !== null}
-                      onClick={() => void (
-                        thread.type === 'focus'
-                          ? handleResumeFocus(thread.sessionId)
-                          : handleResumeWorkflow(thread.sessionId)
-                      )}
-                    >
-                      {resumingType === thread.type ? 'Resuming…' : thread.type === 'focus' ? 'Resume Focus' : 'Resume Step-by-Step'}
-                    </button>
-                  ) : null}
                 </div>
               );
           }}
@@ -2757,7 +1756,6 @@ export function ChatBox({
       <ChatInput
         key={`chat-input-${chatId ?? 'new-chat'}`}
         chatId={chatId}
-        projectChat={isProjectChat}
         value={draftMessage}
         askUserQuestion={askUserQuestion}
         onAskUserAnswer={handleAskUserAnswer}

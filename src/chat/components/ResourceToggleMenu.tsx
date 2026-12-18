@@ -1,5 +1,6 @@
+import type { ChatSystem } from './chatSystems';
 import {
-  Bot,
+  Bot, Box, Search, X,
   Blocks,
   ChevronDown,
   PlugZap,
@@ -15,6 +16,9 @@ import type { AvailableMcpServer } from './mcpTypes';
 import './ResourceToggleMenu.css';
 
 type ResourceToggleMenuProps = {
+  systems: ChatSystem[];
+  pinnedSystems: string[];
+  toggleSystem: (id: string) => void;
   skills: AvailableSkill[];
   extensions: AvailableExtension[];
   agents: AvailableAgent[];
@@ -139,7 +143,7 @@ function ResourceSection({
 }
 
 export function ResourceToggleMenu({
-  skills,
+  systems, pinnedSystems, toggleSystem, skills,
   extensions,
   agents,
   mcpServers,
@@ -155,118 +159,70 @@ export function ResourceToggleMenu({
   error,
   onClose,
 }: ResourceToggleMenuProps) {
-  const isEmpty =
-    skills.length === 0 &&
-    extensions.length === 0 &&
-    agents.length === 0 &&
-    mcpServers.length === 0;
-
+  const [query, setQuery] = useState('');
+  const [tab, setTab] = useState('All');
+  const sections = [
+    { label: 'Systems', Icon: Box, items: systems.map(item => ({
+      key: item.id, title: item.name, description: item.description, active: pinnedSystems.includes(item.id), onToggle: () => toggleSystem(item.id),
+    })) },
+    { label: 'Agents', Icon: Bot, items: agents.map(item => ({
+      key: item.id, title: item.name, description: item.description, active: pinnedAgentName === item.name, onToggle: () => onToggleAgent(item, pinnedAgentName !== item.name),
+    })) },
+    { label: 'Extensions', Icon: Blocks, items: extensions.map(item => ({
+      key: item.id, title: item.name, description: item.description, active: pinnedExtensionIds.includes(item.id), onToggle: () => onToggleExtension(item, !pinnedExtensionIds.includes(item.id)),
+    })) },
+    { label: 'Skills', Icon: Sparkles, items: skills.map(item => ({
+      key: item.name, title: item.name, description: item.description, active: pinnedSkillNames.includes(item.name), onToggle: () => onToggleSkill(item, !pinnedSkillNames.includes(item.name)),
+    })) },
+    { label: 'MCP', Icon: PlugZap, items: mcpServers.map(item => ({
+      key: item.id, title: item.name, description: item.description, active: pinnedMcpServerIds.includes(item.id), onToggle: () => onToggleMcpServer(item, !pinnedMcpServerIds.includes(item.id)),
+    })) },
+  ];
+  const visible = sections.filter(group => tab === 'All' || tab === group.label).map(group => ({
+    ...group, items: group.items.filter(item => (item.title + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase()))
+      .sort((a,b) => Number(b.active) - Number(a.active)),
+  }));
   return (
     <div
       className="resource-toggle-menu"
       role="dialog"
+      onKeyDown={event => {
+        if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
+        if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
+        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.resource-item'));
+        if (!buttons.length) return;
+        const index = buttons.indexOf(event.target as HTMLButtonElement);
+        if (event.key === 'Enter') {
+          if (event.target instanceof HTMLInputElement && buttons.length === 1) {
+            event.preventDefault();
+            buttons[0].click();
+          }
+          return;
+        }
+        event.preventDefault();
+        const next = event.key === 'ArrowDown' ? index + 1 : index <= 0 ? buttons.length - 1 : index - 1;
+        buttons[next % buttons.length].focus();
+      }}
       aria-label="Activate resources for this chat"
     >
       <div className="resource-toggle-menu-header">
-        <span className="resource-toggle-menu-title">
-          Active for this chat
-        </span>
-        <span className="resource-toggle-menu-hint">
-          Toggled resources stay active for every message
-        </span>
-        <button
-          type="button"
-          className="resource-toggle-menu-close"
-          onClick={onClose}
-          aria-label="Close resource menu"
-        >
-          ✕
-        </button>
+        <strong>Chat tools</strong><span>Stay active in this chat</span>
+        <button type="button" className="resource-toggle-menu-close" onClick={onClose} aria-label="Close tools"><X size={16}/></button>
       </div>
-
-      <div className="resource-toggle-menu-body">
-        {error ? (
-          <p className="resource-toggle-menu-error" role="alert">
-            {error}
-          </p>
-        ) : isLoading && isEmpty ? (
-          <p className="resource-toggle-menu-empty">Loading resources…</p>
-        ) : isEmpty ? (
-          <p className="resource-toggle-menu-empty">
-            No skills, extensions, agents, or MCP servers available yet.
-          </p>
-        ) : (
-          <>
-            <ResourceSection
-              icon={<Sparkles size={14} />}
-              label="Skills"
-              state={{
-                items: skills.map((skill) => ({
-                  key: skill.name,
-                  title: skill.name,
-                  description: skill.description,
-                  active: pinnedSkillNames.includes(skill.name),
-                  onToggle: () =>
-                    onToggleSkill(
-                      skill,
-                      !pinnedSkillNames.includes(skill.name),
-                    ),
-                })),
-              }}
-            />
-
-            <ResourceSection
-              icon={<Blocks size={14} />}
-              label="Extensions"
-              state={{
-                items: extensions.map((extension) => ({
-                  key: extension.id,
-                  title: extension.name,
-                  description: extension.description,
-                  active: pinnedExtensionIds.includes(extension.id),
-                  onToggle: () =>
-                    onToggleExtension(
-                      extension,
-                      !pinnedExtensionIds.includes(extension.id),
-                    ),
-                })),
-              }}
-            />
-
-            <ResourceSection
-              icon={<Bot size={14} />}
-              label="Agents"
-              state={{
-                items: agents.map((agent) => ({
-                  key: agent.id,
-                  title: agent.name,
-                  description: agent.description,
-                  active: pinnedAgentName === agent.name,
-                  onToggle: () =>
-                    onToggleAgent(agent, pinnedAgentName !== agent.name),
-                })),
-              }}
-            />
-
-            <ResourceSection
-              icon={<PlugZap size={14} />}
-              label="MCP Servers"
-              state={{
-                items: mcpServers.map((server) => ({
-                  key: server.id,
-                  title: server.name,
-                  description: server.description,
-                  active: pinnedMcpServerIds.includes(server.id),
-                  onToggle: () =>
-                    onToggleMcpServer(
-                      server,
-                      !pinnedMcpServerIds.includes(server.id),
-                    ),
-                })),
-              }}
-            />
-          </>
-        )}
+      <label className="resource-search"><Search size={16}/>
+        <input autoFocus type="search" value={query} onChange={event => setQuery(event.target.value)}
+          placeholder="Search by name or capability" aria-label="Search tools"/>
+      </label>
+      <div className="resource-categories">
+        {['All', ...sections.map(group => group.label)].map(label => <button key={label} type="button"
+          aria-pressed={tab === label} onClick={() => setTab(label)}>{label}</button>)}
+      </div>
+      <div className="resource-toggle-menu-body" key={tab}>
+        {error && <p className="resource-toggle-menu-error" role="alert">{error}</p>}
+        {visible.every(group => !group.items.length) && <p className="resource-toggle-menu-empty">
+          {isLoading ? 'Loading…' : query ? 'No matches. Try another keyword.' : tab === 'Systems' ? 'Create a system in Build to use it here.' : 'No resources available.'}
+        </p>}
+        {visible.map(({label, Icon, items}) => <ResourceSection key={label} label={label} icon={<Icon size={15}/>} state={{items}}/>)}
       </div>
     </div>
   );

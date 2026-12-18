@@ -19,13 +19,12 @@ import {
   fileExists,
   readText,
   resolveAbsolutePath,
-  utf8ByteLength,
 } from "./fs-adapter";
 
 /**
  * Output limits, mirroring pi's read tool behaviour.
  */
-const MAX_FILE_BYTES = 2 * 1024 * 1024;
+
 const MAX_OUTPUT_LINES = 2_000;
 const MAX_OUTPUT_CHARS = 50_000;
 
@@ -47,6 +46,7 @@ export const readFileInputSchema = z.object({
       "1-based line number to start reading from. Omit to start at line 1.",
     ),
 
+  column: z.number().int().min(1).optional().describe("1-based UTF-16 column on the first line. Only use when a previous result requests it."),
   limit: z
     .number()
     .int()
@@ -68,7 +68,8 @@ export function renderNumberedWindow(
   content: string,
   offset: number,
   limit: number,
-): { text: string; totalLines: number; shownFrom: number; shownTo: number } {
+  column = 1,
+): { nextColumn?:number; text: string; totalLines: number; shownFrom: number; shownTo: number } {
   const lines = splitLines(content);
   const totalLines = lines.length;
 
@@ -76,12 +77,24 @@ export function renderNumberedWindow(
   const end = Math.min(start + limit, totalLines);
   const window = lines.slice(start, end);
 
+  if (window.length) {
+    const first = window[0];
+    if (column > first.length + 1) throw new Error("Column exceeds the requested line length.");
+    const begin = column - 1;
+    let stop = begin + MAX_OUTPUT_CHARS - 16;
+    if (stop < first.length) {
+      if (/[\uDC00-\uDFFF]/.test(first[stop])) stop--;
+      return {text:formatNumberedLines([first.slice(begin,stop)],start+1),
+        totalLines,shownFrom:start+1,shownTo:start+1,nextColumn:stop+1};
+    }
+    window[0] = first.slice(begin);
+  }
   // Enforce the char budget without breaking the line window.
   let charBudget = MAX_OUTPUT_CHARS;
   const kept: string[] = [];
 
   for (const line of window) {
-    charBudget -= line.length + 1;
+    charBudget -= line.length + 4 + Math.max(4,String(totalLines).length);
     if (charBudget < 0) {
       break;
     }
@@ -97,7 +110,7 @@ export function renderNumberedWindow(
 }
 
 export const readFileTool = tool(
-  async ({ path, offset, limit }, config: RunnableConfig) => {
+  async ({ path, offset, limit, column }, config: RunnableConfig) => {
     const signal = config?.signal;
 
     try {
@@ -109,29 +122,26 @@ export const readFileTool = tool(
         return `Error: File not found: ${filePath}`;
       }
 
-      const content = await readText(filePath);
+      const content = await readText(filePath, signal);
 
       throwIfAborted(signal);
 
-      if (utf8ByteLength(content) > MAX_FILE_BYTES) {
-        return `Error: File is too large to read (limit ${MAX_FILE_BYTES} bytes): ${filePath}`;
-      }
-
-      const { text, totalLines, shownFrom, shownTo } = renderNumberedWindow(
+      const { nextColumn, text, totalLines, shownFrom, shownTo } = renderNumberedWindow(
         content,
         offset ?? 1,
         limit ?? MAX_OUTPUT_LINES,
+        column,
       );
 
       const header = [
-        `File: ${filePath}`,
+        `File: ${filePath}${column && column > 1 ? " (first line starts at column " + column + ")" : ""}`,
         `Lines: ${totalLines} total, showing ${
           shownFrom > shownTo ? "none (offset is past the end)" : `${shownFrom}-${shownTo}`
         }`,
       ].join("\n");
 
       const footer =
-        shownTo < totalLines
+        nextColumn ? `\n\n[Partial line. Continue with offset=${shownTo}, column=${nextColumn}. Do not replace a partial line.]` : shownTo < totalLines
           ? `\n\n[Output truncated. Continue with offset=${shownTo + 1} to read more.]`
           : "";
 

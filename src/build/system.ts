@@ -1,3 +1,5 @@
+import { checkBranch, decide, validateDecision, type Decision } from './decision';
+import { evaluate, routeMatches, type Rule } from './conditions';
 import { diagnosticText, saveBuildRun, type BuildRun } from './run-history';
 import type { AgentToolActivity } from '../chat/services/toolActivity';
 import type { AvailableAgent } from '../chat/agent/agent-loader';
@@ -9,9 +11,9 @@ import { raceWithAbort, throwIfAborted } from '../services/ai/agent/abort';
 import { callMcpTool, connectMcpServer, getMcpServerTools } from '../mcp/manager';
 import type { McpServerSummary } from '../mcp/types';
 
-export type Kind = 'input' | 'agent' | 'extension' | 'skill' | 'tool' | 'mcp' | 'system';
-export type Node = { id: string; kind: Kind; ref: string; title: string; x: number; y: number; command?: string; input?: string; canvasCapabilities?: boolean; inputFields?: Record<string, string> };
-export type Edge = { from: string; to: string; kind: 'flow' | 'capability'; field?: string; outputPath?: string; orderOnly?: boolean };
+export type Kind = 'input' | 'agent' | 'extension' | 'skill' | 'tool' | 'mcp' | 'system' | 'condition' | 'decision';
+export type Node = { id: string; kind: Kind; ref: string; title: string; x: number; y: number; decision?: Decision; rule?: Rule; command?: string; input?: string; canvasCapabilities?: boolean; inputFields?: Record<string, string> };
+export type Edge = { from: string; to: string; kind: 'flow' | 'capability' | 'call'; branch?: string; route?: string; returnPath?: string; returnField?: string; field?: string; outputPath?: string; orderOnly?: boolean };
 export type System = { id: string; name: string; projectPath: string; nodes: Node[]; edges: Edge[] };
 export type Catalog = { agents: AvailableAgent[]; skills: AvailableSkill[]; extensions: InstalledExtension[]; servers: McpServerSummary[] };
 
@@ -21,13 +23,15 @@ export function nodeFor(kind: Kind, ref: string, title: string, index: number, c
 
 export function acceptsEdge(from: Node, to: Node, kind: Edge['kind']): boolean {
   if (from.id === to.id) return false;
-  if (kind === 'flow') return ['input', 'agent', 'extension', 'mcp', 'system'].includes(from.kind) && ['agent', 'extension', 'mcp', 'system'].includes(to.kind);
+  const executable = ['agent', 'extension', 'mcp', 'system', 'tool'];
+  if (kind === 'call') return executable.includes(from.kind) && executable.includes(to.kind);
+  if (kind === 'flow') return [...executable, 'input', 'condition', 'decision'].includes(from.kind) && [...executable, 'condition', 'decision'].includes(to.kind);
   return to.kind === 'agent' && ['agent', 'extension', 'skill', 'tool', 'mcp', 'system'].includes(from.kind);
 }
 
 export function executionOrder(system: System): Node[] {
   const runnable = system.nodes.filter(({ id }) =>
-    system.edges.some((edge) => edge.kind === 'flow' && (edge.from === id || edge.to === id)));
+    system.edges.some((edge) => (edge.kind === 'flow' && (edge.from === id || edge.to === id)) || (edge.kind === 'call' && edge.from === id)));
   const remaining = new Set(runnable.map(({ id }) => id));
   const order: Node[] = [];
   while (remaining.size) {
@@ -76,14 +80,23 @@ export function resolveNodeInput(node: Node, incoming: Edge[], results: Map<stri
 
 export function validateExecution(system: System, catalog: Catalog): Node[] {
   const attached = new Set(system.edges.flatMap(({ from, to }) => [from, to]));
-  const executable = new Set(system.edges.filter(({ kind }) => kind === 'flow').flatMap(({ from, to }) => [from, to]));
+  const executable = new Set(system.edges.filter(({ kind }) => kind !== 'capability').flatMap(({ from, to }) => [from, to]));
   const detached = system.nodes.filter(({ id }) => !attached.has(id));
   if (detached.length) throw new Error(`Connect or remove these unconnected cards: ${detached.map(({ title }) => title).join(', ')}.`);
   const inactive = system.edges.filter(({ kind, to }) => kind === 'capability' && !executable.has(to));
   if (inactive.length) throw new Error('Connect each agent receiving a capability to the data flow.');
+  for (const edge of system.edges) {
+    if (edge.kind === 'call' && system.edges.some(other => other !== edge && other.kind !== 'capability' &&
+        (other.from === edge.to || other.to === edge.to))) {
+      throw new Error('Use a dedicated card for each call and return target. Connect its caller to the next step.');
+    }
+    const source = system.nodes.find(n => n.id === edge.from);
+    if (source) checkBranch(source, edge.branch);
+  }
   const order = executionOrder(system);
   if (!order.some(({ kind }) => kind !== 'input')) throw new Error('Connect an agent, extension command or MCP tool to the data flow before running.');
-  for (const node of order) {
+  for (const node of system.nodes.filter(n => executable.has(n.id))) {
+    if (node.kind === 'decision') validateDecision(node.decision);
     if (node.kind === 'agent' && !catalog.agents.some(({ agentName }) => agentName === node.ref)) {
       throw new Error(`The agent “${node.title}” is unavailable.`);
     }
@@ -100,7 +113,7 @@ export function validateExecution(system: System, catalog: Catalog): Node[] {
 
 export async function executeSystem(
   system: System, catalog: Catalog, input: unknown, signal: AbortSignal,
-  onNode: (id: string, state: 'running' | 'done' | 'error', value?: unknown) => void,
+  onNode: (id: string, state: 'running' | 'done' | 'error' | 'skipped', value?: unknown) => void,
   ancestors: string[] = [],
 ): Promise<unknown> {
   if (ancestors.includes(system.id)) throw new Error(`Circular workflow call to “${system.name}”.`);
@@ -149,7 +162,8 @@ export async function executeSystem(
     throwIfAborted(signal);
     const failed = settled.find((result) => result.status === 'rejected');
     if (failed?.status === 'rejected') throw failed.reason;
-    const sinks = order.filter(({ id }) => !system.edges.some(({ from, kind }) => kind === 'flow' && from === id));
+    const sinks = order.filter(({ id }) => results.has(id) && !system.edges.some(({ from, kind }) => kind === 'flow' && from === id));
+    if (!sinks.length) return null;
     return sinks.length === 1 ? results.get(sinks[0].id) : sinks.map(({ id, title }) => ({ id, title, output: results.get(id) }));
 
     async function runStep(node: Node, incoming: Edge[]) {
@@ -163,15 +177,105 @@ export async function executeSystem(
           error: error instanceof Error ? error.message : String(error) };
         throw error;
       }
+      const active = incoming.filter(edge => results.has(edge.from) &&
+        routeMatches(edge, results.get(edge.from), trace.steps[edge.from]?.branch));
+      const calls = system.edges.filter(edge => edge.kind === 'call' && edge.from === node.id);
+      if (incoming.length && !active.length) {
+        skip(node.id);
+        for (const edge of calls) skip(edge.to);
+        return;
+      }
       onNode(node.id, 'running');
       try {
-        let value = resolveNodeInput(node, incoming, results, node.kind === 'input' && (typeof input !== 'string' || input.trim()) ? input : undefined);
+        let value = resolveNodeInput(node, active, results, node.kind === 'input' && (typeof input !== 'string' || input.trim()) ? input : undefined);
         if (node.input?.trim()) {
           const rendered = node.input.replace(/{{input}}/g, () => typeof value === 'string' ? value : JSON.stringify(value) ?? '');
           try { value = JSON.parse(rendered); } catch { value = rendered; }
         }
         step.input = diagnosticText(value);
-        if (node.kind === 'agent') {
+        const original = value;
+        value = await invoke(node, value);
+        const first = value;
+        const chosen = calls.filter(edge => routeMatches(edge, first));
+        for (const edge of calls) if (!chosen.includes(edge)) skip(edge.to);
+        if (chosen.length) {
+          step.beforeCall = diagnosticText(first);
+          const replies = new Map<string, unknown>();
+          const outcomes = await Promise.allSettled(chosen.map(async edge => {
+            const child = system.nodes.find(n => n.id === edge.to)!;
+            const childStep = trace.steps[child.id] = { status: 'running' as const };
+            onNode(child.id, 'running');
+            try {
+              let args = resolveNodeInput(child, [edge], new Map([[node.id, first]]), undefined);
+              if (child.input?.trim()) {
+                const text = child.input.replace(/{{input}}/g, () => typeof args === 'string' ? args : JSON.stringify(args) ?? '');
+                try { args = JSON.parse(text); } catch { args = text; }
+              }
+              trace.steps[child.id].input = diagnosticText(args);
+              const reply = await invoke(child, args);
+              replies.set(child.id, reply);
+              Object.assign(childStep, { status: 'done', output: diagnosticText(reply) });
+              onNode(child.id, 'done', reply);
+            } catch (error) {
+              Object.assign(childStep, { status: signal.aborted ? 'cancelled' : 'error', error: String(error) });
+              onNode(child.id, 'error', String(error));
+              throw error;
+            }
+          }));
+          const failed = outcomes.find(r => r.status === 'rejected');
+          if (failed?.status === 'rejected') throw failed.reason;
+          const returned = resolveNodeInput({ ...node, inputFields: undefined }, chosen.map(edge => ({
+            from: edge.to, to: node.id, kind: 'flow', field: edge.returnField, outputPath: edge.returnPath,
+          })), replies, undefined);
+          const resume = node.kind === 'agent'
+            ? { instruction: 'Continue the original task using these returned results. Produce the final output.', original, first, returned }
+            : returned;
+          step.returned = diagnosticText(resume);
+          value = await invoke(node, resume);
+        }
+        results.set(node.id, value);
+
+        step.status = 'done';
+        step.output = diagnosticText(value);
+        saveBuildRun(trace);
+        onNode(node.id, 'done', value);
+      } catch (error) {
+        step.status = signal.aborted ? 'cancelled' : 'error';
+        step.error = diagnosticText(error instanceof Error ? error.message : error);
+        saveBuildRun(trace);
+        onNode(node.id, 'error', error instanceof Error ? error.message : String(error));
+        throw error;
+      }
+    }
+
+    function skip(id: string) {
+      trace.steps[id] = { status: 'skipped' };
+      onNode(id, 'skipped');
+    }
+
+    async function invoke(node: Node, value: unknown): Promise<unknown> {
+        throwIfAborted(signal);
+        if (node.kind === 'decision') {
+          const result = await decide(node.decision, value, signal);
+          const step = trace.steps[node.id];
+          step.branch = result.branch;
+          step.branchLabel = result.label;
+          step.decision = diagnosticText(result.answer);
+          if (node.decision?.includeResult) value = { input: value, decision: result.answer, branch: result.branch, label: result.label };
+        } else if (node.kind === 'condition') {
+          trace.steps[node.id].branch = evaluate(node, value) ? 'yes' : 'no';
+        } else if (node.kind === 'tool') {
+          const { buildBuiltinTools } = await import('../chat/agent/agent-runner');
+          const tools = buildBuiltinTools(system.projectPath)[node.ref] ?? [];
+          const tool = tools.find(t => t.name === node.command) ?? (tools.length === 1 ? tools[0] : undefined);
+          if (!tool) throw new Error('Choose a tool command on ' + node.title);
+          if (typeof value === 'string') {
+            try { value = JSON.parse(value); } catch { throw new Error('Provide JSON arguments for ' + tool.name); }
+          }
+          value = await raceWithAbort(tool.invoke((value ?? {}) as never, { signal, configurable: {
+            mocuChatId: scope + node.id, projectPath: system.projectPath, workflowStack,
+          } }), signal);
+        } else if (node.kind === 'agent') {
           const agent = catalog.agents.find((entry) => entry.agentName === node.ref);
           if (!agent) throw new Error('The saved agent is unavailable.');
           const added = system.edges.filter((edge) => edge.kind === 'capability' && edge.to === node.id)
@@ -189,6 +293,10 @@ export async function executeSystem(
           }));
           const { runAgent } = await import('../chat/agent/agent-runner');
           const message = (typeof value === 'string' ? value : JSON.stringify(value))?.trim();
+          const routes = system.edges.filter(edge => edge.from === node.id && edge.route &&
+            (trace.steps[node.id].returned === undefined || edge.kind !== 'call'))
+            .map(edge => ({ route: edge.route, target: system.nodes.find(n => n.id === edge.to)?.title, kind: edge.kind }));
+          const instruction = message || 'Run your configured task.';
           value = await runAgent({
             agent: {
               ...agent,
@@ -198,7 +306,7 @@ export async function executeSystem(
               tools,
               toolSelectionConfigured: true,
             },
-            userMessage: message || 'Run your configured task.',
+            userMessage: routes.length ? instruction + '\nReturn only JSON with a "routes" array of zero or more matching route names and any requested data fields. Available routes: ' + JSON.stringify(routes) : instruction,
             projectPath: system.projectPath,
             config: { signal, configurable: { mocuChatId: scope + node.id, buildWorkflow: true, buildSystemId: system.id, selectedMcpServers, workflowStack, selectedBuildSystems: include('system', []) } },
           });
@@ -212,9 +320,13 @@ export async function executeSystem(
         } else if (node.kind === 'extension') {
           const extension = catalog.extensions.find(({ manifest }) => manifest.id === node.ref);
           if (!extension?.manifest.commands?.some(({ id }) => id === node.command)) throw new Error('Choose an available extension command.');
-          const reply = await raceWithAbort(executeExtensionCommand<unknown>(extension, node.command!, value, {
+          let reply = await raceWithAbort(executeExtensionCommand<unknown>(extension, node.command!, value, {
             signal, projectPath: system.projectPath,
           }), signal);
+          if (reply && typeof reply === 'object' && 'jsonrpc' in reply && reply.jsonrpc === '2.0') {
+            if ('error' in reply && reply.error) throw new Error(diagnosticText(reply.error));
+            if ('result' in reply) reply = reply.result;
+          }
           if (reply && typeof reply === 'object' && 'success' in reply) {
             if (reply.success === false) {
               throw new Error('error' in reply ? String(reply.error) : 'The extension command failed.');
@@ -234,18 +346,8 @@ export async function executeSystem(
           if (result.isError) throw new Error(result.text);
           value = result.structuredContent ?? result.text;
         }
-        results.set(node.id, value);
-        step.status = 'done';
-        step.output = diagnosticText(value);
-        saveBuildRun(trace);
-        onNode(node.id, 'done', value);
-      } catch (error) {
-        step.status = signal.aborted ? 'cancelled' : 'error';
-        step.error = diagnosticText(error instanceof Error ? error.message : error);
-        saveBuildRun(trace);
-        onNode(node.id, 'error', error instanceof Error ? error.message : String(error));
-        throw error;
-      }
+        throwIfAborted(signal);
+        return value;
     }
   }
 }

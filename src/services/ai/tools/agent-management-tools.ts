@@ -1,3 +1,4 @@
+import { REASONING_EFFORTS } from "../reasoning";
 import { createBuildResource, editResource, inspectRun } from "../../../build/build-tools";
 import { buildSystemTool } from "./build-system-tool";
 import { tool, type StructuredToolInterface } from "@langchain/core/tools";
@@ -16,6 +17,7 @@ const AgentUpdatesSchema = z.object({
   tools: z.array(z.string().trim().min(1)).optional(),
   toolSelectionConfigured: z.boolean().optional(),
   extensions: z.array(z.string().trim().min(1)).optional(),
+  reasoningEffort: z.enum(REASONING_EFFORTS).nullable().optional(),
   llm: z.string().trim().min(1).nullable().optional(),
 }).strict();
 
@@ -35,6 +37,7 @@ function getDefinition(agent: Awaited<ReturnType<typeof findAvailableAgent>>): A
     tools: agent.tools,
     toolSelectionConfigured: agent.toolSelectionConfigured,
     extensions: agent.extensions,
+    reasoningEffort: agent.reasoningEffort,
     llm: agent.llm,
   };
 }
@@ -49,6 +52,7 @@ export const listAgentsTool = tool(
       tools: agent.tools,
       extensions: agent.extensions,
       childAgents: agent.agents,
+      reasoningEffort: agent.reasoningEffort,
       llm: agent.llm,
     })), null, 2);
   },
@@ -106,6 +110,7 @@ export const updateAgentTool = tool(
           ? current.toolSelectionConfigured
           : (updates.toolSelectionConfigured ?? true),
       extensions: normalizeReferences(updates.extensions) ?? current.extensions,
+      reasoningEffort: updates.reasoningEffort !== undefined ? updates.reasoningEffort : updates.llm !== undefined && updates.llm !== current.llm ? null : current.reasoningEffort,
       llm: updates.llm === undefined ? current.llm : updates.llm?.trim() || null,
     };
 
@@ -121,7 +126,7 @@ export const updateAgentTool = tool(
     description: "Update an existing saved user agent. Only change fields the user explicitly asked to edit; omitted fields are preserved. Use list_agents/read_agent first when the target or current definition is unclear. This tool updates an existing agent and does not create or delete agents.",
     schema: z.object({
       agentName: z.string().trim().min(1).describe("The exact current saved agent name to update."),
-      updates: AgentUpdatesSchema.describe("Only the fields the user explicitly wants changed. Supported fields: agentName, description, mainInstruction, agents, skills, tools, toolSelectionConfigured, extensions, llm. Set llm to null to use the default model."),
+      updates: AgentUpdatesSchema.describe("Only the fields the user explicitly wants changed. Supported fields: agentName, description, mainInstruction, agents, skills, tools, toolSelectionConfigured, extensions, llm, reasoningEffort. Set llm to null to use the default model."),
     }),
   },
 );

@@ -67,7 +67,7 @@ Per-OS setup steps (Windows, macOS, Ubuntu/Debian) are in the [install guide](ht
 - [User guide](install-resources/docs/mocu-user-guide.md) · [Agents](install-resources/docs/mocu-agents.md) · [Skills](install-resources/docs/mocu-skills.md)
 - [Extensions](install-resources/docs/mocu-extensions.md) · [Extension development](install-resources/docs/mocu-extension-development.md) · [MCP](install-resources/docs/mocu-mcp.md)
 - [Projects & memory](install-resources/docs/mocu-projects.md) · [Knowledge docs](install-resources/docs/mocu-knowledge-docs.md) · [Notes](install-resources/docs/mocu-notes.md) · [Schedule](install-resources/docs/mocu-schedule.md)
-- [Focus & Step-by-Step](install-resources/docs/mocu-chat-commands.md) · [Privacy](PRIVACY.md) · [Code signing](CODE_SIGNING.md)
+- [Chat commands](install-resources/docs/mocu-chat-commands.md) · [Privacy](PRIVACY.md) · [Code signing](CODE_SIGNING.md)
 
 ## License
 

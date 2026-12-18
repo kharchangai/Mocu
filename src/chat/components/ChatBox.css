@@ -56,131 +56,9 @@
   background: #fbf7f3;
 }
 
-.chat-box-thread-control:disabled {
-  color: #bdb9b2;
-  cursor: not-allowed;
-  box-shadow: none;
-}
-
-.chat-box-thread-control:focus-visible,
-.chat-box-thread-menu button:focus-visible {
+.chat-box-thread-control:focus-visible {
   outline: 2px solid #bd8c73;
   outline-offset: 2px;
-}
-
-.chat-box-thread-menu {
-  position: absolute;
-  top: 40px;
-  right: 0;
-  display: flex;
-  width: min(350px, calc(100vw - 28px));
-  max-height: min(62vh, 480px);
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid #e9e4dc;
-  border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 12px 34px rgb(40 34 27 / 14%);
-}
-
-.chat-box-thread-menu-heading {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px 10px;
-  color: #45413b;
-  border-bottom: 1px solid #f0ede8;
-}
-
-.chat-box-thread-menu-heading strong { font-size: 12px; font-weight: 650; }
-.chat-box-thread-menu-heading span { color: #989188; font-size: 10px; }
-
-.chat-box-thread-menu-list {
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  padding: 5px;
-  scrollbar-color: #d8d5cf transparent;
-  scrollbar-width: thin;
-}
-
-.chat-box-thread-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 3px;
-  border-radius: 8px;
-}
-
-.chat-box-thread-menu-item:hover { background: #faf8f5; }
-
-.chat-box-thread-menu-jump {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 3px;
-  padding: 7px 8px;
-  overflow: hidden;
-  color: #4a4640;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  cursor: pointer;
-  text-align: left;
-}
-
-.chat-box-thread-menu-jump strong {
-  color: #587c61;
-  font-size: 11px;
-  font-weight: 650;
-}
-
-.chat-box-thread-menu-item--step .chat-box-thread-menu-jump strong { color: #a36950; }
-
-.chat-box-thread-menu-jump span {
-  width: 100%;
-  overflow: hidden;
-  color: #8b867e;
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chat-box-thread-menu-jump:disabled {
-  opacity: .55;
-  cursor: default;
-}
-
-.chat-box-thread-menu-resume {
-  flex: 0 0 auto;
-  padding: 5px 7px;
-  color: #587c61;
-  border: 1px solid #dce8dd;
-  border-radius: 7px;
-  background: #f8fbf8;
-  cursor: pointer;
-  font: inherit;
-  font-size: 9px;
-  font-weight: 600;
-}
-
-.chat-box-thread-menu-item--step .chat-box-thread-menu-resume {
-  color: #936349;
-  border-color: #efdfd5;
-  background: #fdf9f6;
-}
-
-.chat-box-thread-menu-resume:hover:not(:disabled) { filter: brightness(.97); }
-.chat-box-thread-menu-resume:disabled { cursor: wait; opacity: .55; }
-
-.chat-box-thread-menu-empty {
-  margin: 0;
-  padding: 16px 14px;
-  color: #8b867e;
-  font-size: 11px;
-  line-height: 1.5;
 }
 
 /* =========================================================
@@ -332,7 +210,6 @@
   max-width: min(62%, 560px);
 }
 
-/* Timeline rail groups each Focus section / Step-by-Step step in the chat. */
 .chat-thread-row {
   position: relative;
   display: flow-root;
@@ -340,65 +217,6 @@
   scroll-margin-top: 14px;
 }
 
-.chat-thread-row--focus,
-.chat-thread-row--step {
-  padding-left: 17px;
-}
-
-.chat-thread-row--focus::before,
-.chat-thread-row--step::before {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 6px;
-  width: 2px;
-  border-radius: 2px;
-  background: #a8c9b1;
-  content: '';
-}
-
-.chat-thread-row--step::before {
-  background: #e4b6a0;
-}
-
-.chat-thread-row--start::before { top: 18px; }
-.chat-thread-row--end::before { bottom: 18px; }
-.chat-thread-row--single::before { top: 18px; bottom: 18px; }
-
-.chat-thread-label {
-  display: block;
-  margin: 0 0 3px;
-  color: #64836c;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.chat-thread-row--step .chat-thread-label { color: #a36950; }
-
-.chat-thread-resume {
-  display: inline-flex;
-  align-items: center;
-  margin: 1px 0 18px 1px;
-  padding: 4px 7px;
-  color: #52775d;
-  border: 1px solid #d7e5d9;
-  border-radius: 7px;
-  background: #f7fbf7;
-  cursor: pointer;
-  font: inherit;
-  font-size: 10px;
-  line-height: 1.2;
-}
-
-.chat-thread-row--step .chat-thread-resume {
-  color: #936349;
-  border-color: #efdfd5;
-  background: #fdf9f6;
-}
-
-.chat-thread-resume:hover:not(:disabled) { filter: brightness(.97); }
-.chat-thread-resume:disabled { cursor: wait; opacity: .6; }
 
 /*
  * Refresh button under a user message whose run was cancelled: one quiet

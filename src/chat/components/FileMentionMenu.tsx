@@ -61,7 +61,8 @@ export function FileMentionMenu({
       <div className="file-mention-header">
         <div className="file-mention-heading">
           <span className="file-mention-heading-icon"><HardDrive size={14} /></span>
-          <span>{isDeepSearch ? 'Search project files' : 'Project files'}</span>
+          <span>{isDeepSearch ? 'File search' : 'Project files'}</span>
+          <small aria-live="polite">{isLoading ? "Searching…" : entries.length + " shown"}</small>
         </div>
         <span className="command-menu-hint">↑↓ Select · → Open folder · Enter Add · Esc Close</span>
       </div>
@@ -108,7 +109,7 @@ export function FileMentionMenu({
           <div className="command-menu-status">
             Select a project folder to browse its files.
           </div>
-        ) : isLoading ? (
+        ) : isLoading && !entries.length ? (
           <div className="command-menu-status file-mention-loading">
             <span className="file-mention-spinner" />
             Loading project files…
@@ -174,7 +175,7 @@ export function FileMentionMenu({
       </div>
       <div className="file-mention-footer">
         <span><Folder size={12} /> Choose a folder to reference it</span>
-        <span>Files stay on your device</span>
+        <span>Enter to add · Esc to close</span>
       </div>
     </div>
   );

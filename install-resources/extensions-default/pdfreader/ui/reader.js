@@ -292,12 +292,14 @@
   }
 
   function appendMarkdownInline(parent, text) {
-    const tokenPattern = /(\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$|(?<!\\)\$(?!\$)[^$\n]+\$|`[^`\n]*`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[\s\S]+?\*\*|__[\s\S]+?__|~~[\s\S]+?~~|\*[^*\n]+\*|_[^_\n]+_)/g;
+    const tokenPattern = /(\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$|\\\$|(?<![\\$])\$(?![\s$])(?!(?:\d[\d,.]*[a-zA-Z]*)(?:\s+(?![+*/=<>^-])|[,;:!?)]))[^$\n\x60]+?(?<![\s\\])\$(?![\d$])|`[^`\n]*`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[\s\S]+?\*\*|__[\s\S]+?__|~~[\s\S]+?~~|\*[^*\n]+\*|_[^_\n]+_)/g;
     let lastIndex = 0;
     for (const match of text.matchAll(tokenPattern)) {
       const token = match[0];
       if (match.index > lastIndex) parent.append(document.createTextNode(text.slice(lastIndex, match.index)));
-      if (token.startsWith("`")) {
+      if (token === "\\$") {
+        parent.append(document.createTextNode("$"));
+      } else if (token.startsWith("`")) {
         const code = document.createElement("code");
         code.textContent = token.slice(1, -1);
         code.dir = "ltr";
@@ -390,11 +392,12 @@
       if (listMatch) {
         const ordered = Boolean(listMatch[2]);
         const list = document.createElement(ordered ? "ol" : "ul");
+        if (ordered) list.start = Number(listMatch[2]);
         while (index < lines.length) {
-          const item = lines[index].match(/^\s*(?:[-+*])\s+(.+)$|^\s*\d+[.)]\s+(.+)$/);
+          const item = lines[index].match(/^\s*(?:[-+*])\s+(.*)$|^\s*\d+[.)]\s+(.*)$/);
           if (!item || Boolean(lines[index].match(/^\s*\d+[.)]\s+/)) !== ordered) break;
           const node = document.createElement("li");
-          addInline(node, item[1] || item[2]);
+          addInline(node, item[1] ?? item[2]);
           list.append(node);
           index += 1;
         }
@@ -454,7 +457,7 @@
     markdownArticle.dir = getTextDirection(markdownArticle.textContent || "");
     for (const node of markdownArticle.querySelectorAll("h1,h2,h3,h4,h5,h6,p,li,blockquote,td,th")) {
       node.dir = getTextDirection(node.textContent || "");
-      isolateLatinRuns(node);
+      if (node.dir === "rtl") isolateLatinRuns(node);
     }
     for (const node of markdownArticle.querySelectorAll("code,pre,math")) {
       node.dir = "ltr";
@@ -1030,7 +1033,7 @@
     if (isLoading || !file) return;
     if (file.size > maxFileBytes) { showStatus("Markdown files must be no larger than 100 MB.", true, Boolean(pdfDocument) || isMarkdownDocument); return; }
     const sequence = ++loadSequence;
-    setLoading(true, "Opening Markdown on this device?");
+    setLoading(true, "Opening Markdown…");
     try {
       await disposeDocument();
       if (sequence !== loadSequence) return;
@@ -1054,7 +1057,7 @@
       applyMarkdownDirectionality();
       decorateMarkdownHighlights();
       $("#doc-name").textContent = file.name;
-      $("#doc-meta").textContent = `${(file.size / (1024 * 1024)).toFixed(file.size < 1024 * 1024 ? 3 : 1)} MB ? Markdown ? local file`;
+      $("#doc-meta").textContent = `${(file.size / (1024 * 1024)).toFixed(file.size < 1024 * 1024 ? 3 : 1)} MB · Markdown · local file`;
       activeFileNameLabel.textContent = file.name;
       shell.dataset.readingTheme = readingTheme.value || "light";
       shell.dataset.readingFont = readingFont.value || "vazirmatn";
@@ -1064,6 +1067,10 @@
       reader.hidden = false;
       pageStage.hidden = true;
       markdownArticle.hidden = false;
+      readerBody.scrollTop = 0;
+      readerBody.scrollLeft = 0;
+      refreshOutline();
+      $("#doc-name").title = file.name;
       document.querySelectorAll(".pdf-only").forEach((node) => { node.hidden = true; });
       setLoading(false);
       showReaderStatus("Markdown opened. Select text to highlight, translate, or explain.");
@@ -1079,10 +1086,36 @@
     }
   }
 
+  const outline = $("#reading-outline");
+  const readingProgress = $("#reading-progress");
+  function refreshOutline() {
+    const headings = [...markdownArticle.querySelectorAll("h1,h2,h3,h4,h5,h6")];
+    outline.replaceChildren(new Option("Contents", ""));
+    for (const [index, heading] of headings.entries()) {
+      const prefix = "  ".repeat(Number(heading.tagName[1]) - 1);
+      outline.add(new Option(prefix + heading.textContent.trim().slice(0,120), String(index)));
+    }
+    outline.hidden = headings.length === 0;
+    outline.onchange = () => {
+      if (outline.value !== "") headings[Number(outline.value)].scrollIntoView({block:"start"});
+      outline.value = "";
+    };
+    updateProgress();
+  }
+
+  function updateProgress() {
+    if (!isMarkdownDocument) return;
+    const distance = readerBody.scrollHeight - readerBody.clientHeight;
+    readingProgress.value = distance > 0 ? readerBody.scrollTop / distance : 1;
+  }
+  readerBody.addEventListener("scroll",updateProgress,{passive:true});
+  new ResizeObserver(updateProgress).observe(markdownArticle);
+
   function updateMarkdownFolderNavigation() {
     const count = markdownFolderFiles.length, hasFolder = isMarkdownDocument && count > 1 && markdownFolderIndex >= 0;
     markdownPreviousButton.disabled = !hasFolder || markdownFolderIndex <= 0 || isLoading;
     markdownNextButton.disabled = !hasFolder || markdownFolderIndex >= count - 1 || isLoading;
+    shell.classList.toggle("has-folder", hasFolder);
     markdownPosition.textContent = hasFolder ? String(markdownFolderIndex + 1) + " of " + count : "Single file";
     if (hasFolder) markdownPosition.title = markdownFolderFiles[markdownFolderIndex]?.webkitRelativePath || markdownFolderFiles[markdownFolderIndex]?.name || "";
   }

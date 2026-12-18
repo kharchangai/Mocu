@@ -1,3 +1,4 @@
+import { initialDecision } from './decision';
 import { SystemsHome } from './SystemsHome';
 import { createSchedule } from '../schedule/storage';
 import type { ScheduleRecurrence } from '../schedule/types';
@@ -23,8 +24,8 @@ import { ResourceWorkshop, type WorkshopKind } from './ResourceWorkshop';
 import './build.css';
 
 const emptyCatalog: Catalog = { agents: [], extensions: [], skills: [], servers: [] };
-const categories: Kind[] = ['system', 'agent', 'extension', 'skill', 'tool', 'mcp', 'input'];
-const categoryLabels = { system: 'Systems', agent: 'Agents', extension: 'Extensions', skill: 'Skills', tool: 'Tools', mcp: 'MCP', input: 'Inputs' };
+const categories: Kind[] = ['condition', 'decision', 'system', 'agent', 'extension', 'skill', 'tool', 'mcp', 'input'];
+const categoryLabels = { condition: 'Condition', decision: 'Decision', system: 'Systems', agent: 'Agents', extension: 'Extensions', skill: 'Skills', tool: 'Tools', mcp: 'MCP', input: 'Inputs' };
 type Resource = { kind: Kind; ref: string; title: string; description?: string; command?: string; commandTitle?: string };
 type RunStatus = Record<string, { state: string; value?: unknown }>;
 const resourceKey = ({ kind, ref, command }: Resource) => JSON.stringify([kind, ref, command]);
@@ -76,6 +77,8 @@ export function BuildPage() {
   const recordedStep = node ? recordedRun?.steps[node.id] : undefined;
   const resources: Resource[] = [
     ...systems.filter(({ id }) => id !== selected).map(({ id, name }) => ({ kind: 'system' as const, ref: id, title: name })),
+    { kind: 'condition', ref: 'rule', title: 'Condition', description: 'If / else · split data across paths' },
+    { kind: 'decision', ref: 'decision', title: 'Decision', description: 'AI · Choice, Score or Noul' },
     { kind: 'input', ref: '', title: 'Workflow input', description: 'Starting value for a run' },
     ...catalog.agents.map((agent) => ({ kind: 'agent' as const, ref: agent.agentName, title: agent.agentName, description: agent.description })),
     ...catalog.skills.map((skill) => ({ kind: 'skill' as const, ref: skill.name, title: skill.name, description: skill.description })),
@@ -119,10 +122,12 @@ export function BuildPage() {
   function add(entry: Resource, position?: { x: number; y: number }) {
     if (!system) return;
     const created = { ...nodeFor(entry.kind, entry.ref, entry.title, system.nodes.length, entry.command), ...position };
+    if (created.kind === 'condition') created.rule = { op: 'truthy' };
+    if (created.kind === 'decision') created.decision = initialDecision();
     if (!position) {
       const anchor = node ?? system.nodes[system.nodes.length - 1];
       if (anchor) { created.x = anchor.x + 290; created.y = anchor.y; }
-      while (system.nodes.some(other => Math.abs(other.x - created.x) < 250 && Math.abs(other.y - created.y) < 110)) created.y += 130;
+      while (system.nodes.some(other => Math.abs(other.x - created.x) < 250 && Math.abs(other.y - created.y) < 300)) created.y += 316;
     }
     if (update((item) => ({ ...item, nodes: [...item.nodes, created] }))) {
       if (!position) { setNodeId(created.id); setShowRuns(false); }
@@ -140,6 +145,18 @@ export function BuildPage() {
     const graph: System = { id: crypto.randomUUID(), name, projectPath: '', nodes: [], edges: [] };
     if (commit((current) => [...current, graph])) { select(graph.id); }
   }
+  function changeLink(edge: Edge, replacement?: Edge) {
+    const index = system?.edges.indexOf(edge);
+    if (index == null || index < 0 || running) return;
+    update(item => {
+      if (!item.edges[index] || !sameEdge(item.edges[index], edge)) throw new Error('Connection changed. Select it again.');
+      const edges = [...item.edges];
+      edges.splice(index, 1, ...(replacement ? [replacement] : []));
+      const graph = { ...item, edges };
+      validateGraph(graph);
+      return graph;
+    });
+  }
   function connect(edge: Edge) {
     if (running) return;
     const next = update((item) => {
@@ -151,7 +168,7 @@ export function BuildPage() {
       validateGraph(graph);
       return graph;
     });
-    if (next) { setError(''); setNodeId(edge.to); setTab('wiring'); }
+    if (next) setError('');
   }
   async function run(target = system, input = runInput) {
     if (!target || controller.current) return;
@@ -216,8 +233,8 @@ export function BuildPage() {
       if (target.kind === 'agent') {
         const agent = source.agents.find(({ agentName }) => agentName === target.ref);
         if (!agent) throw new Error('Agent unavailable.');
-        setRevision({ target, name: agent.agentName, draft: { description: agent.description, content: agent.mainInstruction, model: agent.llm ?? undefined },
-          save: (next) => saveEditedAgent(agent, { ...agent, description: next.description, mainInstruction: next.content, llm: next.model || null }) });
+        setRevision({ target, name: agent.agentName, draft: { tools: agent.toolSelectionConfigured ? agent.tools : AGENT_TOOL_CATALOG.map(t => t.name), extensions:agent.extensions, agents:agent.agents, skills:agent.skills, description: agent.description, content: agent.mainInstruction, reasoningEffort:agent.reasoningEffort, model: agent.llm ?? undefined },
+          save: (next) => saveEditedAgent(agent, { ...agent, tools:next.tools ?? agent.tools, extensions:next.extensions ?? agent.extensions, agents:next.agents ?? agent.agents, skills:next.skills ?? agent.skills, toolSelectionConfigured:true, description: next.description, mainInstruction: next.content, reasoningEffort:next.reasoningEffort, llm: next.model || null }) });
       } else if (target.kind === 'extension') {
         const extension = source.extensions.find(({ manifest }) => manifest.id === target.ref);
         if (!extension) throw new Error('Extension unavailable.');
@@ -280,7 +297,7 @@ export function BuildPage() {
     {!system && <SystemsHome systems={systems} runs={runs} create={create} open={select} remove={deleteSystem}
       schedule={item => { setScheduleNotice(''); setScheduleTarget(item); }}
       run={item => { select(item.id); void run(item, ''); }}/>}
-    {system && (workshop ? <ResourceWorkshop system={system} catalog={catalog} runs={runs} kind={workshop} existing={revision} onClose={() => { setWorkshop(undefined); setRevision(undefined); }} onInstall={async (name, draft) => {
+    {system && (workshop ? <ResourceWorkshop models={models} system={system} catalog={catalog} runs={runs} kind={workshop} existing={revision} onClose={() => { setWorkshop(undefined); setRevision(undefined); }} onInstall={async (name, draft) => {
       if (revision) {
         await revision.save(draft);
         setCatalog(await loadCatalog());
@@ -365,8 +382,11 @@ export function BuildPage() {
               : <button className="build-primary" onClick={() => void run()}><Play size={15} /> Run</button>}
           </div>
           {system.nodes.some(({ kind }) => kind === 'input') && <input className="build-run-input" aria-label="Workflow input" value={runInput} onChange={(event) => setRunInput(event.target.value)} placeholder="Optional run input" />}
-          <div className="build-wire-legend"><span>Data</span><span>Capability</span><small>Drag resources onto the canvas and wire their ports</small></div>
-          <BuildCanvas key={system.id} system={system} selected={nodeId} status={history} busy={running} onSelect={(id) => { setShowRuns(false); setNodeId(id); setTab('wiring'); }} onMove={updateNode} onConnect={connect} onEdit={revise} onRemove={removeNode} />
+          <div className="build-wire-legend"><span>Data</span><span>As tool</span><span title="Runs the caller twice, using the returned result on the second run">Call ↩ Return</span>
+            <button disabled={running} onClick={() => add(resources.find(r => r.kind === 'condition')!)}><GitBranch size={13}/> If / else</button>
+            <button disabled={running} onClick={() => add(resources.find(r => r.kind === 'decision')!)}><Sparkles size={13}/> Decision</button>
+            <small>Click a connected label to map data or unlink</small></div>
+          <BuildCanvas onArrange={nodes => update(item => ({ ...item, nodes }))} catalog={catalog} onChange={updateNode} onLink={changeLink} key={system.id} system={system} selected={nodeId} status={history} busy={running} onSelect={(id) => { setShowRuns(false); setNodeId(id); setTab('wiring'); }} onMove={updateNode} onConnect={connect} onEdit={revise} onRemove={removeNode} />
         </div>
         <aside className="build-panel build-inspector">
           <div className="build-row build-panel-title">
@@ -397,18 +417,18 @@ export function BuildPage() {
             {['agent', 'extension', 'skill'].includes(node.kind) && <button disabled={running || openingEditor} onClick={() => void revise(node)}>Edit in chat</button>}
             <div className="build-categories">
               <button aria-pressed={tab === 'wiring'} onClick={() => setTab('wiring')}>Inputs & links</button>
-              {node.kind !== 'input' && node.kind !== 'system' && <button aria-pressed={tab === 'resource'} onClick={() => setTab('resource')}>Settings</button>}
+              {!['condition','decision','tool','input','system'].includes(node.kind) && <button aria-pressed={tab === 'resource'} onClick={() => setTab('resource')}>Settings</button>}
               <button aria-pressed={tab === 'output'} onClick={() => setTab('output')}>Output</button>
             </div>
             {tab === 'wiring' && <NodeInputs key={node.id} node={node} system={system} busy={running} suggested={
               node.kind === 'extension' ? catalog.extensions.find(({ manifest }) => manifest.id === node.ref)?.manifest.commands?.find(({ id }) => id === node.command)?.workflowInputs : undefined
-            } onChange={(patch) => updateNode(node.id, patch)} onEdge={(edge, replacement) => {
-              update((item) => ({ ...item, edges: replacement ? item.edges.map((candidate) => sameEdge(candidate, edge) ? replacement : candidate)
-                : item.edges.filter((candidate) => !sameEdge(candidate, edge)) }));
-            }} />}
-            {node.kind !== 'input' && node.kind !== 'system' && <div hidden={tab !== 'resource'}><ResourceEditor key={node.id} node={node} catalog={catalog} models={models} busy={running} onChange={(patch) => updateNode(node.id, patch)} onUpdated={async () => setCatalog(await loadCatalog())} onError={setError} /></div>}
+            } onChange={(patch) => updateNode(node.id, patch)} onEdge={changeLink} />}
+            {!['condition','decision','tool','input','system'].includes(node.kind) && <div hidden={tab !== 'resource'}><ResourceEditor key={node.id} node={node} catalog={catalog} models={models} busy={running} onChange={(patch) => updateNode(node.id, patch)} onUpdated={async () => setCatalog(await loadCatalog())} onError={setError} /></div>}
             {tab === 'output' && (recordedStep ? <>
-              <p>{recordedStep.status}</p>
+              <p>{recordedStep.status}{recordedStep.branch && ' · ' + (recordedStep.branchLabel ?? recordedStep.branch)}</p>
+              {recordedStep.decision && <details><summary>Decision result</summary><OutputView text={recordedStep.decision}/></details>}
+              {recordedStep.beforeCall && <details><summary>Sent to calls</summary><OutputView text={recordedStep.beforeCall}/></details>}
+              {recordedStep.returned && <details><summary>Returned to caller</summary><OutputView text={recordedStep.returned}/></details>}
               {recordedStep.input !== undefined && <details><summary>Resolved input</summary><OutputView text={recordedStep.input}/></details>}
               {recordedStep.error && <pre role="alert">{recordedStep.error}</pre>}
               {recordedStep.output !== undefined && <OutputView text={recordedStep.output}/>}
@@ -427,7 +447,7 @@ export function BuildPage() {
 }
 
 function sameEdge(a: Edge, b: Edge) {
-  return a.from === b.from && a.to === b.to && a.kind === b.kind;
+  return a.from === b.from && a.to === b.to && a.kind === b.kind && a.branch === b.branch && a.field === b.field && a.outputPath === b.outputPath && a.route === b.route && a.returnPath === b.returnPath && a.returnField === b.returnField;
 }
 
 function NodeInputs({ node, system, busy, suggested, onChange, onEdge }: {
@@ -436,15 +456,15 @@ function NodeInputs({ node, system, busy, suggested, onChange, onEdge }: {
 }) {
   const [field, setField] = useState('');
   const fields = Object.entries(node.inputFields ?? {});
-  const data = ['agent', 'extension', 'mcp', 'system'].includes(node.kind);
+  const data = ['agent', 'extension', 'mcp', 'system', 'tool', 'condition', 'decision'].includes(node.kind);
   return <>
     <label>Canvas label<input disabled={busy} value={node.title} onChange={(event) => onChange({ title: event.target.value })} /></label>
     {node.kind === 'agent' && <label><span><input type="checkbox" disabled={busy} checked={Boolean(node.canvasCapabilities)} onChange={(event) => onChange({ canvasCapabilities: event.target.checked })} /> Only use capabilities attached here</span></label>}
     <h3>Connections</h3>
     <datalist id="build-input-fields">{Array.isArray(suggested) && suggested.map((name) => <option key={name} value={name} />)}</datalist>
     {system.edges.filter((edge) => edge.from === node.id || edge.to === node.id).map((edge) =>
-      <div className="build-link" key={`${edge.from}:${edge.to}:${edge.kind}`}>
-        <div><small>{edge.kind === 'flow' ? 'Data' : 'Capability'}</small><strong>{system.nodes.find(({ id }) => id === edge.from)?.title} → {system.nodes.find(({ id }) => id === edge.to)?.title}</strong></div>
+      <div className="build-link" key={JSON.stringify(edge)}>
+        <div><small>{edge.kind === 'call' ? 'Call & return' : edge.kind === 'flow' ? edge.branch || 'Data' : 'Capability'}</small><strong>{system.nodes.find(({ id }) => id === edge.from)?.title} → {system.nodes.find(({ id }) => id === edge.to)?.title}</strong></div>
         {edge.to === node.id && edge.kind === 'flow' && <>
           <label><span><input type="checkbox" disabled={busy} checked={Boolean(edge.orderOnly)} onChange={(event) => onEdge(edge, { ...edge, orderOnly: event.target.checked })} /> Wait for this step only</span></label>
           {!edge.orderOnly && <>
@@ -470,7 +490,7 @@ function NodeInputs({ node, system, busy, suggested, onChange, onEdge }: {
         <button disabled={busy || !field.trim()} aria-label="Add input field"><Plus size={14} /></button>
       </form>
     </>}
-    {(['input', 'agent', 'extension', 'mcp', 'system'] as Kind[]).includes(node.kind) && <details><summary>Input template</summary>
+    {(['input', 'agent', 'extension', 'mcp', 'system', 'tool'] as Kind[]).includes(node.kind) && <details><summary>Input template</summary>
       <textarea aria-label="Input template" rows={4} disabled={busy} value={node.input ?? ''} placeholder="Use {{input}} for the mapped value" onChange={(event) => onChange({ input: event.target.value })} />
     </details>}
   </>;

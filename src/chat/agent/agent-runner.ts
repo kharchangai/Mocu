@@ -71,7 +71,21 @@ const FILESYSTEM_TOOLS: StructuredToolInterface[] = [
 const DOCUMENT_TOOLS: StructuredToolInterface[] = [...docTools];
 const NOTE_TOOLS: StructuredToolInterface[] = [...notesTools];
 
+export function buildBuiltinTools(projectPath: string): Record<string, StructuredToolInterface[]> {
+  return {
+    filesystem: FILESYSTEM_TOOLS, documents: DOCUMENT_TOOLS, notes: NOTE_TOOLS,
+    terminal_executor: [terminalExecutionTool(projectPath ? { projectPath } : {})],
+    run_javascript_demo: [createJavaScriptDemoTool(projectPath)],
+    perplexity_search: [perplexitySearchTool], summarize_text: [summarizeTextTool],
+    extract_entities: [extractEntitiesTool], extract_typed_fields: [extractTypedFieldsTool],
+    load_skill: [skillLoaderTool], find_relevant_skills: [findRelevantSkillsTool],
+    desktop_notification: [desktopNotificationTool], schedule_action: [scheduleTool],
+    desktop_vision_action: [desktopVisionTool],
+  };
+}
+
 type AgentRunInput = {
+  ownerRunId?: string;
   agent: AvailableAgent;
   userMessage: string;
   projectPath: string;
@@ -332,7 +346,7 @@ async function runAgentNode(
     mcpTools.prompt,
     childAgents.prompt,
   );
-  const llm = await getSavedAgentLlm(input.agent.llm);
+  const llm = await getSavedAgentLlm(input.agent.llm, input.agent.reasoningEffort);
   const llmWithTools = llm.bindTools(bindableTools);
   const currentUserMessage = buildHumanMessageFromRequest(input.userMessage.trim(), input.sourceMessage);
   await assertImageModelSupport(llm.model, currentUserMessage);
@@ -347,7 +361,7 @@ async function runAgentNode(
     ].filter(Boolean).join('\n\n')),
     currentUserMessage,
   ];
-  const initialModelTrace = createAgentModelTrace(getChatIdFromConfig(runnableConfig));
+  const initialModelTrace = createAgentModelTrace(getChatIdFromConfig(runnableConfig), { ownerRunId: input.ownerRunId });
   let response = await streamChatModelWithTrace({
     model: llmWithTools,
     messages,
@@ -372,13 +386,16 @@ async function runAgentNode(
 
       let result = '';
       let toolFailed = false;
+      // Keep provider call IDs intact in ToolMessage while scoping UI and progress IDs to this invocation.
+      const activityId = input.ownerRunId ? input.ownerRunId + ':' + toolCallId : toolCallId;
       const ownerChatId = getChatIdFromConfig(runnableConfig);
       dispatchAgentActivity(toolCall.name);
       dispatchAgentToolActivity({
-        id: toolCallId,
+        id: activityId, ownerRunId: input.ownerRunId,
         tool: toolCall.name,
         args: toolCall.name === 'run_javascript_demo' ? getJavaScriptDemoActivityArgs((toolCall.args ?? {}) as ToolArgs) : (toolCall.args ?? {}) as ToolArgs,
         status: 'running',
+        agentName: input.agent.agentName, startedAt: Date.now(),
         chatId: ownerChatId,
       });
       try {
@@ -387,7 +404,7 @@ async function runAgentNode(
             executor.execute(
               toolCall.name,
               (toolCall.args ?? {}) as ToolArgs,
-              { toolCallId, toolName: toolCall.name, chatId: ownerChatId, signal },
+              { toolCallId: activityId, toolName: toolCall.name, chatId: ownerChatId, signal },
             ),
             signal,
           ),
@@ -405,11 +422,12 @@ async function runAgentNode(
       result ||= 'The tool completed without a result.';
       toolFailed ||= isFileToolError(result);
       dispatchAgentToolActivity({
-        id: toolCallId,
+        id: activityId, ownerRunId: input.ownerRunId,
         tool: toolCall.name,
         args: toolCall.name === 'run_javascript_demo' ? getJavaScriptDemoActivityArgs((toolCall.args ?? {}) as ToolArgs) : (toolCall.args ?? {}) as ToolArgs,
-        result,
+        result, finishedAt: Date.now(),
         status: toolFailed ? 'error' : 'done',
+        agentName: input.agent.agentName,
         chatId: ownerChatId,
       });
       toolResults.push(`[${toolCall.name}]\n${result}`);
@@ -422,7 +440,7 @@ async function runAgentNode(
     }
 
     messages = [...messages, compactJavaScriptDemoToolCalls(response, toolMessages), ...toolMessages];
-    const stepModelTrace = createAgentModelTrace(getChatIdFromConfig(runnableConfig));
+    const stepModelTrace = createAgentModelTrace(getChatIdFromConfig(runnableConfig), { ownerRunId: input.ownerRunId });
     response = await streamChatModelWithTrace({
       model: llmWithTools,
       messages,
@@ -441,7 +459,7 @@ async function runAgentNode(
   if (toolResults.length > 0 && runnableConfig.configurable?.buildWorkflow !== true) {
     const finalTrace = createAgentModelTrace(
       getChatIdFromConfig(runnableConfig),
-      { mode: 'answer' },
+      { mode: 'answer', ownerRunId: input.ownerRunId },
     );
     response = await streamChatModelWithTrace({
       model: llm,
@@ -618,6 +636,7 @@ async function createChildAgentTools(
     const run = async (args: ToolArgs, context?: Record<string, unknown>) =>
       runAgent({
         agent: child,
+        ownerRunId: typeof context?.toolCallId === "string" ? context.toolCallId : input.ownerRunId,
         userMessage:
           typeof args.request === 'string' && args.request.trim()
             ? args.request

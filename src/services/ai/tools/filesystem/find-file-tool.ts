@@ -30,10 +30,8 @@ import {
   readText,
   resolveAbsolutePath,
   walkFiles,
-  utf8ByteLength,
 } from "./fs-adapter";
 
-const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_PATTERN_CHARS = 256;
 const MAX_CANDIDATE_PATTERNS = 16;
 const MAX_RESULTS = 100;
@@ -263,7 +261,9 @@ export function deriveKeywordPattern(query: string): string | null {
   return picked.length > 0 ? picked.join("|") : null;
 }
 
-function truncateMatchText(text: string): string {
+function truncateMatchText(text: string, index:number): string {
+  const start = Math.max(0,index - Math.floor(MATCH_TEXT_LIMIT/3));
+  if (text.length > MATCH_TEXT_LIMIT && start) return "…" + text.slice(start,start+MATCH_TEXT_LIMIT) + (text.length > start+MATCH_TEXT_LIMIT ? "…" : "");
   return text.length > MATCH_TEXT_LIMIT
     ? `${text.slice(0, MATCH_TEXT_LIMIT)}…`
     : text;
@@ -342,7 +342,8 @@ export const findFileTool = tool(
 
       const results: FindResult[] = [];
 
-      for await (const file of walkFiles(rootPath, signal)) {
+      let skipped = 0;
+      for await (const file of walkFiles(rootPath, signal, () => { skipped++; })) {
         // Stop the scan the moment the user cancels the run.
         throwIfAborted(signal);
 
@@ -354,6 +355,7 @@ export const findFileTool = tool(
           continue;
         }
 
+        if (nameRegex) nameRegex.lastIndex = 0;
         const nameMatches = nameRegex ? nameRegex.test(file.name) : true;
 
         if (contentRegexes.length === 0) {
@@ -376,13 +378,11 @@ export const findFileTool = tool(
 
         let content: string;
         try {
-          content = await readText(file.path);
+          content = await readText(file.path, signal);
         } catch {
+          throwIfAborted(signal);
+          skipped++;
           continue; // binary or unreadable — skip
-        }
-
-        if (utf8ByteLength(content) > MAX_FILE_BYTES) {
-          continue;
         }
 
         const lines = splitLines(content);
@@ -396,16 +396,18 @@ export const findFileTool = tool(
             throwIfAborted(signal);
           }
 
+          let matchAt = -1;
           const matchesContent = contentRegexes.some((regex) => {
             regex.lastIndex = 0;
-            return regex.test(lines[i]);
+            matchAt = regex.exec(lines[i])?.index ?? -1;
+            return matchAt >= 0;
           });
 
           if (matchesContent) {
             results.push({
               file_name: file.name,
               path: file.path,
-              text: truncateMatchText(lines[i].trim()),
+              text: truncateMatchText(lines[i],matchAt).trim(),
               line_start: i + 1,
               line_end: i + 1,
             });
@@ -413,6 +415,8 @@ export const findFileTool = tool(
         }
       }
 
+      throwIfAborted(signal);
+      if (skipped) derivedNote += `\nPartial scan: skipped ${skipped} unreadable, binary or oversized files/directories.`;
       if (results.length === 0) {
         return [
           `No matches found in ${rootPath}.`,

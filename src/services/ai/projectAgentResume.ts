@@ -16,6 +16,8 @@ export type ProjectAgentResumeSnapshot = {
     selectedSkills: string[];
     selectedExtensions: string[];
     selectedMcpServers: string[];
+    selectedBuildSystems?: string[];
+    selectedAgentNames?: string[];
     selectedAgent: string | null;
     selectedModel: string;
     reasoningEffort: string | null;
@@ -76,6 +78,7 @@ export function isProjectAgentResumeSnapshot(
     Array.isArray(configurable?.selectedSkills) &&
     Array.isArray(configurable?.selectedExtensions) &&
     Array.isArray(configurable?.selectedMcpServers) &&
+    (configurable?.selectedAgentNames === undefined || (Array.isArray(configurable.selectedAgentNames) && configurable.selectedAgentNames.every(name => typeof name === 'string'))) &&
     (typeof configurable?.selectedAgent === 'string' || configurable?.selectedAgent === null) &&
     typeof configurable?.selectedModel === 'string' &&
     (typeof configurable?.reasoningEffort === 'string' || configurable?.reasoningEffort === null) &&

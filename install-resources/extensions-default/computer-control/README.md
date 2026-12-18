@@ -32,6 +32,6 @@ Install this extension in Mocu's Extensions page. Select it for a chat or enable
 
 The Python SDK is bundled under `vendor/mocu_extension_sdk`; no third-party Python packages are required.
 
-## Desktop status notifications
+## Activity feedback
 
-`screenshot_app` uses Mocu's `extension.notifications.show(...)` API to display a compact screen-icon notification at the bottom-center of the desktop as capture begins. Mouse `move`, `click`, and `scroll` actions show a styled desktop warning asking the user not to interact with the application. Notifications auto-dismiss after a short timeout (10 seconds for screenshots, 5 seconds for mouse use). The desktop notification API does not currently expose a close-by-id method, so the extension cannot dismiss them immediately when an action finishes. The manifest declares the required `notifications.show` permission; reinstall/update this default extension in Mocu to authorize the added permission.
+Input, app control and screenshots briefly light the edges of the pointer monitor. Mouse actions add a blue pointer badge. The click-through overlay expires after 2.4 seconds of inactivity without replacing the system cursor or sending notifications.

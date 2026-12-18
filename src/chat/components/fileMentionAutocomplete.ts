@@ -88,13 +88,16 @@ export type RecursiveFileMatch = {
   isDirectory: boolean;
 };
 
+const isMocuPath = (path: string) => /(?:^|[\\/])\.mocu[. ]*(?:[\\/]|$)/i.test(path);
+const isVisibleEntry = (entry: SearchableFileEntry) =>
+  !entry.isDirectory || !isMocuPath(entry.name);
+
 const IGNORED_SEARCH_DIRECTORIES = new Set([
   '.git',
   '.cache',
   '.next',
   '.turbo',
   '.venv',
-  'build',
   'coverage',
   'dist',
   'node_modules',
@@ -109,10 +112,10 @@ export async function searchProjectFilesRecursively(
   query: string,
   baseDirectory = '',
   shouldStop: () => boolean = () => false,
-  options: { maxDirectories?: number; maxDepth?: number; maxMatches?: number } = {},
+  options: { maxDirectories?: number; maxDepth?: number; maxMatches?: number; onResults?: (entries: RecursiveFileMatch[]) => void } = {},
 ): Promise<RecursiveFileMatch[]> {
   const normalizedQuery = query.trim().toLocaleLowerCase();
-  if (!normalizedQuery) {
+  if (!normalizedQuery || isMocuPath(baseDirectory)) {
     return [];
   }
 
@@ -120,75 +123,64 @@ export async function searchProjectFilesRecursively(
   const maxDepth = options.maxDepth ?? 12;
   const maxMatches = options.maxMatches ?? 1500;
   const matches: RecursiveFileMatch[] = [];
-  let visitedDirectories = 0;
-  const baseDepth = baseDirectory.split('/').filter(Boolean).length;
-
-  const visit = async (relativeDirectory: string): Promise<void> => {
-    if (
-      shouldStop() ||
-      visitedDirectories >= maxDirectories ||
-      relativeDirectory.split('/').filter(Boolean).length - baseDepth > maxDepth
-    ) {
-      return;
-    }
-
-    visitedDirectories += 1;
-    let entries: SearchableFileEntry[];
-    try {
-      entries = await readDirectory(relativeDirectory);
-    } catch (error) {
-      if (relativeDirectory === baseDirectory) {
-        throw error;
-      }
-      return;
-    }
-
-    for (const entry of entries) {
-      if (shouldStop()) {
-        return;
-      }
-
-      if (!entry.isDirectory && !entry.isFile) {
-        continue;
-      }
-
-      const relativePath = relativeDirectory
-        ? `${relativeDirectory}/${entry.name}`
-        : entry.name;
-      if (entry.name.toLocaleLowerCase().includes(normalizedQuery)) {
-        matches.push({
-          name: entry.name,
-          relativePath,
-          isDirectory: entry.isDirectory,
-        });
-      }
-
-      if (
-        entry.isDirectory &&
-        !IGNORED_SEARCH_DIRECTORIES.has(entry.name.toLocaleLowerCase())
-      ) {
-        await visit(relativePath);
-      }
-
-      if (matches.length >= maxMatches) {
-        return;
-      }
-    }
+  const queue = [{ path: baseDirectory, depth: 0 }];
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  const rank = (entry: RecursiveFileMatch) => {
+    const name = entry.name.toLowerCase();
+    return name === normalizedQuery ? 0 : name.startsWith(normalizedQuery) ? 1 : 2;
   };
+  const top = () => matches.slice().sort((a, b) => rank(a) - rank(b) ||
+    Number(b.isDirectory) - Number(a.isDirectory) || collator.compare(a.relativePath, b.relativePath)).slice(0, 100);
+  let emitted = 0;
+  let lastUpdate = 0;
+  for (let cursor = 0; cursor < queue.length && matches.length < maxMatches;) {
+    if (shouldStop()) return [];
+    const batch = queue.slice(cursor, cursor + 6);
+    cursor += batch.length;
+    const groups = await Promise.all(batch.map(async ({ path }) => {
+      try { return await readDirectory(path); }
+      catch (error) {
+        if (path === baseDirectory) throw error;
+        return [];
+      }
+    }));
+    if (shouldStop()) return [];
+    for (const [index, entries] of groups.entries()) {
+      const { path, depth } = batch[index];
+      for (const entry of entries) {
+        if (matches.length >= maxMatches) break;
+        if ((!entry.isFile && !entry.isDirectory) || !isVisibleEntry(entry)) continue;
+        const relativePath = path ? path + '/' + entry.name : entry.name;
+        const name = entry.name.toLocaleLowerCase();
+        if (name.includes(normalizedQuery)) matches.push({ name: entry.name, relativePath, isDirectory: entry.isDirectory });
+        if (entry.isDirectory && depth < maxDepth && queue.length < maxDirectories && !IGNORED_SEARCH_DIRECTORIES.has(name)) {
+          queue.push({ path: relativePath, depth: depth + 1 });
+        }
+      }
+    }
+    if (matches.length > emitted && Date.now() - lastUpdate > 100) {
+      options.onResults?.(top());
+      emitted = matches.length;
+      lastUpdate = Date.now();
+    }
+  }
+  return top();
+}
 
-  await visit(baseDirectory);
-
-  return matches
-    .sort((first, second) => {
-      const firstName = first.name.toLocaleLowerCase();
-      const secondName = second.name.toLocaleLowerCase();
-      const firstScore = firstName === normalizedQuery ? 0 : firstName.startsWith(normalizedQuery) ? 1 : 2;
-      const secondScore = secondName === normalizedQuery ? 0 : secondName.startsWith(normalizedQuery) ? 1 : 2;
-      return firstScore - secondScore ||
-        Number(second.isDirectory) - Number(first.isDirectory) ||
-        first.relativePath.localeCompare(second.relativePath, undefined, { numeric: true, sensitivity: 'base' });
-    })
-    .slice(0, 100);
+export function cachedDirectoryReader(read: (path: string) => Promise<SearchableFileEntry[]>) {
+  const cache = new Map<string, { expires: number; pending: Promise<SearchableFileEntry[]> }>();
+  return (path: string) => {
+    if (isMocuPath(path)) return Promise.resolve<SearchableFileEntry[]>([]);
+    const hit = cache.get(path);
+    if (hit && Date.now() < hit.expires) return hit.pending;
+    if (cache.size >= 2500) cache.delete(cache.keys().next().value!);
+    const pending = read(path).then(entries => entries.filter(isVisibleEntry)).catch(error => {
+      if (cache.get(path)?.pending === pending) cache.delete(path);
+      throw error;
+    });
+    cache.set(path, { expires: Date.now() + 15000, pending });
+    return pending;
+  };
 }
 
 /** Splits a typed relative path into the directory to browse and its filename query. */

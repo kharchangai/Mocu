@@ -382,7 +382,7 @@ export function ExtensionAppsPage({ onBrowseExtensions }: { onBrowseExtensions: 
             <ArrowLeft size={16} aria-hidden="true" /> Back to Apps
           </button>
           <strong>{selectedApp.title}</strong>
-          <span>{selectedApp.extensionName}</span>
+          {selectedApp.extensionName !== selectedApp.title && <span>{selectedApp.extensionName}</span>}
         </header>
         {appUrl ? (
           <iframe

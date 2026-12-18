@@ -77,7 +77,7 @@ for (const sample of ["53.37", "%5.7", "5.7%", "\u066a\u0665\u066b\u0667"]) {
   bidiTokenMatcher.lastIndex = 0;
   assert.deepEqual([...sample.matchAll(bidiTokenMatcher)].map((match) => match[0]), [sample], "numeric token stays a single LTR-isolated run: " + sample);
 }
-assert.match(html, /\.shell\.markdown-reading \.reader-actions \{[^}]*border:1px solid var\(--md-line\)/, "Markdown controls use a compact floating island like PDF controls");
+assert.match(html, /id="reading-outline"/, "Markdown headings can be navigated from the toolbar");
 assert.match(html, /id="highlight-selection"[^>]*>\s*<svg/, "highlight action displays an icon instead of a text label");
 assert.match(script, /documentState\.highlights\.findIndex\(/, "clicking the same selected text finds its existing highlight");
 assert.match(script, /documentState\.highlights\.splice\(existingIndex, 1\)/, "clicking highlight again removes the existing highlight");

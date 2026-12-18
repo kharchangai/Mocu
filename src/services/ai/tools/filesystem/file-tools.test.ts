@@ -294,3 +294,12 @@ describe("probabilityOfRelevant", () => {
     expect(probabilityOfRelevant({ noul: -0.2 })).toBe(0);
   });
 });
+
+it("continues an oversized line at a safe UTF-16 boundary", () => {
+  const text = "a".repeat(49983) + "📖" + "b".repeat(400);
+  const first = renderNumberedWindow(text,1,1);
+  expect(first.nextColumn).toBe(49984);
+  const second = renderNumberedWindow(text,1,1,first.nextColumn);
+  expect(first.text.slice(7)+second.text.slice(7)).toBe(text);
+  expect(second.nextColumn).toBeUndefined();
+});

@@ -14,8 +14,6 @@ keywords:
   - start a Mocu conversation
   - create a Mocu project
   - Mocu slash commands
-  - Focus mode
-  - Step mode
   - Mocu built-in tools
   - Mocu schedule
   - Mocu skills and knowledge docs
@@ -60,9 +58,9 @@ The left sidebar is Mocu’s main navigation:
 | **Agents** | Create and manage custom specialist agents. See [Mocu Agents](mocu-agents.md). |
 | **Settings** | Configure API keys, models, speech, and retrieval. See [Mocu Settings](mocu-settings.md). |
 
-## Chat commands and specialist modes
+## Chat commands
 
-Typing `/` in the chat input opens a menu of available slash commands. Mocu also has **Focus** and **Step-by-Step** modes for specialized ways of working. For command details and instructions on using these modes, see [Mocu Chat, Slash Commands, Focus and Step-by-Step](mocu-chat-commands.md).
+Type `/` to select skills, extensions, agents or MCP servers in a chat.
 
 ## Asking Mocu to use tools
 
@@ -75,7 +73,7 @@ On first launch, Mocu checks whether Node.js and Python are installed because so
 ## Related guides
 
 - [Mocu Projects](mocu-projects.md) — project chat, project memory, and project workflow
-- [Mocu Chat, Slash Commands, Focus and Step-by-Step](mocu-chat-commands.md) — chat commands and specialist modes
+- [Mocu Chat Commands](mocu-chat-commands.md)
 - [Mocu Schedule](mocu-schedule.md) — reminders and scheduled agent runs
 - [Mocu Skills](mocu-skills.md) — skills and the Skills page
 - [Mocu Knowledge Docs](mocu-knowledge-docs.md) — the Docs page and document tools

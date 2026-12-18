@@ -1,3 +1,4 @@
+import { AgentThinking } from './AgentThinking';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { Bot, Download, LoaderCircle, Pencil, RefreshCw, Trash2, Upload, X } from 'lucide-react';
@@ -22,11 +23,12 @@ type AgentForm = {
   skills: string;
   tools: string;
   extensions: string;
+  reasoningEffort: AvailableAgent['reasoningEffort'];
   llm: string;
 };
 
 const emptyForm: AgentForm = {
-  agentName: '', description: '', mainInstruction: '', agents: '', skills: '', tools: '', extensions: '', llm: '',
+  agentName: '', description: '', mainInstruction: '', agents: '', skills: '', tools: '', extensions: '', llm: '', reasoningEffort:null,
 };
 
 function toForm(agent: AvailableAgent): AgentForm {
@@ -38,6 +40,7 @@ function toForm(agent: AvailableAgent): AgentForm {
     skills: agent.skills.join(', '),
     tools: agent.tools.join(', '),
     extensions: agent.extensions.join(', '),
+    reasoningEffort:agent.reasoningEffort,
     llm: agent.llm ?? '',
   };
 }
@@ -51,8 +54,9 @@ function toDefinition(form: AgentForm, current: AvailableAgent): AgentDefinition
     agents: split(form.agents),
     skills: split(form.skills),
     tools: split(form.tools),
-    toolSelectionConfigured: current.toolSelectionConfigured,
+    toolSelectionConfigured: form.tools !== current.tools.join(', ') ? true : current.toolSelectionConfigured,
     extensions: split(form.extensions),
+    reasoningEffort:form.reasoningEffort,
     llm: form.llm.trim() || null,
   };
 }
@@ -187,7 +191,7 @@ export function AgentsPage() {
   };
 
   const updateForm = (key: keyof AgentForm, value: string) => {
-    setForm((current) => ({ ...current, [key]: value }));
+    setForm((current) => ({ ...current, ...(key === "llm" ? {reasoningEffort:null} : {}), [key]: value }));
   };
 
   const exportAgent = async (agent: AvailableAgent) => {
@@ -255,6 +259,7 @@ export function AgentsPage() {
               {agent.description && <p>{agent.description}</p>}
               <div className="agent-card-meta">
                 <span className="integration-chip" title={agent.llm ?? undefined}>{agent.llm ?? 'Default model'}</span>
+                {agent.reasoningEffort && <span className="integration-chip">Thinking · {agent.reasoningEffort}</span>}
                 {agent.skills.length > 0 && <span>{agent.skills.length} {agent.skills.length === 1 ? 'skill' : 'skills'}</span>}
                 {agent.extensions.length > 0 && <span>{agent.extensions.length} {agent.extensions.length === 1 ? 'extension' : 'extensions'}</span>}
                 {agent.agents.length > 0 && <span>{agent.agents.length} {agent.agents.length === 1 ? 'child agent' : 'child agents'}</span>}
@@ -283,6 +288,7 @@ export function AgentsPage() {
             <label>Description<textarea rows={2} value={form.description} onChange={(event) => updateForm('description', event.target.value)} /></label>
             <label>Main instruction<textarea rows={7} value={form.mainInstruction} onChange={(event) => updateForm('mainInstruction', event.target.value)} required /></label>
             <label>Model <input value={form.llm} placeholder="Use the default model" list="agent-model-options" onChange={(event) => updateForm('llm', event.target.value)} /></label>
+            <AgentThinking models={modelSuggestions} model={form.llm} value={form.reasoningEffort} onChange={reasoningEffort => setForm(current => ({...current, reasoningEffort}))}/>
             <datalist id="agent-model-options">
               {modelSuggestions.map((model) => <option key={model.id} value={model.id} label={model.name} />)}
             </datalist>

@@ -1,3 +1,4 @@
+import { FileText, FilePenLine, Search, Terminal, Puzzle, Boxes, Wrench, CircleAlert } from 'lucide-react';
 // src/chat/components/ToolActivityFeed.tsx
 //
 // The agent trace shown inside the chat: what the agent thought and
@@ -29,7 +30,15 @@ const TOOL_LABELS: Record<string, string> = {
   perplexity_search: 'Web search',
   execute_research_pipeline: 'Research pipeline',
   memory_action: 'Long-term memory',
-  terminal_executor: 'Terminal command',
+  terminal_executor: 'Terminal',
+  read_knowledge_doc: 'Read document',
+  read_file: 'Read file',
+  edit_file: 'Edit file',
+  write_file: 'Write file',
+  find_file: 'Find files',
+  search_saved: 'Search docs and notes',
+  tool_guide: 'Load tools',
+  build_system: 'Build system',
   desktop_vision_action: 'Screen look',
   schedule_action: 'Schedule',
   generate_personalized_prompt: 'Personalized prompt',
@@ -41,7 +50,7 @@ const prettifyToolName = (tool: string): string =>
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ');
 
-const getToolLabel = (tool: string): string =>
+export const getToolLabel = (tool: string): string =>
   TOOL_LABELS[tool] ?? prettifyToolName(tool);
 
 /*
@@ -201,9 +210,7 @@ const TraceToolImpl = ({
 
   const isRunning = activity.status === 'running';
 
-  const inputText = describeToolInput(
-    activity.args ?? {},
-  );
+  const inputText = describeToolInput(activity.args ?? {});
   const resultText = activity.result?.trim() ?? '';
   const streamLog = activity.streamLog?.trim() ?? '';
   let generatedAudios: GeneratedChatAudio[] = [];
@@ -234,12 +241,20 @@ const TraceToolImpl = ({
   const outputText =
     [streamLog, displayResult].filter(Boolean).join('\n\n') ||
     (isRunning ? '…' : 'No output.');
-  const preview = inputText
-    ? truncate(inputText.replace(/\s+/g, ' '), 80)
+  const Icon = activity.tool === 'terminal_executor' ? Terminal
+    : activity.tool.startsWith('extension_') ? Puzzle
+    : activity.tool === 'build_system' ? Boxes
+    : /search|find/.test(activity.tool) ? Search
+    : /^read_/.test(activity.tool) ? FileText
+    : /^(update|edit|write)_/.test(activity.tool) ? FilePenLine : Wrench;
+  const subject = [activity.args?.fileName, activity.args?.path, activity.args?.query, activity.args?.action, activity.args?.command].find(value => typeof value === 'string');
+  const summary = typeof subject === 'string' ? subject : inputText;
+  const preview = summary
+    ? truncate(summary.replace(/\s+/g, ' '), 80)
     : '';
 
   return (
-    <div className="trace-tool">
+    <div className="trace-tool" data-status={activity.status}>
       <button
         type="button"
         className="trace-tool__row"
@@ -256,16 +271,16 @@ const TraceToolImpl = ({
           {isRunning ? (
             <span className="trace-tool__spinner" />
           ) : activity.status === 'error' ? (
-            '✕'
+            <CircleAlert size={14}/>
           ) : activity.status === 'cancelled' ? (
             '–'
           ) : (
-            '✓'
+            <Icon size={14}/>
           )}
         </span>
 
         <span className="trace-tool__label">
-          {getToolLabel(activity.tool)}
+          {activity.agentName && <small>{activity.agentName} · </small>}{getToolLabel(activity.tool)}
         </span>
 
         {isRunning && activity.progressMessage ? (
@@ -289,16 +304,17 @@ const TraceToolImpl = ({
       {isOpen ? (
         <div className="trace-tool__details">
           <div className="trace-tool__meta">
-            {activity.tool}
+            {activity.tool} · {activity.status}
           </div>
 
           {inputText ? (
             <pre className="trace-tool__pre">
-              {inputText}
+              {activity.args && Object.keys(activity.args).length > 1 ? JSON.stringify(activity.args, null, 2) : inputText}
             </pre>
           ) : null}
 
-          <pre className="trace-tool__pre trace-tool__pre--output">
+          <div className="trace-tool__meta">{activity.status === "error" ? "Error" : "Output"}</div>
+          <pre dir="auto" className="trace-tool__pre trace-tool__pre--output">
             {outputText}
           </pre>
           {generatedAudios.length > 0 ? (
@@ -321,15 +337,24 @@ const TraceTool = memo(TraceToolImpl);
 
 type ToolActivityFeedProps = {
   activities: AgentToolActivity[];
+  nested?: boolean;
 };
 
 function ToolActivityFeedImpl({
-  activities,
+  activities, nested,
 }: ToolActivityFeedProps) {
+  const [expanded, setExpanded] = useState(false);
   const visibleActivities = activities.filter(
     (activity) => activity.tool !== 'ask_user',
   );
 
+  const calls = visibleActivities.filter(a => !a.kind || a.kind === 'tool');
+  const running = calls.filter(a => a.status === 'running');
+  const errors = calls.filter(a => a.status === 'error').length;
+  const grouped = !nested && calls.length > 7;
+  const recent = new Set(calls.slice(-4));
+  const shown = !grouped || expanded ? visibleActivities : visibleActivities.filter(item =>
+    recent.has(item) || item.status === 'running' || item.status === 'error' || item.kind === 'note');
   if (visibleActivities.length === 0) {
     return null;
   }
@@ -339,7 +364,12 @@ function ToolActivityFeedImpl({
       className="tool-activity-feed"
       aria-label="Agent activity"
     >
-      {visibleActivities.map((activity) =>
+      {grouped && <button type="button" className="trace-summary" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        <strong>{calls.length} actions</strong>
+        <span>{running.length ? running.length + ' running · ' + getToolLabel(running[0].tool) : 'Tool history'}</span>
+        {errors > 0 && <b>{errors} failed</b>}<span>{expanded ? 'Show less' : 'Show all'}</span>
+      </button>}
+      {shown.map((activity) =>
         activity.kind === 'thought' ||
         activity.kind === 'note' ? (
           <TraceText

@@ -206,7 +206,7 @@ export function applyLineEdit(
  *
  * Edits are validated against the original line numbering (the same
  * numbers the agent saw in read_file) and must not overlap. They are
- * applied bottom-up so earlier line numbers stay valid.
+ * applied in ascending order while copying untouched lines once.
  */
 export function applyLineEdits(
   lines: string[],
@@ -216,45 +216,19 @@ export function applyLineEdits(
     validateLineEdit(edit, lines.length);
   }
 
-  // Overlap check on the original numbering: two edits overlap when
-  // their touched line sets intersect. A pure insertion touches no line
-  // but must not point inside another edit's replaced range.
-  for (let i = 0; i < edits.length; i++) {
-    for (let j = i + 1; j < edits.length; j++) {
-      const a = edits[i];
-      const b = edits[j];
-
-      const aStart = a.startLine;
-      const aEnd = isReplacementRange(a) ? a.endLine : a.startLine - 1;
-      const bStart = b.startLine;
-      const bEnd = isReplacementRange(b) ? b.endLine : b.startLine - 1;
-
-      const overlap =
-        isReplacementRange(a) && isReplacementRange(b)
-          ? aStart <= bEnd && bStart <= aEnd
-          : isReplacementRange(a)
-            ? bStart >= aStart && bStart <= aEnd
-            : isReplacementRange(b)
-              ? aStart >= bStart && aStart <= bEnd
-              : aStart === bStart;
-
-      if (overlap) {
-        throw new Error(
-          `Overlapping edits: line ranges starting at ${aStart} and ${bStart} overlap.`,
-        );
-      }
-    }
-  }
-
-  const sorted = [...edits].sort(
-    (a, b) => b.startLine - a.startLine,
-  );
-
-  let result = lines;
-
+  const sorted = [...edits].sort((a,b) => a.startLine - b.startLine);
+  const result: string[] = [];
+  let cursor = 0;
+  let previous: LineEdit | undefined;
   for (const edit of sorted) {
-    result = applyLineEdit(result, edit);
+    if (previous && edit.startLine <= Math.max(previous.startLine,previous.endLine)) {
+      throw new Error("Overlapping edits: line ranges starting at " + previous.startLine + " and " + edit.startLine + " overlap.");
+    }
+    while (cursor < edit.startLine - 1) result.push(lines[cursor++]);
+    for (const line of replacementLines(edit.text)) result.push(line);
+    cursor = edit.endLine;
+    previous = edit;
   }
-
+  while (cursor < lines.length) result.push(lines[cursor++]);
   return result;
 }

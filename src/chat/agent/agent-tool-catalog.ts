@@ -67,7 +67,7 @@ export const AGENT_TOOL_CATALOG = [
   {
     name: "schedule_action",
     description:
-      "Create, list, update, delete, or manually run reminders and scheduled agent tasks. Use allowParallel to opt in to simultaneous runs at the same time.",
+      "Create, list, update, delete, or manually run reminders, agents, Build systems and extension commands. Use allowParallel to opt in to simultaneous runs at the same time.",
   },
   {
     name: "desktop_vision_action",

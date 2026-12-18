@@ -18,11 +18,9 @@ import {
 import {
   fileExists,
   resolveAbsolutePath,
-  utf8ByteLength,
   writeText,
 } from "./fs-adapter";
 
-const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
 export const writeFileInputSchema = z.object({
   path: z
@@ -58,10 +56,6 @@ export const writeFileTool = tool(
 
       const filePath = await resolveAbsolutePath(path);
 
-      if (utf8ByteLength(content) > MAX_FILE_BYTES) {
-        return `Error: Content is too large to write (limit ${MAX_FILE_BYTES} bytes).`;
-      }
-
       const alreadyExists = await fileExists(filePath);
 
       if (alreadyExists && !overwrite) {
@@ -71,7 +65,7 @@ export const writeFileTool = tool(
         ].join("\n");
       }
 
-      await writeText(filePath, content);
+      await writeText(filePath, content, signal, undefined, !overwrite);
 
       throwIfAborted(signal);
 
@@ -85,7 +79,7 @@ export const writeFileTool = tool(
         `${alreadyExists ? "Overwrote" : "Created"} file: ${filePath}`,
         `Lines: ${lines.length}`,
         "",
-        preview,
+        preview.length > 4000 ? preview.slice(0,4000) + "\n[Preview truncated]" : preview,
         lines.length > 20 ? `\n[... ${lines.length - 20} more lines]` : "",
       ].join("\n");
     } catch (error) {

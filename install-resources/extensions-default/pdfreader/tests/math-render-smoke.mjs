@@ -4,7 +4,7 @@ import vm from "node:vm";
 
 const source = await readFile(new URL("../ui/reader.js", import.meta.url), "utf8");
 const start = source.indexOf("function renderMath(");
-const end = source.indexOf("function renderMarkdown(", start);
+const end = source.indexOf("function isolateLatinRuns(", start);
 assert.ok(start >= 0 && end > start, "reader includes the inline math renderer");
 
 class MathNode {
@@ -13,6 +13,7 @@ class MathNode {
     this.text = text;
     this.children = [];
     this.attributes = {};
+    this.style = {};
   }
   append(...nodes) { this.children.push(...nodes); }
   setAttribute(name, value) { this.attributes[name] = value; }
@@ -20,13 +21,14 @@ class MathNode {
   set textContent(value) { this.text = String(value); this.children = []; }
 }
 const document = {
+  createDocumentFragment() { return new MathNode("fragment"); },
   createElementNS(_namespace, name) { return new MathNode(name); },
   createElement(name) { return new MathNode(name); },
   createTextNode(text) { return new MathNode("#text", text); },
 };
 const context = vm.createContext({ document });
-vm.runInContext(`${source.slice(start, end)}\nglobalThis.mathTest = { renderMath, appendMarkdownInline };`, context);
-const { renderMath, appendMarkdownInline } = context.mathTest;
+vm.runInContext(`${source.slice(start, end)}\nglobalThis.mathTest = { renderMath, appendMarkdownInline, renderMarkdown };`, context);
+const { renderMath, appendMarkdownInline, renderMarkdown } = context.mathTest;
 const tuple = renderMath("(S, q, t_q, a)");
 assert.equal(tuple.attributes.display, "inline");
 assert.equal(tuple.attributes.dir, "ltr");
@@ -56,3 +58,13 @@ assert.equal(block.children[0].attributes.display, "block", "bracket delimiters 
 assert.equal(block.children[0].textContent, "α+β");
 
 console.log("PDF Reader MathML smoke test passed: inline and display TeX, subscripts, superscripts, Greek letters, and fractions.");
+
+const report = renderMarkdown("- Earnings of $63.61B, margin 87.0% and $36.52B in FCF. Capex $24B. See `file_01.md`.");
+assert.equal(report.textContent, "Earnings of $63.61B, margin 87.0% and $36.52B in FCF. Capex $24B. See file_01.md.");
+assert.equal(report.children[0].children[0].children.at(-2).localName, "code");
+assert.equal(renderMarkdown("Cost $10 to $20. Then $2 + 3$").textContent, "Cost $10 to $20. Then 2+3");
+assert.equal(renderMarkdown("قیمت $10 و $20").textContent,"قیمت $10 و $20");
+assert.equal(renderMarkdown("-  \n- Second").children[0].children.length,2);
+assert.equal(renderMarkdown("4. Fourth").children[0].start,4);
+assert.equal(renderMarkdown("Pay \\$5").textContent,"Pay $5");
+console.log("Financial prose, escaped dollars, RTL text and list regressions passed.");

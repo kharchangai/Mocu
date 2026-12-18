@@ -131,6 +131,7 @@ export const getAsyncLLMByModel = async (
   return new ChatOpenAI({
     apiKey: config.apiKey || "",
     model: trimmedModel,
+    ...(options.reasoningEffort ? { modelKwargs: { reasoning: { effort: options.reasoningEffort } } } : {}),
     ...(options.temperature === undefined
       ? {}
       : { temperature: options.temperature }),
@@ -162,17 +163,19 @@ function createChatGptLlm(
   });
 }
 
-export const getSavedAgentLlm = async (savedModel?: string | null): Promise<ChatOpenAI> => {
+export const getSavedAgentLlm = async (savedModel?: string | null, reasoningEffort?: GatewayReasoningEffort | null): Promise<ChatOpenAI> => {
   const requestedModel = savedModel?.trim() ?? "";
   if (isTauri()) {
     const { model: defaultModel, models } = await getChatGptStatus();
     if (defaultModel) {
-      if (!requestedModel) return createChatGptLlm(defaultModel);
+
 
       // Saved gateway models can use the OpenRouter-style openai/ prefix.
       const slug = requestedModel.replace(/^openai\//, "");
-      if (models.some((model) => model.slug === slug)) {
-        return createChatGptLlm(slug);
+      const selected = models.find(model => model.slug === (slug || defaultModel));
+      if (!requestedModel || selected) {
+        const effort = reasoningEffort && selected && getChatGptReasoningEfforts(selected).includes(reasoningEffort) ? reasoningEffort : undefined;
+        return createChatGptLlm(slug || defaultModel, effort);
       }
       const isChatGptModel =
         !/^gpt-oss(?:-|$)/.test(slug) && /^(?:gpt-|chatgpt-|o[1-9](?:-|$))/.test(slug);
@@ -184,7 +187,7 @@ export const getSavedAgentLlm = async (savedModel?: string | null): Promise<Chat
     }
   }
 
-  return requestedModel ? getAsyncLLMByModel(requestedModel) : getAsyncLLM("expensive");
+  return requestedModel ? getAsyncLLMByModel(requestedModel, { reasoningEffort }) : getAsyncLLM("expensive", { reasoningEffort });
 };
 
 /*

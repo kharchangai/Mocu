@@ -11,7 +11,8 @@ vi.mock("@tauri-apps/plugin-fs", () => ({
   exists: mocks.exists,
   mkdir: mocks.mkdir,
   readDir: vi.fn(),
-  readTextFile: mocks.readTextFile,
+  lstat: async () => ({isFile:true,size:100}),
+  readFile: async (path:string) => new TextEncoder().encode(await mocks.readTextFile(path)),
   writeTextFile: mocks.writeTextFile,
 }));
 
@@ -28,6 +29,19 @@ describe("edit_file line-ending preservation", () => {
     vi.clearAllMocks();
     mocks.exists.mockResolvedValue(true);
     mocks.writeTextFile.mockResolvedValue(undefined);
+  });
+
+  it("preserves the UTF-8 BOM when replacing the first line", async () => {
+    mocks.readTextFile.mockResolvedValue("\uFEFFfirst\r\nsecond");
+    await editFileTool.invoke({path:"/test.txt", edits:[{startLine:1,endLine:1,text:"سلام"}]});
+    expect(mocks.writeTextFile).toHaveBeenCalledWith("/test.txt","\uFEFFسلام\r\nsecond");
+  });
+
+  it("does not overwrite a concurrent change", async () => {
+    mocks.readTextFile.mockResolvedValueOnce("old").mockResolvedValueOnce("other writer");
+    const result = await editFileTool.invoke({path:"/test.txt", edits:[{startLine:1,endLine:1,text:"new"}]});
+    expect(result).toContain("File changed");
+    expect(mocks.writeTextFile).not.toHaveBeenCalled();
   });
 
   it("preserves CRLF endings when editing a Windows source file", async () => {

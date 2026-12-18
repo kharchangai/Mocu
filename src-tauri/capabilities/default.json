@@ -34,7 +34,7 @@
     "fs:default",
     {
       "identifier": "fs:allow-lstat",
-      "allow": [{ "path": "$APPDATA/extensions/**" }]
+      "allow": [{ "path": "**" }]
     },
 
     "sql:default",

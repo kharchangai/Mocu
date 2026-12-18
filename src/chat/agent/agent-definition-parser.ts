@@ -1,3 +1,4 @@
+import { REASONING_EFFORTS, type GatewayReasoningEffort } from "../../services/ai/reasoning";
 import { z } from "zod";
 import { exists, mkdir, writeTextFile } from "@tauri-apps/plugin-fs";
 import { appDataDir, join } from "@tauri-apps/api/path";
@@ -17,6 +18,7 @@ export interface AgentDefinition {
   toolSelectionConfigured?: boolean;
   extensions: string[];
   llm: string | null;
+  reasoningEffort?: GatewayReasoningEffort | null;
 }
 
 export interface ParseAgentDefinitionOptions {
@@ -105,6 +107,7 @@ const AGENT_DEFINITION_SCHEMA = z
         "The extensions explicitly requested by the user, or an empty array if none were requested.",
       ),
 
+    reasoningEffort: z.enum(REASONING_EFFORTS).nullable().describe("Explicitly requested thinking level, otherwise null."),
     llm: z
       .string()
       .trim()
@@ -167,6 +170,7 @@ export async function parseAgentDefinition(
     tools: [...(options.selectedTools ?? [])],
     toolSelectionConfigured: true,
     extensions: removeDuplicates(result.extensions),
+    reasoningEffort: result.reasoningEffort ?? null,
     llm: result.llm?.trim() || null,
   };
   await saveAgentDefinition(definition);

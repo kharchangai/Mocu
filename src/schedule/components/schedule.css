@@ -197,3 +197,6 @@
 .schedule-dot-system, .schedule-repeat-line-system { background: #44937f; }
 .schedule-agenda-item-system { border-left-color: #44937f; }
 .schedule-kind-system { color: #276354; background: #e4f3ee; }
+
+.schedule-dot-extension, .schedule-repeat-line-extension { background: #8062bb; }
+.schedule-kind-extension { color: #6949a3; background: #f2edfc; }

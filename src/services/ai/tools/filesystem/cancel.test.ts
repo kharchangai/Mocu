@@ -9,7 +9,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { combineAbortSignals } from "../../agent/abort";
-import { walkFiles } from "./fs-adapter";
+import { walkFiles, writeText } from "./fs-adapter";
 import { findFileTool } from "./find-file-tool";
 
 const mocks = vi.hoisted(() => {
@@ -26,7 +26,8 @@ vi.mock("@tauri-apps/plugin-fs", () => ({
   exists: mocks.exists,
   mkdir: mocks.mkdir,
   readDir: mocks.readDir,
-  readTextFile: mocks.readTextFile,
+  lstat: async () => ({isFile:true,size:100}),
+  readFile: async (path:string) => new TextEncoder().encode(await mocks.readTextFile(path)),
   writeTextFile: mocks.writeTextFile,
 }));
 
@@ -156,4 +157,28 @@ describe("combineAbortSignals", () => {
 
     expect(combined?.aborted).toBe(true);
   });
+});
+
+it("reports an unreadable root instead of no matches", async () => {
+  mocks.exists.mockResolvedValue(true);
+  mocks.readDir.mockRejectedValueOnce(new Error("Access denied"));
+  expect(await findFileTool.invoke({root:"/project",namePattern:"abc"})).toContain("Error: Access denied");
+});
+
+it("shows the matched portion of a very long line", async () => {
+  mocks.exists.mockResolvedValue(true);
+  mocks.readDir.mockResolvedValue([file("long.md")]);
+  mocks.readTextFile.mockResolvedValue("x".repeat(3000)+"needle");
+  expect(await findFileTool.invoke({root:"/project",contentPattern:"needle"})).toContain("needle");
+});
+
+it("uses exclusive creation and stops cancelled writes", async () => {
+  mocks.exists.mockResolvedValue(true);
+  mocks.writeTextFile.mockClear();
+  await writeText("/project/new.txt","first",undefined,undefined,true);
+  expect(mocks.writeTextFile).toHaveBeenCalledWith("/project/new.txt","first",{createNew:true});
+  const controller = new AbortController();
+  controller.abort();
+  await expect(writeText("/project/new.txt","second",controller.signal)).rejects.toMatchObject({name:"AbortError"});
+  expect(mocks.writeTextFile).toHaveBeenCalledTimes(1);
 });

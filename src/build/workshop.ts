@@ -51,6 +51,6 @@ export function changes(before:ResourceDraft, after:ResourceDraft) {
   let i=0, end=0;
   while (i<a.length && i<b.length && a[i]===b[i]) i++;
   while (end<a.length-i && end<b.length-i && a[a.length-end-1]===b[b.length-end-1]) end++;
-  const fields = (['description','model','commands'] as const).filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+  const fields = (['description','model','reasoningEffort','commands','tools','extensions','skills','agents'] as const).filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
   return { fields, line:i+1, removed:a.slice(i,a.length-end), added:b.slice(i,b.length-end) };
 }

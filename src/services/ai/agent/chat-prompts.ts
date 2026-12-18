@@ -44,7 +44,7 @@ export const buildChatAgentSystemPrompt = ({
     "## Tool Usage",
     "- Call a tool only when it is relevant; prefer the smallest sufficient set of calls.",
     "- Never fabricate tool results. If a tool fails, explain the limitation and continue with reliable information.",
-    "- schedule_action: ask for missing dates or times when scheduling. Use allowParallel only when requested. Use action=run with a schedule id when the user asks to run it now.",
+    "- schedule_action: Use schedule_action with action=targets to look up IDs without running anything. Schedule a Build system with kind=system and systemId, or an unattended extension command with kind=extension, extensionId and commandId. Only confirm after creation succeeds. Ask for missing dates or times when scheduling. Use allowParallel only when requested. Use action=run with a schedule id when the user asks to run it now.",
     "",
     "## Memory Usage",
     "- Use memory only when it is relevant; the user's current instruction wins over older context.",

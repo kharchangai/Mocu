@@ -1,0 +1,134 @@
+.chat-box {
+  --ink: #232e2a;
+  --subtle: #64716c;
+  --line: #e2e8e4;
+  --tint: #edf6f1;
+  --accent: #216550;
+  container: conversation / inline-size;
+}
+
+.chat-box .chat-composer {
+  padding: 16px 14px 11px;
+  border: 1px solid #d6dfda;
+  border-radius: 23px;
+  box-shadow: 0 2px 6px #19362806, 0 10px 32px #1936280a;
+}
+.chat-box .chat-composer:focus-within {
+  border-color: #b6c3bc;
+  box-shadow: 0 4px 20px #1936280d;
+}
+.chat-box .chat-composer-footer { margin-top: 9px; gap: 6px; }
+.chat-box .chat-composer-left-actions { min-width: 0; flex-wrap: wrap; gap: 5px; }
+.chat-box .chat-composer-right-actions { align-self: flex-end; }
+.chat-box .chat-tools-button {
+  display: inline-flex; gap: 6px; align-items: center; justify-content: center;
+  font: 600 12px/1 "Segoe UI",sans-serif;
+  background: #f4f6f5; color: #43504b; width: auto; padding: 0 11px; border-radius: 20px;
+}
+.chat-box .chat-tools-button:is(:hover,[aria-expanded=true],.composer-icon-button--active) {
+  color: var(--accent); background: #e2f2eb;
+}
+.chat-box .composer-icon-button:not(.chat-tools-button) { border-radius: 50%; }
+.chat-box .send-button:not(.send-button--stop) { border-radius: 50%; width: 35px; height: 35px; }
+.chat-box .send-button:not(:disabled,.send-button--stop) { color: white; background: #204f40; }
+.chat-box .send-button:not(:disabled,.send-button--stop):hover { background: #28775e; }
+.chat-box .chat-input-disclaimer { display:flex; align-items:center; justify-content:center; gap:16px; font-size:11px; }
+.chat-input-disclaimer button { display:flex; align-items:center; gap:5px; cursor:pointer; padding:3px; border:0; background:none; color:inherit; font:inherit; }
+.chat-input-disclaimer button:hover { color:var(--accent); }
+.chat-box .slash-mention--system { color:#216550; background:#e2f3ec; border-radius:4px; }
+
+.chat-box :is(.resource-toggle-menu,.command-menu) {
+  width: min(100%, 590px); bottom:calc(100% + 9px);
+  display:flex; flex-direction:column; max-height:min(480px, 52vh);
+  background:white; border:1px solid var(--line); border-radius:19px;
+  box-shadow:0 12px 45px #17382c16,0 2px 10px #17382c08;
+  color:var(--ink); box-sizing:border-box;
+}
+.chat-box :is(.resource-toggle-menu-header,.command-menu-header,.file-mention-header) {
+  padding: 0 15px; min-height:44px; font:600 13px "Segoe UI",sans-serif;
+  color:var(--ink); background:white; border:0; flex-shrink:0;
+}
+.chat-box .resource-toggle-menu-header { justify-content:flex-start; gap:9px; }
+.resource-toggle-menu-header > span,.chat-box .command-menu-hint,.file-mention-heading small {
+  font:400 11px "Segoe UI",sans-serif; color:var(--subtle);
+}
+.chat-box .resource-toggle-menu-close { margin-left:auto; display:grid; place-items:center; }
+.resource-search {
+  display:flex; align-items:center; gap:9px; color:var(--subtle);
+  background:#f6f8f6; border:1px solid var(--line); margin:0 13px; padding:0 11px;
+  border-radius:11px; min-height:38px;
+}
+.resource-search:focus-within { border-color:#aabdb4; }
+.chat-box .resource-search input {
+  flex:1; min-width:0; background:none; border:none; font:13px "Segoe UI",sans-serif;
+  padding:6px 0; color:var(--ink); outline:none;
+}
+.resource-categories {
+  display:flex; gap:4px; padding:10px 12px; overflow-x:auto; flex-shrink:0;
+  scrollbar-width:thin; border-bottom:1px solid var(--line);
+}
+.resource-categories button {
+  cursor:pointer; border:0; color:var(--subtle); background:transparent;
+  font:500 12px "Segoe UI",sans-serif; border-radius:20px; padding:6px 10px;
+}
+.resource-categories button:hover { background:#f4f6f4; }
+.resource-categories button[aria-pressed=true] { color:white; background:#285b4a; }
+.chat-box :is(.resource-toggle-menu-body,.command-menu-content,.file-mention-list) {
+  min-height:0; overflow:auto; scrollbar-width:thin; overscroll-behavior:contain; padding:6px;
+}
+.chat-box .resource-section-header { background:white; padding:9px 10px; color:var(--subtle); }
+.chat-box :is(.resource-item,.command-menu-skill,.command-menu-command,.file-mention-row) {
+  border-radius:11px; min-height:46px; transition:background .12s;
+}
+.chat-box :is(.resource-item--active,.resource-item:hover,.command-menu-skill--selected,.command-menu-command--selected,.file-mention-row--selected,.command-menu-command:hover,.command-menu-skill:hover,.file-mention-row:hover) {
+  background:var(--tint);
+}
+.chat-box :is(.resource-item-title,.command-menu-skill-name,.command-menu-command-name,.file-mention-item-name) {
+  font-size:13px; color:var(--ink); font-weight:600;
+}
+.chat-box :is(.resource-item-description,.command-menu-skill-description,.command-menu-command-description,.file-mention-item-path) {
+  color:var(--subtle); font-size:12px; line-height:1.55;
+}
+.chat-box :is(.command-menu-icon,.file-mention-item-icon) {
+  width:32px; height:32px; color:#48625a; background:#f1f4f2; border-radius:10px;
+}
+.chat-box :is(.command-menu-command--selected,.command-menu-skill--selected,.file-mention-row--selected) :is(.command-menu-icon,.file-mention-item-icon) {
+  color:var(--accent); background:white;
+}
+.chat-box .file-mention-item-icon--folder { color:#a16c24; background:#fff4e1; }
+.chat-box .file-mention-location { overflow:auto; scrollbar-width:thin; background:#f7f9f8; padding:7px 12px; }
+.chat-box .file-mention-item-path { direction:ltr; text-align:left; unicode-bidi:isolate; }
+.chat-box .resource-toggle-switch--on { background:var(--accent); }
+.chat-box .resource-chip { border-radius:10px; color:var(--accent); background:var(--tint); max-width:100%; overflow-wrap:anywhere; }
+
+.chat-box .user-message-bubble {
+  padding:12px 17px; border:0; border-radius:20px 20px 6px 20px;
+  background:#eff2f0; box-shadow:none; line-height:1.8; color:var(--ink); overflow-wrap:anywhere;
+}
+.chat-box .answer-byline {
+  display:flex; align-items:center; gap:7px; color:#385e50;
+  margin:4px 0 10px; font:600 13px "Segoe UI",sans-serif;
+}
+.answer-byline svg { padding:5px; border-radius:8px; background:#eaf3ef; box-sizing:content-box; }
+.chat-box .assistant-message__body { line-height:1.8; color:var(--ink); overflow-wrap:anywhere; }
+.chat-box .assistant-message__body :is(h1,h2,h3) { line-height:1.4; letter-spacing:normal; }
+.chat-box .assistant-message__body blockquote { border-inline-start:3px solid #acc9ba; margin-inline:0; padding-inline:15px; }
+.chat-box .tool-activity-feed { gap:4px; padding:5px 0 10px; }
+.chat-box .trace-summary {
+  display:flex; align-items:center; gap:10px; cursor:pointer; box-sizing:border-box; width:min(100%,440px);
+  padding:10px 13px; border-radius:14px; background:#f9fbfa; border:1px solid var(--line);
+  color:var(--accent); font:13px "Segoe UI",sans-serif;
+}
+.trace-summary span:first-of-type { flex:1; color:var(--subtle); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
+.trace-summary b { color:#a24336; }
+.chat-box :is(.trace-summary,.trace-tool__row):hover { background:var(--tint); }
+.chat-box .trace-tool__row { border-radius:10px; padding:7px 10px; }
+.chat-box .trace-tool__preview { color:var(--subtle); }
+.chat-box .trace-tool__pre { background:#f6f8f7; border-radius:10px; padding:12px; max-height:260px; overflow:auto; }
+@container conversation (max-width:560px) {
+  .chat-box .chat-tools-button span,.chat-input-disclaimer > span,.resource-toggle-menu-header > span,.chat-box .command-menu-hint { display:none; }
+  .chat-box .chat-tools-button { padding:0 8px; }
+  .chat-box .chat-composer { padding:10px; border-radius:18px; }
+  .chat-box .chat-composer-left-actions { gap:2px; }
+  .chat-box .resource-categories button { padding:6px 8px; }
+}

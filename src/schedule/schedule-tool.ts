@@ -1,3 +1,4 @@
+import { resolveCommand } from './extension';
 // src/schedule/schedule-tool.ts
 //
 // The `schedule_action` tool exposed to the chat agent.
@@ -28,7 +29,7 @@ function formatWeekdays(days: number[]): string {
 }
 const scheduleActionSchema = z.object({
   action: z
-    .enum(['create', 'list', 'update', 'delete', 'run'])
+    .enum(['create', 'list', 'update', 'delete', 'run', 'targets'])
     .describe(
       'create = add a new schedule, list = show schedules, update = change a schedule, delete = remove schedules, run = queue a one-time manual run without changing the schedule. Use run only when the user requests immediate execution.',
     ),
@@ -41,10 +42,10 @@ const scheduleActionSchema = z.object({
     ),
 
   kind: z
-    .enum(['reminder', 'agent'])
+    .enum(['reminder', 'agent', 'system', 'extension'])
     .optional()
     .describe(
-      'reminder = Mocu tells the user something at the time. agent = Mocu automatically runs a saved agent (agentName) with agentInput at the time. Required for create.',
+      'system = saved Build system, extension = installed command, reminder = Mocu tells the user something at the time. agent = Mocu automatically runs a saved agent (agentName) with agentInput at the time. Required for create.',
     ),
 
   time: z
@@ -76,6 +77,12 @@ const scheduleActionSchema = z.object({
     .describe(
       'For kind=reminder: the sentence Mocu shows/says when the reminder fires, in the user\'s language. Defaults to the title.',
     ),
+
+  systemId: z.string().optional().describe('Saved Build system ID from action=targets. Required for system.'),
+  systemInput: z.string().optional().describe('Optional workflow input.'),
+  extensionId: z.string().optional().describe('Installed extension ID from action=targets.'),
+  commandId: z.string().optional().describe('Exact extension command ID from action=targets.'),
+  extensionInput: z.string().optional().describe('Optional JSON string for the command. Omit for no input.'),
 
   agentName: z
     .string()
@@ -115,6 +122,36 @@ const scheduleActionSchema = z.object({
 
 export type ScheduleActionInput = z.infer<typeof scheduleActionSchema>;
 
+async function targetFields(input: ScheduleActionInput, previous?: ScheduleItem): Promise<Partial<ScheduleItem>> {
+  const kind = input.kind ?? previous?.kind;
+  const old = previous?.kind === kind ? previous : undefined;
+  const fields: Partial<ScheduleItem> = {
+    agentName: undefined, reminderText: undefined, systemId: undefined,
+    extensionId: undefined, commandId: undefined, agentInput: undefined,
+  };
+  if (kind === 'system') {
+    const { loadSystems, validateGraph } = await import('../build/storage');
+    fields.systemId = (input.systemId ?? old?.systemId)?.trim();
+    const system = loadSystems().find(item => item.id === fields.systemId);
+    if (!system) throw new Error('Choose a saved systemId using action=targets.');
+    validateGraph(system);
+    fields.agentInput = input.systemInput ?? input.agentInput ?? (old?.systemId === fields.systemId ? old?.agentInput : undefined);
+  } else if (kind === 'extension') {
+    fields.extensionId = (input.extensionId ?? old?.extensionId)?.trim();
+    const sameExtension = fields.extensionId === old?.extensionId;
+    fields.commandId = (input.commandId ?? (sameExtension ? old?.commandId : undefined))?.trim();
+    fields.agentInput = input.extensionInput ?? (sameExtension && fields.commandId === old?.commandId ? old?.agentInput : undefined);
+    await resolveCommand(fields);
+  } else if (kind === 'agent') {
+    fields.agentName = (input.agentName ?? old?.agentName)?.trim();
+    if (!fields.agentName) throw new Error('Choose an agentName.');
+    fields.agentInput = input.agentInput ?? old?.agentInput;
+  } else {
+    fields.reminderText = input.reminderText ?? old?.reminderText;
+  }
+  return fields;
+}
+
 function formatItem(item: ScheduleItem): string {
   const parts = [
     `id: ${item.id}`,
@@ -132,6 +169,10 @@ function formatItem(item: ScheduleItem): string {
   if (item.kind === 'agent') {
     parts.push(`agent: ${item.agentName ?? '?'}`);
     if (item.agentInput) parts.push(`agentInput: ${item.agentInput}`);
+  } else if (item.kind === 'system') {
+    parts.push('systemId: ' + item.systemId, 'systemInput: ' + (item.agentInput ?? ''));
+  } else if (item.kind === 'extension') {
+    parts.push('extensionId: ' + item.extensionId, 'commandId: ' + item.commandId, 'extensionInput: ' + (item.agentInput ?? ''));
   } else if (item.reminderText) {
     parts.push(`reminderText: ${item.reminderText}`);
   }
@@ -141,6 +182,17 @@ function formatItem(item: ScheduleItem): string {
 export const scheduleTool = tool(
   async (input) => {
     try {
+      if (input.action === 'targets') {
+        const { loadSystems } = await import('../build/storage');
+        const { scanInstalledExtensions } = await import('../extensions/services/extension-scanner');
+        return JSON.stringify({
+          systems: input.kind === 'extension' ? [] : loadSystems().map(({ id, name }) => ({ systemId: id, name })),
+          extensions: input.kind === 'system' ? [] : (await scanInstalledExtensions()).flatMap(({ manifest }) =>
+            (manifest.commands ?? []).filter(command => !command.interactive && (!input.extensionId || manifest.id === input.extensionId))
+              .map(command => ({ extensionId: manifest.id, name: manifest.name, commandId: command.id,
+                title: command.title, inputs: command.workflowInputs, description: input.extensionId ? command.description : undefined }))),
+        });
+      }
       if (input.action === 'create') {
         const title = input.title?.trim();
         const time = input.time?.trim();
@@ -175,9 +227,7 @@ export const scheduleTool = tool(
           recurrence,
           recurrenceWeekdays: weekdays,
           recurrenceStartTime: weekdays ? alignedTime : undefined,
-          reminderText: input.reminderText,
-          agentName: input.agentName,
-          agentInput: input.agentInput,
+          ...await targetFields(input),
           allowParallel: input.allowParallel,
         });
         const repeated = created.recurrence === 'none'
@@ -187,7 +237,7 @@ export const scheduleTool = tool(
             : ` It repeats ${created.recurrence} until deleted.`;
 
         return `Schedule created: "${created.title}" (${created.kind}) at ${created.time}.${repeated}` +
-          (created.kind === 'agent'
+          (created.kind === 'system' || created.kind === 'extension' ? ' ' + formatItem(created) : created.kind === 'agent'
             ? ` The agent "${created.agentName}" will run automatically at that time and its activity will be visible in the Schedule tab.`
             : ' Mocu will remind the user at that time.');
       }
@@ -241,9 +291,12 @@ export const scheduleTool = tool(
             patch.recurrenceStartTime = aligned;
           }
         }
-        if (input.reminderText !== undefined) patch.reminderText = input.reminderText;
-        if (input.agentName !== undefined) patch.agentName = input.agentName;
-        if (input.agentInput !== undefined) patch.agentInput = input.agentInput;
+        if ([input.kind, input.agentName, input.agentInput, input.reminderText, input.systemId, input.systemInput,
+          input.extensionId, input.commandId, input.extensionInput].some(value => value !== undefined)) {
+          const previous = await getSchedule(input.id);
+          if (!previous) return 'Error: schedule not found.';
+          Object.assign(patch, await targetFields(input, previous));
+        }
         if (input.allowParallel !== undefined) patch.allowParallel = input.allowParallel;
 
         if (Object.keys(patch).length === 0) {
@@ -308,7 +361,7 @@ export const scheduleTool = tool(
   {
     name: 'schedule_action',
     description:
-      'Create, list, update, delete, or manually run schedules. Use kind=agent for a saved agent with agentInput or kind=reminder for a reminder. Execution is sequential by default. Set allowParallel only when the user requests it. Use action=run with an existing id for an expressly requested one-time run without changing the schedule. ' +
+      'Create, list, update, delete, or manually run schedules. Use action=targets to discover IDs without executing. Use kind=system with systemId and optional systemInput, kind=extension with extensionId, commandId and optional extensionInput JSON, kind=agent for a saved agent with agentInput or kind=reminder for a reminder. Execution is sequential by default. Set allowParallel only when the user requests it. Use action=run with an existing id for an expressly requested one-time run without changing the schedule. ' +
       'Use recurrence daily/weekly/monthly indefinitely until cancelled. For multiple weekdays, set recurrenceWeekdays as local weekday numbers Sunday=0 through Saturday=6, keeping one schedule item rather than creating one per day. Times are local "YYYY-MM-DDTHH:mm" in 24-hour notation. ' +
       'STRICT RULE: never invent a date or time - ask the user for them first.',
     schema: scheduleActionSchema,

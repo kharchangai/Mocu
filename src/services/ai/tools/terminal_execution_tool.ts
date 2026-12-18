@@ -163,21 +163,45 @@ function detectOperatingSystem(): OperatingSystemInfo {
   };
 }
 
-function normalizeCommand(command: string): string {
-  return command.replace(/\0/g, "").trim();
-}
+// Raw Tauri events can split UTF-8 characters and can arrive as JSON byte arrays.
+export class TerminalOutput {
+  private decoder = new TextDecoder();
+  private head = "";
+  private tail = "";
+  private total = 0;
+  constructor(private readonly limit: number) {}
 
-function truncateOutput(value: string, maximumLength: number): string {
-  if (value.length <= maximumLength) {
-    return value;
+  append(bytes: Uint8Array | number[]) {
+    const text = this.decoder.decode(Array.isArray(bytes) ? Uint8Array.from(bytes) : bytes, { stream:true });
+    this.keep(text);
+    return text;
   }
 
-  const removedCharacters = value.length - maximumLength;
+  private keep(text: string) {
+    this.total += text.length;
+    const capacity = Math.ceil(this.limit / 2);
+    const take = Math.max(0, capacity - this.head.length);
+    this.head += text.slice(0, take);
+    const rest = this.limit - capacity;
+    if (rest && text.length > take) this.tail = (this.tail + text.slice(take)).slice(-rest);
+  }
 
-  return `${value.slice(
-    0,
-    maximumLength
-  )}\n\n[OUTPUT_TRUNCATED: ${removedCharacters} characters were omitted.]`;
+  finish() {
+    this.keep(this.decoder.decode());
+    if (this.total <= this.limit) return this.head + this.tail;
+    const first = this.head.replace(/[\uD800-\uDBFF]$/, "");
+    const last = this.tail.replace(/^[\uDC00-\uDFFF]/, "");
+    return first + "\n[OUTPUT_TRUNCATED: " + (this.total-first.length-last.length) + " characters omitted]\n" + last;
+  }
+}
+
+export function powerShellScript(command: string) {
+  return [
+    "$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)",
+    "$ErrorActionPreference = 'Stop'",
+    command,
+    "if (!$?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }",
+  ].join("\n");
 }
 
 function formatUnknownError(error: unknown): string {
@@ -382,14 +406,15 @@ export function getHardBlockReason(
 }
 
 async function executeCancellable(
-  command: Command<string>,
+  command: Command<Uint8Array>,
+  limit: number,
   timeoutMs: number,
   signal?: AbortSignal
 ): Promise<ExecutionResult> {
   return await new Promise<ExecutionResult>((resolve, reject) => {
     let child: Child | undefined;
-    let stdout = "";
-    let stderr = "";
+    const stdout = new TerminalOutput(limit);
+    const stderr = new TerminalOutput(limit);
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     let settled = false;
 
@@ -429,25 +454,23 @@ async function executeCancellable(
       finish(() =>
         reject(
           new Error(
-            `Command execution exceeded the ${timeoutMs}ms time limit.`
+            `Command execution exceeded the ${timeoutMs}ms time limit. Check for partial changes before retrying.\n${stdout.finish().slice(-2000)}\n${stderr.finish().slice(-2000)}`
           )
         )
       );
     }, timeoutMs);
 
-    command.stdout.on("data", (chunk: string) => {
-      stdout += chunk;
-      reportToolOutput(signal, chunk);
+    command.stdout.on("data", (chunk: Uint8Array) => {
+      if (!settled) reportToolOutput(signal, stdout.append(chunk));
     });
-    command.stderr.on("data", (chunk: string) => {
-      stderr += chunk;
-      reportToolOutput(signal, chunk);
+    command.stderr.on("data", (chunk: Uint8Array) => {
+      if (!settled) reportToolOutput(signal, stderr.append(chunk));
     });
     command.on("error", (message: string) => {
       finish(() => reject(new Error(message)));
     });
     command.on("close", (payload: { code: number | null }) => {
-      finish(() => resolve({ code: payload.code, stdout, stderr }));
+      finish(() => resolve({ code: payload.code, stdout: stdout.finish(), stderr: stderr.finish() }));
     });
 
     /*
@@ -502,6 +525,10 @@ export const terminalExecutionTool = (
     `Execute a single terminal command on ${operatingSystem.displayName}.`,
     `The command environment is ${operatingSystem.commandEnvironment}.`,
     executionContext,
+    "Each call starts a fresh non-interactive shell. Use dedicated file tools for text edits when available. Check exit status and final output before retrying. Do not start interactive prompts.",
+    operatingSystem.isWindows
+      ? "Use Windows PowerShell 5.1 syntax, single-quoted literal paths, -LiteralPath and npm.cmd. Avoid &&, Unix flags and shell aliases. For UTF-8 text use -Encoding UTF8. Check $LASTEXITCODE before chaining native commands."
+      : "Use portable sh syntax, quote paths and avoid bash-only constructs.",
     "This tool allows normal file operations, project-local deletion, Git, package managers, scripts, builds, tests, network requests, and developer tools.",
     "It blocks only destructive system-file deletion, disk destruction, critical operating-system modification, credential theft, and clearly malicious actions.",
     `All commands must be compatible with ${operatingSystem.shellDescription} on ${operatingSystem.displayName}.`,
@@ -510,21 +537,11 @@ export const terminalExecutionTool = (
   return tool(
     async ({ command }, config: RunnableConfig) => {
       const signal = config?.signal;
-      const commandToRun = normalizeCommand(command);
+      const commandToRun = command.trim();
 
       if (!commandToRun) {
         return "INVALID_COMMAND: Terminal command cannot be empty.";
       }
-
-      console.log(
-        `[Terminal Tool] Received command: ${JSON.stringify(commandToRun)}`
-      );
-      console.log(
-        `[Terminal Tool] Operating system: ${operatingSystem.displayName}`
-      );
-      console.log(
-        `[Terminal Tool] Command environment: ${operatingSystem.commandEnvironment}`
-      );
 
       const hardBlockReason = getHardBlockReason(
         commandToRun,
@@ -540,12 +557,6 @@ export const terminalExecutionTool = (
       }
 
       try {
-        console.log(
-          `[Terminal Tool] Executing ${operatingSystem.commandEnvironment} command: ${JSON.stringify(
-            commandToRun
-          )}`
-        );
-
         const args = operatingSystem.isWindows
           ? [
               "-NoLogo",
@@ -554,37 +565,18 @@ export const terminalExecutionTool = (
               "-ExecutionPolicy",
               "Bypass",
               "-Command",
-              commandToRun,
+              powerShellScript(commandToRun),
             ]
           : ["-c", commandToRun];
 
-        const commandOptions = projectPath
-          ? {
-              cwd: projectPath,
-            }
-          : undefined;
-
-        const shellCommand = Command.create(
-          operatingSystem.shell,
-          args,
-          commandOptions
-        );
-
+        const shellCommand = Command.create(operatingSystem.shell, args, {
+          encoding: "raw",
+          ...(projectPath ? { cwd: projectPath } : {}),
+        });
         const executionResult = await executeCancellable(
-          shellCommand,
-          timeoutMs,
-          signal
+          shellCommand, Math.max(1, Math.floor(maxOutputLength)), timeoutMs, signal
         );
-
-        const stdout = truncateOutput(
-          executionResult.stdout ?? "",
-          maxOutputLength
-        );
-
-        const stderr = truncateOutput(
-          executionResult.stderr ?? "",
-          maxOutputLength
-        );
+        const { stdout, stderr } = executionResult;
 
         if (executionResult.code !== 0) {
           console.error(

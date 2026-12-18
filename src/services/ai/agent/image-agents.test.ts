@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage, mapChatMessagesToStoredMessages } from '@langchain/core/messages';
 
 const mocks = vi.hoisted(() => ({
-  stream: vi.fn(), llm: vi.fn(), retrieveProjectMemory: vi.fn(), projectHistoryFinishError: null as Error | null,
+  delegate: vi.fn(), stream: vi.fn(), llm: vi.fn(), retrieveProjectMemory: vi.fn(), projectHistoryFinishError: null as Error | null,
 }));
 vi.mock('../llm', () => ({
   getMainAgentLlm: mocks.llm,
@@ -27,7 +27,15 @@ vi.mock('../../../mcp/tool-adapter', () => ({
   loadMcpAgentTools: async () => ({ tools: [], entries: [], unresolved: [], prompt: '', registerAll: vi.fn() }),
 }));
 vi.mock('../../../chat/agent/agent-tools', () => ({
-  loadAgentTools: async () => ({ tools: [], entries: [], missingAgents: [], prompt: '', registerAll: vi.fn() }),
+  loadAgentTools: async (names: string[]) => {
+    const { tool } = await import('@langchain/core/tools');
+    const { z } = await import('zod');
+    const entries = names.map(agentName => ({ agentName, name: 'agent_browser_use', description: 'Browse' }));
+    return { entries, tools: entries.map(entry => tool(async () => 'ok', { ...entry, schema: z.object({request: z.string()}) })),
+      missingAgents: [], prompt: '', registerAll: (executor: import('./tool-executor').ToolExecutor) => {
+        for (const entry of entries) executor.registerTool({ ...entry, execute: mocks.delegate });
+      } };
+  },
 }));
 vi.mock('./user-memory', () => ({
   getPreviousConversationTurn: () => null,
@@ -39,13 +47,8 @@ vi.mock('../../../chat/project/memory/memory-retrieval/memoryRetrievalPipeline',
   retrieveProjectMemory: mocks.retrieveProjectMemory,
   buildProjectMemoryPrompt: () => '',
 }));
-vi.mock('../../../chat/docs', () => ({ buildDocsContextPrompt: async () => '' }));
-vi.mock('../../../chat/notes', () => ({ buildNotesContextPrompt: async () => '' }));
-vi.mock('../focus/focusManager', () => ({
-  hasActiveFocusSession: async () => false, parseFocusStartGoal: () => null,
-}));
-vi.mock('../stepbystep/workflowManager', () => ({ hasActiveStepWorkflow: async () => false }));
-vi.mock('../specialistCommands', () => ({ runSpecialistSlashCommand: async () => null }));
+vi.mock('../../../chat/docs', () => ({ searchDocs: vi.fn(async () => { throw new Error('offline'); }), buildDocsContextPrompt: async () => '' }));
+vi.mock('../../../chat/notes', () => ({ searchNotes: vi.fn(async () => [{note: {title: 'Plan', file: 'plan.md', body: 'Budget'}}]), buildNotesContextPrompt: async () => '' }));
 vi.mock('../../../graphStructure/graphSearch', () => ({ searchRunGraphs: async () => ({ matches: [], totalGraphs: 0, query: '', scoring: 'none' }) }));
 vi.mock('../../../graphStructure/graphDigest', () => ({ searchRunGraphHints: async () => '', createGraphDigestTool: () => ({ name: 'get_relevant_run_graph_digest', description: '', runnable: { name: 'get_relevant_run_graph_digest' }, execute: async () => '' }), createGraphToolLogTool: () => ({ name: 'get_run_graph_tool_log', description: '', runnable: { name: 'get_run_graph_tool_log' }, execute: async () => '' }) }));
 vi.mock('../../../graphStructure/recorder', () => ({ createGraphRecorder: () => ({ startRun() {}, getRecords: () => [], finishRun() {}, recordModelCall() {}, recordToolCall() {}, runId: 'test-run', agentKind: 'project', chatId: 'test-chat' }) }));
@@ -70,8 +73,6 @@ import { getProjectRunProgress } from '../../../chat/services/projectRunProgress
 import { CHAT_ID_CONFIG_KEY } from '../../../chat/services/toolActivity';
 import type { ProjectAgentResumeSnapshot } from '../projectAgentResume';
 import { buildHumanMessageFromRequest, buildHumanMessageWithImages, hasImageInput } from './image-content';
-import { FocusExecutor } from '../focus/FocusExecutor';
-import { StepExecutor } from '../stepbystep/StepExecutor';
 
 beforeEach(() => {
   mocks.stream.mockReset().mockResolvedValue(new AIMessage('I can see the images.'));
@@ -95,6 +96,89 @@ const emptyProjectMemory = {
 };
 
 describe('project agent post-response memory diagnostics', () => {
+  it('routes Persian requests to the pinned browser agent instead of discovery or generic search', async () => {
+    await callProjectAgent({ messages: [new HumanMessage('با ایجنتی که دادم یک سرچ اینترنتی بکن')], memoryContext: '' },
+      'E:\\demo', { configurable: { suppressMemorySave: true, selectedAgent: 'Browser Use' } });
+    const model = await mocks.llm.mock.results[0].value;
+    const names = model.bindTools.mock.calls[0][0].map((t: {function: {name: string}}) => t.function.name);
+    expect(names).toContain('agent_browser_use');
+    expect(names).not.toContain('list_agents');
+    expect(names).not.toContain('perplexity_search');
+    expect(mocks.stream.mock.calls[0][0].messages[0].content).toContain('Browser Use" → agent_browser_use');
+  });
+
+  it('continues local work with four outstanding assignments and joins before answering', async () => {
+    const { buildSystemTool } = await import('../tools/build-system-tool');
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const ids = ['one', 'two', 'three', 'four'];
+    const events: string[] = [];
+    mocks.delegate.mockImplementation(async ({ request }: { request: string }) => {
+      events.push(request);
+      await gate;
+      events.push('done-' + request);
+      return 'result-' + request;
+    });
+    const spy = vi.spyOn(buildSystemTool, 'invoke').mockImplementation(async () => {
+      events.push('local');
+      return 'local result';
+    });
+    try {
+      mocks.stream.mockResolvedValueOnce(new AIMessage({ content: '', tool_calls: ids.map(id => ({
+        id, name: 'agent_browser_use', args: { request: id },
+      })) })).mockResolvedValueOnce(new AIMessage({ content: '', tool_calls: [
+        { id: 'local', name: 'build_system', args: { action: 'list' } },
+      ] })).mockImplementationOnce(async () => {
+        events.push('waiting');
+        release();
+        return new AIMessage('premature draft');
+      });
+      await callProjectAgent({ messages: [new HumanMessage('Run independent checks and list systems.')], memoryContext: '' },
+        'E:\\demo', { configurable: { suppressMemorySave: true, selectedAgent: 'Browser Use' } });
+      expect(events.slice(0, 6)).toEqual([...ids, 'local', 'waiting']);
+      const messages = mocks.stream.mock.calls[3][0].messages as BaseMessage[];
+      expect(messages.filter(m => m.getType() === 'tool').map(m => m.content))
+        .toEqual([...ids.map(id => 'result-' + id), 'local result']);
+      expect(JSON.stringify(messages)).not.toContain('premature draft');
+    } finally { release(); spy.mockRestore(); mocks.delegate.mockReset(); }
+  });
+
+  it('overlaps independent systems and returns their results in call order', async () => {
+    const { buildSystemTool } = await import('../tools/build-system-tool');
+    let active = 0;
+    let peak = 0;
+    const spy = vi.spyOn(buildSystemTool, 'invoke').mockImplementation(async args => {
+      active++;
+      peak = Math.max(peak, active);
+      const { id } = args as { id: string };
+      if (id === 'first') await new Promise(resolve => setTimeout(resolve, 30));
+      active--;
+      return id;
+    });
+    try {
+      mocks.stream.mockResolvedValueOnce(new AIMessage({ content: '', tool_calls: ['first', 'second'].map(id => ({
+        id, name: 'build_system', args: { action: 'run', id },
+      })) }));
+      await callProjectAgent({ messages: [new HumanMessage('Run both systems.')], memoryContext: '' }, 'E:\\demo', config);
+      expect(peak).toBe(2);
+      const messages = mocks.stream.mock.calls[1][0].messages as BaseMessage[];
+      expect(messages.filter(m => m.getType() === 'tool').map(m => m.content)).toEqual(['first', 'second']);
+    } finally { spy.mockRestore(); }
+  });
+
+  it('loads deferred schemas on demand and keeps notes when doc search fails', async () => {
+    mocks.stream.mockResolvedValueOnce(new AIMessage({ content: '', tool_calls: [
+      { id: 'help', name: 'tool_guide', args: { names: ['terminal_executor', 'terminal_executor'] } },
+      { id: 'lookup', name: 'search_saved', args: { query: 'budget' } },
+    ] }));
+    await callProjectAgent({ messages: [new HumanMessage('Check the plan.')], memoryContext: '' }, 'E:\\demo', config);
+    const model = await mocks.llm.mock.results[0].value;
+    const names = (index: number) => model.bindTools.mock.calls[index][0].map((t: {function: {name: string}}) => t.function.name);
+    expect(names(0)).not.toContain('terminal_executor');
+    expect(names(1).filter((n: string) => n === 'terminal_executor')).toHaveLength(1);
+    expect(JSON.stringify(mocks.stream.mock.calls[1][0].messages)).toContain('plan.md');
+  });
+
   it('reports the active project phase to its own conversation and clears it after completion', async () => {
     const chatId = 'progress-chat';
     const seen: string[] = [];
@@ -306,18 +390,13 @@ describe.each(['chat', 'project'] as const)('%s agent image input', (kind) => {
     const content = imageMessage?.content as Array<{ type: string }>;
     expect(content.filter((part) => part.type === 'image_url')).toHaveLength(3);
   });
-  it('forwards text and attached images through the shared specialist message builder', () => {
+  it('forwards text and attached images through the shared message builder', () => {
     const source = buildHumanMessageWithImages('Inspect these', attachments);
-    const focusMessages = [buildHumanMessageFromRequest('Inspect these', source)];
-    const stepMessages = [buildHumanMessageFromRequest('Inspect these', source)];
-    for (const messages of [focusMessages, stepMessages]) {
-      expect(hasImageInput(messages[0])).toBe(true);
-      expect(messages[0].content).toEqual([
-        { type: 'text', text: 'Inspect these' },
-        ...attachments.map((image) => ({ type: 'image_url', image_url: { url: image.dataUrl } })),
-      ]);
-    }
-    expect(FocusExecutor).toBeDefined();
-    expect(StepExecutor).toBeDefined();
+    const messages = [buildHumanMessageFromRequest('Inspect these', source)];
+    expect(hasImageInput(messages[0])).toBe(true);
+    expect(messages[0].content).toEqual([
+      { type: 'text', text: 'Inspect these' },
+      ...attachments.map((image) => ({ type: 'image_url', image_url: { url: image.dataUrl } })),
+    ]);
   });
 });

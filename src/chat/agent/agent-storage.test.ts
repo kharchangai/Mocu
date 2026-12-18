@@ -72,6 +72,18 @@ describe('agent storage', () => {
     expect(remove).toHaveBeenCalledWith('C:/app/agents/Writer', { recursive: true });
   });
 
+  it('updates tool selections in place even for noncanonical package paths', async () => {
+    const installed = { ...agent, path: 'C:/app/agents/writer/agent.json' };
+    listAvailableAgents.mockResolvedValue([installed]);
+    exists.mockResolvedValue(true);
+    await saveEditedAgent(installed, { ...installed, tools: ['filesystem'], toolSelectionConfigured: true });
+    expect(writeTextFile).toHaveBeenCalledWith(installed.path, expect.any(String));
+    expect(JSON.parse(writeTextFile.mock.calls[0][1]).tools).toEqual(['filesystem']);
+    expect(rename).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    exists.mockReset();
+  });
+
   it('moves the saved definition and its package folder when the agent is renamed', async () => {
     const renamed = { ...agent, agentName: 'Code Manager' };
 

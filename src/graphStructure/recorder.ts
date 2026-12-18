@@ -1,7 +1,6 @@
 // src/graphStructure/recorder.ts
 //
-// Graph recorder shared by every Mocu agent (chat, project, focus,
-// step-by-step).
+// Graph recorder shared by every Mocu agent.
 //
 // The recorder sits NEXT TO an agent and captures what happened during one
 // run as a flat list of raw records:
@@ -16,7 +15,7 @@
 // by buildGraph() in graphMaker.ts — this module deliberately does NOT
 // interpret anything, it only records.
 
-export type AgentKind = "chat" | "project" | "focus" | "stepbystep";
+export type AgentKind = "chat" | "project";
 
 export type ToolCallStatus = "running" | "done" | "error" | "cancelled";
 

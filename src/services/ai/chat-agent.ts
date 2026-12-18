@@ -1,3 +1,5 @@
+import { Delegations, delegationInstructions } from "./agent/delegation";
+import { systemGuidance } from '../../chat/components/chatSystems';
 import { toolDurationFailure, toolInvocationConfig } from "./agent/tool-duration";
 // src/chat-agent.ts
 
@@ -174,13 +176,6 @@ import {
   buildNotesContextPrompt,
 } from "../../chat/notes";
 
-import {
-  hasActiveFocusSession,
-  parseFocusStartGoal,
-} from "./focus/focusManager";
-import { hasActiveStepWorkflow } from "./stepbystep/workflowManager";
-import { runSpecialistSlashCommand } from "./specialistCommands";
-import { parseSpecialistSlashCommand } from '../../chat/services/specialistSlashCommands';
 import { buildGlobalDirectoryPrompt } from "./global-directory-prompt";
 const MAX_TOOL_STEPS = 5;
 const OPTIONAL_CONTEXT_TIMEOUT_MS = 10_000;
@@ -743,7 +738,7 @@ const createToolExecutor = (
       "schedule_action",
 
     description:
-      "Creates, lists, updates, or deletes schedules, reminders, and scheduled agent runs.",
+      scheduleTool.description,
 
     execute: async (args, context) => {
       return scheduleTool.invoke(
@@ -1415,6 +1410,7 @@ const executeToolCall =
       result: toolName === "run_javascript_demo"
         ? normalizedToolResult.replace(/mocu-interactive-js:[A-Za-z0-9-]+/g, (reference) => `\`\`\`mocu-js\n${reference}\n\`\`\``)
         : normalizedToolResult,
+      finishedAt: Date.now(),
       status:
         normalizedToolResult ===
         CHAT_TOOL_FAILURE_RESULT || isFileToolError(normalizedToolResult)
@@ -1483,36 +1479,6 @@ export const callChatAgent =
     throwIfAborted(
       signal,
     );
-
-    const focusChatId = getChatIdFromConfig(runnableConfig) || "default";
-    // Specialist executors are text-only; never silently discard user images.
-    if (hasImageInput(currentUserMessage) && (
-      parseSpecialistSlashCommand(rawUserText) || parseFocusStartGoal(rawUserText) ||
-      await hasActiveFocusSession(focusChatId) || await hasActiveStepWorkflow(focusChatId)
-    )) {
-      throw new Error('Image attachments are supported in regular chat, not Focus or Step-by-Step. Exit the specialist session or remove the images.');
-    }
-    const specialistResponse = await runSpecialistSlashCommand({
-      chatId: focusChatId,
-      userText: rawUserText,
-      historyMessages: state.messages.slice(0, -1),
-      config: runnableConfig,
-    });
-    if (specialistResponse) {
-      return { messages: [specialistResponse] };
-    }
-
-    const requestedSpecialistCommand = parseSpecialistSlashCommand(rawUserText);
-    if (
-      requestedSpecialistCommand ||
-      parseFocusStartGoal(rawUserText) ||
-      await hasActiveFocusSession(focusChatId) ||
-      await hasActiveStepWorkflow(focusChatId)
-    ) {
-      return {
-        messages: [new AIMessage("Focus and Step-by-Step are available only in project chats. Open a project chat to use /focus or /step.")],
-      };
-    }
 
     const selectedSkillNames = getSelectedSkillNames(runnableConfig);
 
@@ -1871,7 +1837,9 @@ export const callChatAgent =
     const globalDirectoryPrompt = await buildGlobalDirectoryPrompt();
     const systemPrompt = [
       addFileManagerRulesToSystemPrompt(docsEnabledSystemPrompt),
+      systemGuidance(runnableConfig.configurable?.selectedBuildSystems),
       globalDirectoryPrompt,
+      delegationInstructions,
       "When the user asks about something related to Mocu, use the document tools to check whether a relevant saved document exists. If one exists, read it and use its contents to answer the user.",
       "INTERACTIVE JAVASCRIPT PREVIEWS: Create a preview only when the user explicitly requests an interactive result or it is genuinely useful; ordinary code for reading or copying belongs in a normal javascript fence. For each preview, put the complete runnable JavaScript source in the assistant response inside its own Markdown fenced code block with the exact language tag `mocu-js` (three backticks, `mocu-js`, source code, then three closing backticks). This `mocu-js` fence is the required handoff format: Mocu intercepts its source, saves it as a persistent JSON file, and replaces the source with an opaque `mocu-interactive-js:<id>` reference before the answer is displayed or stored. Project chats save under the active project `.mocu/interactive-js-demos`; ordinary chats save in the global app-data `interactive-js-demos` folder; if project saving fails, Mocu falls back to global app data. The user should see the rendered preview/reference, never the JavaScript source. Do not create or write the file yourself, do not call a tool to create a new preview, and do not put source outside the `mocu-js` block. The block body must contain only runnable JavaScript - not prose, filenames, paths, JSON wrappers, or references. Never manually invent, edit, or output a `mocu-interactive-js:` reference. Put each independent example in a separate `mocu-js` block. Each preview must fit exactly 360px high with no internal vertical scrolling, using warm-neutral Mocu colors (#ffffff/#f7f7f5 surfaces, #30302e text, #73736f secondary, #e7e7e3 borders, restrained #4d645d green). The isolated sandbox provides an element named `root`; render the complete interface inside it. Network requests are unavailable.",
     ].join("\n\n");
@@ -1933,147 +1901,116 @@ export const callChatAgent =
     let stepCount =
       0;
 
-    while (
-      response.tool_calls
-        ?.length &&
-      stepCount <
-        MAX_TOOL_STEPS
-    ) {
-      throwIfAborted(
-        signal,
-      );
-
-      const currentStepNumber =
-        stepCount + 1;
-
-      console.log(
-        `[Chat Agent] Tool call detected at step ${currentStepNumber}:`,
-        response.tool_calls,
-      );
-
-      const toolMessages: ToolMessage[] = [];
-      const askUserCall = response.tool_calls.find((call) => call.name === askUserTool.name);
-
-      for (
-        const toolCall
-        of response.tool_calls
+    const team = new Delegations(new Set(agentTools.tools.map(item => item.name)), signal);
+    try {
+      while (
+        response.tool_calls
+          ?.length &&
+        stepCount <
+          MAX_TOOL_STEPS
       ) {
         throwIfAborted(
           signal,
         );
 
-        const toolCallId =
-          toolCall.id;
+        const currentStepNumber =
+          stepCount + 1;
 
-        if (
-          !toolCallId
-        ) {
-          throw new Error(
-            `Missing tool call ID for ${toolCall.name}.`,
-          );
-        }
+        console.log(
+          `[Chat Agent] Tool call detected at step ${currentStepNumber}:`,
+          response.tool_calls,
+        );
 
-        if (askUserCall && toolCall.name !== askUserTool.name) {
-          toolMessages.push(new ToolMessage({
-            content: "Skipped because the user is being asked to clarify; this tool was not run.",
-            tool_call_id: toolCallId,
-            name: toolCall.name,
-          }));
-          continue;
-        }
+        const toolMessages: ToolMessage[] = [];
+        const askUserCall = response.tool_calls.find((call) => call.name === askUserTool.name);
 
-        const {
-          toolMessage,
-          summary,
-        } =
-          await executeToolCall({
-            toolExecutor,
-
-            toolName:
-              toolCall.name,
-
-            toolArgs:
-              (
-                toolCall.args ??
-                {}
-              ) as ToolArgs,
-
-            toolCallId,
-
-            stepNumber:
-              currentStepNumber,
-
-            signal,
-
-            /*
-             * Scope every activity event and extension command of this
-             * tool call to the conversation that owns the run, so
-             * parallel chats never see each other's tool boxes.
-             */
-            chatId:
-              getChatIdFromConfig(
-                runnableConfig,
-              ),
+        const calls = response.tool_calls;
+        for (let i = 0; i < calls.length;) {
+          throwIfAborted(signal);
+          const first = calls[i];
+          if (!first.id) throw new Error("Missing tool call ID for " + first.name);
+          if (askUserCall && first.name !== askUserTool.name) {
+            toolMessages.push(new ToolMessage({ content: "Skipped pending clarification.", tool_call_id: first.id, name: first.name }));
+            i++;
+            continue;
+          }
+          i++;
+          const call = first;
+          const result = await team.run(call.name, call.id!, signal => executeToolCall({
+            toolExecutor, toolName: call.name, toolArgs: (call.args ?? {}) as ToolArgs,
+            toolCallId: call.id!, stepNumber: currentStepNumber, signal,
+            chatId: getChatIdFromConfig(runnableConfig),
             recorder: runnableConfig.configurable?.suppressMemorySave !== true ? graphRecorder : undefined,
+          }));
+          toolMessages.push(result.toolMessage);
+          if (result.summary) toolResultsSummary.push(result.summary);
+        }
+
+        throwIfAborted(
+          signal,
+        );
+
+        messagesToRun = [
+          ...messagesToRun,
+          compactJavaScriptDemoToolCalls(response, toolMessages),
+          ...toolMessages,
+        ];
+
+        for (;;) {
+          const pending = await team.collect(messagesToRun, toolResultsSummary);
+          const stepModelTrace = createAgentModelTrace(
+            getChatIdFromConfig(runnableConfig),
+            { convertToAnswer: !pending },
+          );
+
+          response =
+            await invokeChatModel(
+              (config) =>
+                streamChatModelWithTrace({
+                  model: llmWithTools,
+                  messages: messagesToRun,
+                  config,
+                  handlers: {
+                    onStart:
+                      stepModelTrace.begin,
+                    onThinking:
+                      stepModelTrace.onThinking,
+                    onText:
+                      pending ? () => {} : stepModelTrace.onText,
+                  },
+                }),
+              runnableConfig,
+              `response after tool step ${currentStepNumber}`,
+            );
+          if (pending && !response.tool_calls?.length) {
+            stepModelTrace.finish({ hasToolCalls: false, suppressText: true });
+
+            await team.waitNext();
+            await team.collect(messagesToRun, toolResultsSummary);
+            throwIfAborted(signal);
+
+            continue;
+          }
+          await persistInlinePreviews(response);
+          stepModelTrace.finish({
+            hasToolCalls: Boolean(
+              response.tool_calls?.length,
+            ),
           });
 
-        toolMessages.push(
-          toolMessage,
-        );
+          throwIfAborted(
+            signal,
+          );
 
-        toolResultsSummary.push(
-          summary,
-        );
+          break;
+        }
+        stepCount +=
+          1;
       }
-
-      throwIfAborted(
-        signal,
-      );
-
-      messagesToRun = [
-        ...messagesToRun,
-        compactJavaScriptDemoToolCalls(response, toolMessages),
-        ...toolMessages,
-      ];
-
-      const stepModelTrace = createAgentModelTrace(
-        getChatIdFromConfig(runnableConfig),
-      );
-
-      response =
-        await invokeChatModel(
-          (config) =>
-            streamChatModelWithTrace({
-              model: llmWithTools,
-              messages: messagesToRun,
-              config,
-              handlers: {
-                onStart:
-                  stepModelTrace.begin,
-                onThinking:
-                  stepModelTrace.onThinking,
-                onText:
-                  stepModelTrace.onText,
-              },
-            }),
-          runnableConfig,
-          `response after tool step ${currentStepNumber}`,
-        );
-      await persistInlinePreviews(response);
-
-      await persistInlinePreviews(response);
-      stepModelTrace.finish({
-        hasToolCalls: Boolean(
-          response.tool_calls?.length,
-        ),
-      });
-
-      throwIfAborted(
-        signal,
-      );
-
-      stepCount +=
-        1;
+      await team.collect(messagesToRun, toolResultsSummary, true);
+      throwIfAborted(signal);
+    } finally {
+      team.close();
     }
 
     if (

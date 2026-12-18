@@ -1,11 +1,12 @@
 ﻿import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  listAvailableAgents: vi.fn(),
   findAvailableAgent: vi.fn(),
   runAgent: vi.fn(),
 }));
 
-vi.mock('./agent-loader', () => ({ findAvailableAgent: mocks.findAvailableAgent }));
+vi.mock('./agent-loader', () => ({ findAvailableAgent: mocks.findAvailableAgent, listAvailableAgents: mocks.listAvailableAgents }));
 vi.mock('./agent-runner', () => ({ runAgent: mocks.runAgent }));
 
 import { loadAgentTools } from './agent-tools';
@@ -28,6 +29,13 @@ describe('selected specialist agent tools', () => {
     vi.clearAllMocks();
     mocks.findAvailableAgent.mockResolvedValue(savedAgent);
     mocks.runAgent.mockResolvedValue('Draft completed.');
+  });
+
+  it('offers specialists without starting them when nothing is pinned', async () => {
+    mocks.listAvailableAgents.mockResolvedValue([savedAgent, { ...savedAgent, agentName: 'Reader' }]);
+    const tools = await loadAgentTools([]);
+    expect(tools.entries.map(entry => entry.agentName)).toEqual(['Writer', 'Reader']);
+    expect(mocks.runAgent).not.toHaveBeenCalled();
   });
 
   it('gives the main agent the saved description and delegation guidance', async () => {

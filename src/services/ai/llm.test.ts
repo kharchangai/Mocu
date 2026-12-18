@@ -48,6 +48,22 @@ describe("saved agent model routing", () => {
     expect(await getSavedAgentLlm(model)).toMatchObject({ model, apiKey: "gateway-key" });
   });
 
+  it("applies supported per-agent effort for both account model forms and default", async () => {
+    status.mockResolvedValue({model:"gpt-6.2-sol",models:[{slug:"gpt-6.2-sol"}]});
+    for (const id of [null,"openai/gpt-6.2-sol","gpt-6.2-sol"]) {
+      expect(await getSavedAgentLlm(id,"high")).toMatchObject({modelKwargs:{reasoning:{effort:"high"}}});
+      expect((await getSavedAgentLlm(id,"minimal")).modelKwargs?.reasoning).toBeUndefined();
+    }
+  });
+
+  it("passes reasoning to explicit and default API models without leaking across agents", async () => {
+    status.mockResolvedValue({model:null,models:[]});
+    for (const id of [null,"vendor/model"]) {
+      expect(await getSavedAgentLlm(id,"medium")).toMatchObject({modelKwargs:{reasoning:{effort:"medium"}}});
+      expect((await getSavedAgentLlm(id)).modelKwargs?.reasoning).toBeUndefined();
+    }
+  });
+
   it("reports unavailable ChatGPT models without sending them to the gateway", async () => {
     await expect(getSavedAgentLlm("openai/gpt-unavailable")).rejects.toThrow(
       "unavailable for your ChatGPT account",

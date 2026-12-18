@@ -55,6 +55,7 @@ export type AgentModelTrace = {
  */
 
 export type AgentModelTraceOptions = {
+  ownerRunId?: string;
   /*
    * 'tools'  — this call is bound to tools. Its text becomes a ↳ note
    *            row (click to read) unless the call turns out to need
@@ -122,9 +123,10 @@ export const createAgentModelTrace = (
   chatId: string | undefined,
   options: AgentModelTraceOptions = {},
 ): AgentModelTrace => {
-  const mode = options.mode ?? 'tools';
+  const { ownerRunId } = options;
+  const mode = ownerRunId ? 'tools' : options.mode ?? 'tools';
   const convertToAnswer =
-    options.convertToAnswer ?? mode === 'tools';
+    !ownerRunId && (options.convertToAnswer ?? mode === 'tools');
 
   const traceId = `trace-${Date.now().toString(36)}-${(traceCounter += 1)}`;
 
@@ -138,7 +140,7 @@ export const createAgentModelTrace = (
     status: 'running' | 'done',
   ): void => {
     dispatchAgentToolActivity({
-      id: thoughtId,
+      id: thoughtId, ownerRunId,
       tool: 'thought',
       kind: 'thought',
       text: thinking,
@@ -159,7 +161,7 @@ export const createAgentModelTrace = (
       text = '';
 
       dispatchThought('running');
-      dispatchAgentAnswerDelta({ chatId, text: '' });
+      if (!ownerRunId) dispatchAgentAnswerDelta({ chatId, text: '' });
     },
 
     onThinking: (accumulated) => {
@@ -196,7 +198,7 @@ export const createAgentModelTrace = (
       }
 
       dispatchAgentToolActivity({
-        id: noteId,
+        id: noteId, ownerRunId,
         tool: 'note',
         kind: 'note',
         text: visibleText,
@@ -215,14 +217,14 @@ export const createAgentModelTrace = (
 
       if (suppressText) {
         dispatchAgentToolActivity({
-          id: noteId,
+          id: noteId, ownerRunId,
           tool: 'note',
           kind: 'note',
           text: '',
           status: 'done',
           chatId,
         });
-        dispatchAgentAnswerDelta({ chatId, text: '' });
+        if (!ownerRunId) dispatchAgentAnswerDelta({ chatId, text: '' });
         return;
       }
 
@@ -239,7 +241,7 @@ export const createAgentModelTrace = (
         !hasToolCalls && convertToAnswer;
 
       dispatchAgentToolActivity({
-        id: noteId,
+        id: noteId, ownerRunId,
         tool: 'note',
         kind: 'note',
         text: promoteToAnswer ? '' : hideStreamingMocuJsSource(text),

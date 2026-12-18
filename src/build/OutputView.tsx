@@ -45,6 +45,10 @@ export function RunSteps({ run }: { run: BuildRun }) {
       {trace.error && <p role="alert">{trace.error}</p>}
       {trace.input !== undefined && <details><summary>Input</summary><OutputView text={trace.input}/></details>}
       {trace.output !== undefined && <OutputView text={trace.output}/>}
+      {trace.branch && <p>Active output · {trace.branchLabel ?? trace.branch}</p>}
+      {trace.decision && <details><summary>Decision result</summary><OutputView text={trace.decision}/></details>}
+      {trace.beforeCall && <details><summary>Sent to calls</summary><OutputView text={trace.beforeCall}/></details>}
+      {trace.returned && <details><summary>Returned to caller</summary><OutputView text={trace.returned}/></details>}
       {trace.tools?.map(tool => <details key={tool.id}><summary>{tool.name} · {tool.status}</summary><OutputView text={tool.output ?? 'No output recorded.'}/></details>)}
     </details>;
   })}</div>;

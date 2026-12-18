@@ -4,7 +4,8 @@ import { createSchedule, listScheduleLogs, listSchedules } from './storage';
 import { queueScheduleRun, rerunScheduleLog, startScheduler, stopScheduler, toLocalNaiveIso } from './scheduler';
 import { scheduleTool } from './schedule-tool';
 
-const { files, runAgent, runSystem, systems } = vi.hoisted(() => ({
+const { runCommand, files, runAgent, runSystem, systems } = vi.hoisted(() => ({
+  runCommand: vi.fn().mockResolvedValue({ jsonrpc: '2.0', result: { success: true, output: 'ready' } }),
   files: new Map<string, string>(),
   runAgent: vi.fn(),
   runSystem: vi.fn(),
@@ -31,6 +32,11 @@ vi.mock('../chat/agent/agent-runner', () => ({ runAgentByName: runAgent }));
 vi.mock('../build/resources', () => ({ loadCatalog: vi.fn().mockResolvedValue({}) }));
 vi.mock('../build/storage', () => ({ loadSystems: systems, validateGraph: vi.fn() }));
 vi.mock('../build/system', () => ({ executeSystem: runSystem }));
+
+vi.mock('../extensions/services/extension-scanner', () => ({
+  scanInstalledExtensions: async () => [{ manifest: { id: 'reports', commands: [{ id: 'export' }, { id: 'promptUser', interactive: true }] } }],
+}));
+vi.mock('../extensions/services/extension-service', () => ({ executeExtensionCommand: runCommand }));
 
 afterEach(() => {
   stopScheduler();
@@ -133,3 +139,30 @@ it('retains the Build system ID and optional input when running and rerunning a 
   expect(runSystem).toHaveBeenLastCalledWith(graph, {}, '', expect.any(AbortSignal), expect.any(Function));
 });
 
+
+it('discovers and schedules systems and unattended extension commands through chat', async () => {
+  vi.stubGlobal('window', new EventTarget());
+  systems.mockReturnValue([{ id: 'daily', name: 'Daily report' }]);
+  const time = '2099-01-01T10:00';
+  const targets = await scheduleTool.invoke({ action: 'targets' });
+  expect(targets).toContain('daily');
+  expect(targets).toContain('export');
+  expect(targets).not.toContain('promptUser');
+  expect(await scheduleTool.invoke({ action: 'create', time, kind: 'system', systemId: 'missing', title: 'Bad' })).toContain('error');
+  expect(await scheduleTool.invoke({ action: 'create', time, kind: 'system', systemId: 'daily', title: 'Daily job', systemInput: 'weekly' })).toContain('Schedule created');
+  const item = (await listSchedules()).find(s => s.systemId === 'daily')!;
+  expect(item.agentInput).toBe('weekly');
+  const patch = { action: 'update', id: item.id, kind: 'extension', extensionId: 'reports', commandId: 'export' } as const;
+  expect(await scheduleTool.invoke({ ...patch, extensionInput: '{' })).toContain('valid JSON');
+  expect(await scheduleTool.invoke({ ...patch, extensionInput: '{"day":2}' })).toContain('Schedule updated');
+  const updated = (await listSchedules()).find(s => s.id === item.id)!;
+  expect(updated.systemId).toBeUndefined();
+  const log = await queueScheduleRun(updated);
+  expect(log).toMatchObject({ extensionId: 'reports', commandId: 'export', status: 'completed', output: 'ready' });
+  await rerunScheduleLog(log);
+  expect(runCommand).toHaveBeenLastCalledWith(expect.anything(), 'export', { day: 2 });
+  runCommand.mockResolvedValueOnce({ success: false, error: 'Export failed' });
+  expect(await queueScheduleRun(updated)).toMatchObject({ status: 'failed', error: 'Export failed' });
+  expect(await scheduleTool.invoke({ action: 'create', time, title: 'No input', kind: 'extension',
+    extensionId: 'reports', commandId: 'export' })).toContain('Schedule created');
+});

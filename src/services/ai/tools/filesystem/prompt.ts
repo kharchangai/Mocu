@@ -10,6 +10,8 @@ FILE TOOLS RULES
 
 - Use absolute paths. Search inside PROJECT PATH unless the user specifies another location; never guess paths.
 - Know the file? read_file directly. Otherwise find_file: namePattern for filenames, contentPattern for exact text/JavaScript regex, or query (actual search goal) + short patterns for meaning. No sentences in regex fields.
+- UTF-8 only, max 2 MiB. Resume with returned offset/column. Never replace partial lines. Partial scans may miss files.
+- Serialize writes per file. On conflict, reread and recalculate.
 - Read the target region before editing. Use the displayed 1-based numbers, but never copy the "12 |" prefixes into code.
 - edit_file: replace = startLine..endLine inclusive; delete = text ""; insert before N = startLine N, endLine N-1. Example: {startLine: 8, endLine: 7, text: "new code"}.
 - Batch edits use the SAME original numbering and must not overlap. After any edit, old numbers may shift: use the returned AFTER numbers or read again before the next edit.

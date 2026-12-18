@@ -1,3 +1,4 @@
+import { isReasoningEffort } from "../../services/ai/reasoning";
 import {
   exists,
   mkdir,
@@ -147,6 +148,7 @@ async function readAgentFile(
           ? value.toolSelectionConfigured
           : undefined,
       extensions: readStringArray(value, ['extensions', 'Extensions']),
+      reasoningEffort: isReasoningEffort(value.reasoningEffort) ? value.reasoningEffort : null,
       llm: readNullableString(value, ['llm', 'model', 'LLM']),
       id: agentName.trim(),
       path,

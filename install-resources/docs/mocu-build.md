@@ -56,6 +56,28 @@ Drag empty canvas space with the left mouse button to pan. Scroll to zoom at the
 
 Select a saved execution in **Run history**, then select a card and open **Output** to inspect that execution. Workflow agents can call `inspect_build_run` for their own system. Project chat can use the same tool with a system ID and can use the Build tools to create, edit, run, and troubleshoot workflows.
 
+## Branches and return paths
+
+Use **Condition** in the library or **If / else** on the canvas. Drag a data output into a condition. Choose a test and an optional dotted field path on the card. For example, check whether `amount` is greater than `100`. Connect **Yes** to both a report and a notification, and **No** to a different step. The condition passes the original data. Multiple matching connections run independently. A join waits for its predecessors and receives only active inputs. Skipped steps do not contribute to final results.
+
+**Decision** is a separate card. Choose the mode on the card, enter a question and optionally select a dotted field path. It uses the Decision model and gateway key configured in Settings. Local Condition cards never call that model.
+
+- **Choice** selects one named option. Add and rename options on the card. Each option has its own output that can feed multiple steps.
+- **Score** uses levels ordered from lowest to highest, starting at zero. Mocu routes to the nearest level (halfway rounds up) and retains the exact score in the run history.
+- **Noul** compares the probability of Yes with a configurable threshold. Values at or above the threshold take Yes. The default is 50%.
+
+Each branch passes through the input. Enable **Include model result** to send an object containing `input`, `decision`, `branch` and `label`. Map `decision.score`, `decision.noul` or `decision.choice` as needed. Unlink a connected option before removing it. Unlink all outputs before switching between binary and multi-option modes.
+
+For `build_system`, set `kind` and `ref` to `decision` and supply a `decision` object such as `{"type":"choice","question":"Which team handles this?","options":[{"id":"sales","label":"Sales inquiries"},{"id":"help","label":"Technical support"}]}`. Set outgoing `branch` to the stable option ID for Choice and Score, or `yes` and `no` for Noul. Use `threshold` from 0 to 1 for Noul.
+
+Click a connected label to edit its mapping or unlink it. Each connection has its own row. To select several destinations dynamically, set **Only on route** on each connection. A source returning `{"routes":["report","archive"],"data":{"id":7}}` activates those two labels plus any unfiltered links. Use **From output** `data.id` and **To input** `recordId` to send `{"recordId":7}`. For tools with fixed outputs, connect separate condition cards to check different fields. Agents receive the available route names automatically.
+
+Use **Call ↩** on the caller and **Return ↩** on a dedicated target. The caller runs once, passes its output to each selected target, waits for the replies and runs again. Ordinary data links continue from the caller's final output. Map **Return output field** to **Return to caller input** for structured arguments. Multiple unnamed replies form an array in connection order. An agent receives its original task, initial output and replies. Other callers are invoked again with the mapped return data. Avoid repeating actions such as sending messages or creating records. Use a regular data link for one-way actions. Each return target accepts only one call link and no other data links. Use a nested system for multi-step work.
+
+Built-in tools accept JSON arguments. Select a command for grouped tools such as Filesystem. Use the sliders on the card for a template or fixed JSON. The purple **As tool** link makes a capability available to an agent on demand. Skills are instructions and use this link. **Space cards** separates overlapping cards vertically and fits the view.
+
+For `build_system`, use a node with `kind: "condition"`, `ref: "rule"`, and `rule: {"op":"greater","path":"amount","expected":"100"}`. Other operators are `truthy`, `exists`, `equals`, `contains` and `less`. Set `branch` to `yes` or `no` on outgoing flow edges. Named routing uses `route`. Call edges use `kind: "call"` and optional `outputPath`, `field`, `returnPath`, and `returnField`. Keep flow acyclic.
+
 ## Reuse a saved workflow
 
 Choose a saved workflow from the **Systems** category and drop it onto the canvas. A data connection runs that system as a step and passes its result downstream. A capability connection makes the linked system available to the receiving agent through `use_build_system`. Nested runs use the latest saved graph and appear in that system’s run history. Mocu rejects recursive calls.

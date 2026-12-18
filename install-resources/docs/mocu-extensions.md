@@ -88,7 +88,7 @@ Detailed developer documentation covering the architecture, manifest reference, 
 ## Related documents
 
 - [Mocu User Guide](mocu-user-guide.md) — app overview
-- [Mocu Chat, Slash Commands, Focus and Step-by-Step](mocu-chat-commands.md) — the `/extension` command
+- [Mocu Chat Commands](mocu-chat-commands.md)
 - [Mocu MCP Servers](mocu-mcp.md) — another way to add external tools
 - [Mocu Built-in Tools Reference](mocu-tools-reference.md) — how tools are invoked
 - [Mocu Extension Docs Map](mocu-extension-docs-map.md) — extension developer guides

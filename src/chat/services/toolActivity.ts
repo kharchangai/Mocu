@@ -43,6 +43,11 @@ export type AgentToolActivity = {
   id: string;
 
   tool: string;
+  agentName?: string;
+  ownerRunId?: string;
+  delegateName?: string;
+  startedAt?: number;
+  finishedAt?: number;
 
   /*
    * Defaults to 'tool' so every activity recorded before this field

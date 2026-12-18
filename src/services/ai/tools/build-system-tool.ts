@@ -1,3 +1,4 @@
+import { operators } from '../../../build/conditions';
 import { executeSystem } from '../../../build/system';
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
@@ -7,11 +8,17 @@ import { AGENT_TOOL_CATALOG } from '../../../chat/agent/agent-tool-catalog';
 
 const node = z.object({
   id: z.string().min(1).max(100),
-  kind: z.enum(['input', 'agent', 'extension', 'skill', 'tool', 'mcp', 'system']),
+  kind: z.enum(['input', 'agent', 'extension', 'skill', 'tool', 'mcp', 'system', 'condition', 'decision']),
   ref: z.string(),
   title: z.string().trim().min(1).max(150),
   x: z.number().finite(),
   y: z.number().finite(),
+  decision: z.object({
+    type: z.enum(['noul','choice','score']), question: z.string().trim().min(1), path: z.string().optional(),
+    threshold: z.number().min(0).max(1).optional(), includeResult: z.boolean().optional(),
+    options: z.array(z.object({id:z.string().trim().min(1),label:z.string().trim().min(1)})).min(2).optional(),
+  }).optional(),
+  rule: z.object({ op: z.enum(operators), path: z.string().optional(), expected: z.string().optional() }).optional(),
   command: z.string().optional(),
   input: z.string().optional(),
   canvasCapabilities: z.boolean().optional(),
@@ -35,7 +42,10 @@ export const buildSystemTool = tool(async (request, config) => {
     const system = available.find(({ id }) => id === request.id);
     if (!system) throw new Error('System ID was not found. Use list first.');
     validateGraph(system);
-    const value = await executeSystem(system, catalog, request.input ?? '', config?.signal ?? new AbortController().signal, () => {}, Array.isArray(config?.configurable?.workflowStack) ? config.configurable.workflowStack : []);
+    const report = config?.configurable?.reportBuildStep;
+    const value = await executeSystem(system, catalog, request.input ?? '', config?.signal ?? new AbortController().signal, (id, status) => {
+      if (typeof report === "function") report([system.name, system.nodes.find(node => node.id === id)?.title ?? id, status].join(" · "));
+    }, Array.isArray(config?.configurable?.workflowStack) ? config.configurable.workflowStack : []);
     return JSON.stringify({ id: system.id, name: system.name, output: value ?? null });
   }
   if (request.action === 'resources') return JSON.stringify({
@@ -53,7 +63,7 @@ export const buildSystemTool = tool(async (request, config) => {
   const saved = { ...graph, projectPath: '', id: request.id ?? crypto.randomUUID() };
   validateGraph(saved);
   for (const entry of saved.nodes) {
-    const valid = entry.kind === 'input'
+    const valid = entry.kind === 'decision' || entry.kind === 'condition' || entry.kind === 'input'
       || (entry.kind === 'system' && entry.ref !== saved.id && systems.some(({ id }) => id === entry.ref))
       || (entry.kind === 'agent' && catalog.agents.some(({ agentName }) => agentName === entry.ref))
       || (entry.kind === 'skill' && catalog.skills.some(({ name }) => name === entry.ref))
@@ -72,7 +82,7 @@ export const buildSystemTool = tool(async (request, config) => {
   return JSON.stringify({ saved: saved.id, name: saved.name });
 }, {
   name: 'build_system',
-  description: 'List visual Build systems, discover real resources, or save a complete graph on request. Use create_agent for an agent with real instructions. Use create_resource to scaffold a missing skill or extension in Mocu, then follow mocu-build and the resource development guide. Use flow edges for data between inputs, agents and extension commands. Use capability edges from skills, tools, extensions or child agents to agents. Use list before editing and keep the existing id. Use run with the saved id and optional input to execute a system requested by the user and obtain its output.',
+  description: 'List visual Build systems, discover real resources, or save a complete graph on request. Use create_agent for an agent with real instructions. Use create_resource to scaffold a missing skill or extension in Mocu, then follow mocu-build and the resource development guide. Flow supports inputs, agents, extensions, built-in tools, MCP, systems and condition nodes. Use rule.op and optional rule.path and rule.expected. Use separate decision nodes with decision.question and decision.type noul (yes/no), choice or score (ordered). For choice and score supply decision.options with unique id and label; use the option id as branch. Set branch yes/no on condition outputs. A route matches a name in output.routes. A call edge invokes a dedicated child and runs its caller again with the returned value. Use capability edges from skills, tools, extensions or child agents to agents. Use list before editing and keep the existing id. Use run with the saved id and optional input to execute a system requested by the user and obtain its output.',
   schema: z.object({
     action: z.enum(['list', 'resources', 'save', 'run', 'create_resource']),
     resource: z.object({ kind: z.enum(['skill', 'extension']), name: z.string().trim().min(1).max(100) }).optional(),
@@ -83,9 +93,11 @@ export const buildSystemTool = tool(async (request, config) => {
       projectPath: z.string().optional(),
       nodes: z.array(node).max(100),
       edges: z.array(z.object({
-        from: z.string(), to: z.string(), kind: z.enum(['flow', 'capability']),
+        from: z.string(), to: z.string(), kind: z.enum(['flow', 'capability', 'call']),
+        branch: z.string().trim().min(1).optional(), route: z.string().trim().min(1).optional(),
         field: z.string().trim().min(1).max(100).optional(),
         outputPath: z.string().trim().min(1).max(160).optional(),
+        returnPath: z.string().trim().min(1).optional(), returnField: z.string().trim().min(1).optional(),
         orderOnly: z.boolean().optional(),
       })).max(250),
     }).optional(),

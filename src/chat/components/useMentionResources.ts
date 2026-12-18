@@ -1,3 +1,4 @@
+import { chatSystems } from './chatSystems';
 import { useEffect, useState } from 'react';
 import { listAvailableSkills } from '../services/skillService';
 import { listAvailableAgents } from '../agent/agent-loader';
@@ -31,7 +32,9 @@ export function useMentionResources(): MentionResourceNames {
         return;
       }
 
-      setResourceNames({
+      let system: string[] = [];
+      try { system = chatSystems().map(item => item.name); } catch { /* Invalid local catalog */ }
+      setResourceNames({ system,
         skill: skills.map((skill) => skill.name),
         extension: extensions.map(
           (extension) => extension.manifest.name,

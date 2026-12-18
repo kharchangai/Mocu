@@ -38,3 +38,8 @@ it('locates and patches a distant command without interpreting replacement patte
 it('rejects ambiguous or stale replacements', () => {
   for (const find of ['abc','missing','']) expect(() => applyEdits('abc abc',[{find,replace:'x'}])).toThrow();
 });
+
+it('recognizes a thinking-only edit as an unsaved draft', () => {
+  const draft = {description:'', content:'Review', model:'gpt-6.2-sol'};
+  expect(changes(draft,{...draft,reasoningEffort:'high'}).fields).toEqual(['reasoningEffort']);
+});

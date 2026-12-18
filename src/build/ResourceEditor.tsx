@@ -1,3 +1,4 @@
+import { AgentThinking } from '../chat/components/agents/AgentThinking';
 import { useState, useEffect } from 'react';
 import { BaseDirectory, readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
 import { AGENT_TOOL_CATALOG } from '../chat/agent/agent-tool-catalog';
@@ -19,7 +20,7 @@ export function ResourceEditor({ node, catalog, models, busy, onChange, onUpdate
   const skill = catalog.skills.find(({ name }) => name === node.ref);
   const [definition, setDefinition] = useState<AgentDefinition | undefined>(agent && {
     agentName: agent.agentName, description: agent.description, mainInstruction: agent.mainInstruction,
-    llm: agent.llm, agents: agent.agents, skills: agent.skills, tools: agent.tools,
+    llm: agent.llm, reasoningEffort:agent.reasoningEffort, agents: agent.agents, skills: agent.skills, tools: agent.tools,
     extensions: agent.extensions, toolSelectionConfigured: agent.toolSelectionConfigured,
   });
   const [manifest, setManifest] = useState<ExtensionManifest | undefined>(extension?.manifest);
@@ -80,7 +81,8 @@ export function ResourceEditor({ node, catalog, models, busy, onChange, onUpdate
       {editorTab === 'main' ? <>
       <label>Description<textarea disabled={disabled} value={definition.description} onChange={(event) => setDefinition({ ...definition, description: event.target.value })} /></label>
       <label>System prompt<textarea rows={7} disabled={disabled} value={definition.mainInstruction} onChange={(event) => setDefinition({ ...definition, mainInstruction: event.target.value })} /></label>
-      <label>Model<input list="build-models" disabled={disabled} placeholder="Default model" value={definition.llm ?? ''} onChange={(event) => setDefinition({ ...definition, llm: event.target.value || null })} /></label>
+      <label>Model<input list="build-models" disabled={disabled} placeholder="Default model" value={definition.llm ?? ''} onChange={(event) => setDefinition({ ...definition, reasoningEffort:null, llm: event.target.value || null })} /></label>
+      <AgentThinking models={models} model={definition.llm} value={definition.reasoningEffort} disabled={disabled} onChange={reasoningEffort => setDefinition({...definition,reasoningEffort})}/>
       <datalist id="build-models">{models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}</datalist>
       </> : (['agents', 'skills', 'extensions', 'tools'] as const).map((field) => {
         const available = {

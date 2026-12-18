@@ -249,23 +249,20 @@ export async function listNotes(): Promise<StoredNote[]> {
 
   const notes: StoredNote[] = [];
 
-  for (const entry of entries) {
-    if (entry.isDirectory || !entry.name.endsWith(".md")) {
-      continue;
-    }
-
-    try {
-      const raw = await readTextFile(`${NOTES_DIRECTORY}/${entry.name}`, {
-        baseDir: BaseDirectory.AppData,
-      });
-
-      const parsed = parseNote(raw, entry.name);
-      if (parsed) {
-        notes.push(parsed);
+  const files = entries.filter(entry => !entry.isDirectory && entry.name.endsWith(".md"));
+  const batchSize = 6;
+  for (let i = 0; i < files.length; i += batchSize) {
+    const batch = await Promise.all(files.slice(i, i + batchSize).map(async entry => {
+      try {
+        const raw = await readTextFile(NOTES_DIRECTORY + "/" + entry.name, {
+          baseDir: BaseDirectory.AppData,
+        });
+        return parseNote(raw, entry.name);
+      } catch {
+        return null;
       }
-    } catch {
-      // Skip unreadable/corrupt notes instead of failing the whole listing.
-    }
+    }));
+    for (const note of batch) if (note) notes.push(note);
   }
 
   return notes.sort((a, b) =>

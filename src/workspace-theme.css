@@ -387,11 +387,7 @@
 .extension-apps-toolbar { border-color: var(--mocu-border); background: var(--mocu-surface); }
 
 /* Conversation */
-.chat-main,
-.chat-conversation-layout { background: var(--mocu-canvas); }
-
-.chat-conversation-layout { gap: 12px; padding-inline-end: 12px; }
-
+.chat-main { background: var(--mocu-canvas); }
 .chat-conversation-main { background: var(--mocu-surface); }
 
 .chat-header {
@@ -413,7 +409,6 @@
   .chat-sidebar:not(.chat-sidebar-collapsed) { flex-basis: 190px; width: 190px; }
   .project-landing-choice-grid { grid-template-columns: minmax(0, 1fr); gap: 9px; }
   .landing-choice { min-height: 88px; }
-  .chat-conversation-layout { gap: 8px; padding-inline-end: 8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -482,7 +477,7 @@
 .chat-box-empty .chat-box-empty-title { color: var(--mocu-text); font-weight: 700; }
 .chat-box-empty .chat-box-empty-description { color: var(--mocu-muted); }
 
-:is(.focus-panel, .step-workflow-panel, .tool-activity-feed) {
+.tool-activity-feed {
   border-color: var(--mocu-border);
   border-radius: var(--mocu-card-radius);
 }

@@ -159,7 +159,9 @@ export const editFileTool = tool(
         return `Error: File not found: ${filePath}`;
       }
 
-      const content = await readText(filePath);
+      const original = await readText(filePath, signal, true);
+      const bom = original.startsWith("\uFEFF") ? "\uFEFF" : "";
+      const content = original.slice(bom.length);
       const before = splitLines(content);
       const lineEnding = detectLineEnding(content);
 
@@ -176,7 +178,7 @@ export const editFileTool = tool(
         return `No changes needed: ${filePath}. The requested text already matches. Do not repeat this edit; verify or continue.`;
       }
       throwIfAborted(signal);
-      await writeText(filePath, updated);
+      await writeText(filePath, bom + updated, signal, original);
 
       throwIfAborted(signal);
 
@@ -187,11 +189,15 @@ export const editFileTool = tool(
         (a, b) => a.startLine - b.startLine || a.endLine - b.endLine,
       );
       let deltaBefore = 0;
-      const previews = ordered.map((edit) => {
+      const previews: string[] = [];
+      let budget = 12000;
+      for (const edit of ordered) {
         const preview = formatEditPreview(before, after, edit, deltaBefore);
         deltaBefore += editLineDelta(edit);
-        return preview;
-      });
+        previews.push(preview.slice(0,budget));
+        budget -= preview.length;
+        if (budget <= 0) { previews.push("[Preview truncated. Verify with read_file.]"); break; }
+      }
 
       return [
         `Edited file: ${filePath}`,

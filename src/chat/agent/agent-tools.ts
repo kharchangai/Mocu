@@ -1,3 +1,4 @@
+import { dispatchAgentToolActivity } from '../services/toolActivity';
 import { toolInvocationConfig } from '../../services/ai/agent/tool-duration';
 import { tool, type StructuredToolInterface } from '@langchain/core/tools';
 import type { BaseMessage } from '@langchain/core/messages';
@@ -5,7 +6,7 @@ import type { RunnableConfig } from '@langchain/core/runnables';
 import { z } from 'zod';
 
 import type { ToolExecutor } from '../../services/ai/agent/tool-executor';
-import { findAvailableAgent, type AvailableAgent } from './agent-loader';
+import { findAvailableAgent, listAvailableAgents, type AvailableAgent } from './agent-loader';
 import { runAgent } from './agent-runner';
 import { raceWithAbort, throwIfAborted } from '../../services/ai/agent/abort';
 
@@ -26,7 +27,7 @@ export type AgentToolSet = {
 };
 
 /**
- * Creates callable LangChain tools for the agents selected in ChatInput.
+ * Creates callable LangChain tools for selected agents or the available catalog when unpinned.
  * Agents are not started while loading this set. They run only after the
  * main agent emits the corresponding tool call.
  */
@@ -38,9 +39,12 @@ export async function loadAgentTools(
 ): Promise<AgentToolSet> {
   const requestedNames = uniqueStrings(selectedAgentNames);
 
-  if (requestedNames.length === 0) {
-    return emptyAgentToolSet();
-  }
+  const automatic = requestedNames.length === 0;
+  const catalog = automatic ? await listAvailableAgents().catch(error => {
+    console.warn("Could not load optional specialists", error);
+    return [];
+  }) : [];
+  if (automatic && !catalog.length) return emptyAgentToolSet();
 
   /*
    * The model picker belongs exclusively to the two main agents. A
@@ -58,8 +62,8 @@ export async function loadAgentTools(
   const usedNames = new Set<string>();
   const missingAgents: string[] = [];
 
-  for (const requestedName of requestedNames) {
-    const agent = await findAvailableAgent(requestedName);
+  for (const requestedName of automatic ? catalog.map(item => item.agentName) : requestedNames) {
+    const agent = automatic ? catalog.find(item => item.agentName === requestedName) : await findAvailableAgent(requestedName);
 
     if (!agent) {
       missingAgents.push(requestedName);
@@ -80,13 +84,19 @@ export async function loadAgentTools(
       const config = toolInvocationConfig(childAgentConfig, context);
       const signal = config.signal;
       throwIfAborted(signal);
+      const ownerRunId = typeof context?.toolCallId === 'string' ? context.toolCallId : undefined;
+      if (ownerRunId && typeof context?.chatId === 'string') {
+        dispatchAgentToolActivity({ id: ownerRunId, chatId: context.chatId, tool: toolName,
+          delegateName: agent.agentName, startedAt: Date.now(), status: 'running' });
+      }
       const result = await raceWithAbort(
         runAgent({
           agent,
           userMessage: request,
+          ownerRunId,
           projectPath,
           config,
-          sourceMessage,
+          sourceMessage: automatic ? undefined : sourceMessage,
         }),
         signal,
       );
@@ -131,7 +141,7 @@ export async function loadAgentTools(
         });
       }
     },
-    prompt: buildAgentToolsPrompt(entries),
+    prompt: automatic ? "Specialists are optional. Delegate useful independent subtasks within the user request only. Attachments are not forwarded automatically." : buildAgentToolsPrompt(entries),
   };
 }
 

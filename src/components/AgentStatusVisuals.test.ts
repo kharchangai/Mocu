@@ -28,23 +28,7 @@ const AVATAR_TOOLS = [
   'list_notes',
 ];
 
-// Planning / workflow / focus tools.
-const PLANNING_TOOLS = [
-  'update_plan',
-  'move_to_next_step',
-  'finish_workflow',
-  'read_step_logs',
-  'read_log_entry',
-  'read_step_memory',
-  'read_focus_section_memory',
-  'read_focus_section_history',
-  'read_focus_history_entry',
-  'record_focus_milestone',
-  'next_focus_section',
-  'end_focus',
-];
-
-const ALL_TOOLS = [...AVATAR_TOOLS, ...PLANNING_TOOLS];
+const ALL_TOOLS = AVATAR_TOOLS;
 
 describe('every avatar tool has its own icon', () => {
   it('registers an icon for every tool', () => {

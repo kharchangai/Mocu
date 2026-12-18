@@ -1,7 +1,12 @@
 import type { System } from './system';
 
 export type BuildRunStep = {
-  status: 'running' | 'done' | 'error' | 'blocked' | 'cancelled';
+  status: 'running' | 'done' | 'error' | 'skipped' | 'blocked' | 'cancelled';
+  branch?: string;
+  branchLabel?: string;
+  decision?: string;
+  beforeCall?: string;
+  returned?: string;
   input?: string;
   output?: string;
   error?: string;
