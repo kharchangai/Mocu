@@ -16,11 +16,12 @@ const toolEntries = (nodes: GraphNode[]) => nodes
   .map((node) => ({ toolCallId: getToolCallId(node), name: getToolName(node), args: getToolArgs(node) }));
 
 /** Search the global graph store and expose only compact identifiers for prior runs. */
-export const searchRunGraphHints = async (_projectPath: string | undefined, query: string): Promise<string> => {
+export const searchRunGraphHints = async (_projectPath: string | undefined, query: string, signal?: AbortSignal): Promise<string> => {
   try {
-    const result = await runProjectMemoryExclusive(() =>
-      searchRunGraphs(undefined, query, { limit: MAX_HINT_RUNS }),
-    );
+    const result = await runProjectMemoryExclusive(async () => {
+      if (signal?.aborted) return {matches: []};
+      return searchRunGraphs(undefined, query, { limit: MAX_HINT_RUNS });
+    });
     if (!result.matches.length) return "";
     const matches = result.matches.map((match) => ({
       runId: match.runId,

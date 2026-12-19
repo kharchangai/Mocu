@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
-  Activity,
+  Activity, Zap,
   GitBranch,
   AlertTriangle,
   Box,
@@ -30,6 +30,7 @@ export type ChatSidebarItemId =
   | 'chats'
   | 'projects'
   | 'skills'
+  | 'triggers'
   | 'schedule'
   | 'docs'
   | 'notes'
@@ -885,6 +886,7 @@ export function ChatSidebar({
           ) : null}
         </div>
 
+        <NavButton label="Triggers" active={activeItem==='triggers'} onClick={()=>onSelect('triggers')} icon={<Zap size={16}/>}/>
         <NavButton
           label="Schedule"
           active={activeItem === 'schedule'}

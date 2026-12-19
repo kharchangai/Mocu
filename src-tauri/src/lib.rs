@@ -7,6 +7,8 @@ use tauri::{
 };
 
 // Module for the previous Mocu commands
+mod trigger_files;
+mod trigger_webhook;
 mod chatgpt_account;
 mod commands;
 
@@ -141,6 +143,8 @@ pub fn run() {
         .manage(McpStdioHost::default())
         // Register all Tauri commands
         .invoke_handler(tauri::generate_handler![
+            trigger_files::trigger_files,
+            trigger_webhook::trigger_webhook,
             chatgpt_account::chatgpt_status,
             chatgpt_account::chatgpt_sign_in,
             chatgpt_account::chatgpt_sign_out,

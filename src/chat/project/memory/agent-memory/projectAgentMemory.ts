@@ -1,3 +1,4 @@
+import {emitEvent} from '../../../../triggers/events';
 import { join } from "@tauri-apps/api/path";
 import { exists, mkdir, readDir, readTextFile, remove, writeTextFile } from "@tauri-apps/plugin-fs";
 import { Bm25Index } from "../../../docs/bm25";
@@ -25,6 +26,7 @@ export type ProjectAgentMemoryInput = {
 export async function saveProjectAgentMemory(
   projectPath: string,
   input: ProjectAgentMemoryInput,
+  chain:string[]=[],
 ): Promise<ProjectAgentMemory> {
   const normalizedPath = normalizeProjectPath(projectPath);
   const content = validateContent(input.content);
@@ -37,6 +39,7 @@ export async function saveProjectAgentMemory(
   const now = new Date().toISOString();
   const memory: ProjectAgentMemory = { id, title, content, tags, createdAt: now, updatedAt: now };
   await writeTextFile(await getMemoryFilePath(normalizedPath, id), JSON.stringify(memory, null, 2));
+  emitEvent('memory.updated',memory.content,{origin:id,path:normalizedPath,chain});
   return memory;
 }
 
@@ -73,6 +76,7 @@ export async function updateProjectAgentMemory(
     updatedAt: new Date().toISOString(),
   };
   await writeTextFile(await getMemoryFilePath(normalizedPath, safeId), JSON.stringify(updated, null, 2));
+  emitEvent('memory.updated',updated.content,{origin:safeId,path:normalizedPath});
   return updated;
 }
 
@@ -112,7 +116,7 @@ export async function listProjectAgentMemories(projectPath: string): Promise<Pro
 export async function retrieveProjectAgentMemories(
   userMessage: string,
   projectPath: string,
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<ProjectAgentMemory[]> {
   if (!userMessage.trim()) return [];
   throwIfAborted(options.signal);
@@ -158,6 +162,7 @@ export async function retrieveProjectAgentMemories(
       },
       questions,
       signal: options.signal,
+      timeoutMs: options.timeoutMs,
     }) as { answers?: Record<string, { noul?: unknown; probabilities?: Record<string, unknown>; value?: unknown; answer?: unknown }> };
     throwIfAborted(options.signal);
     const answers = response?.answers;

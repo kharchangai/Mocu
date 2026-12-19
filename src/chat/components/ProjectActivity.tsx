@@ -1,3 +1,5 @@
+import { ProjectTasks } from './ProjectTasks';
+import type { Task } from '../../services/ai/project-tasks';
 import { useState } from 'react';
 import { Bot, Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, Minus, Users, X } from 'lucide-react';
 import type { AgentToolActivity as Entry } from '../services/toolActivity';
@@ -72,20 +74,22 @@ function Run({ item, logs, expanded, toggle, parent }: {
   </article>;
 }
 
-export function ActivityPanel({ activities, close, latest, selected, select }: {
-  activities: Entry[]; close: () => void; latest?: () => void; selected?: string; select: (id?: string) => void;
+export function ActivityPanel({ tasks, activities, close, latest, selected, select }: {
+  tasks?: Task[]; activities: Entry[]; close: () => void; latest?: () => void; selected?: string; select: (id?: string) => void;
 }) {
   const { delegates, logs } = splitActivity(activities);
   const active = delegates.filter(item => item.status === 'running').length;
   const [runningOnly, setRunningOnly] = useState(false);
   return <aside className="pa-panel" aria-label="Delegated agents" dir="ltr">
-    <header><Users size={17}/><strong>Agents</strong><small>{active} active</small>
+    <header><Users size={17}/><strong>Tasks</strong><small>{active + (tasks?.reduce((n,t)=>n+t.jobs.filter(j=>j.status==="running").length+Number(!!t.reporting),0) || 0)} active</small>
       <button type="button" onClick={close} aria-label="Close agents"><X size={17}/></button>
     </header>
     {latest && <button className="team-latest" type="button" onClick={latest}>Return to latest agents →</button>}
     {delegates.length > 1 && <nav>{['All', 'Running'].map((name,i) =>
       <button type="button" key={name} aria-pressed={runningOnly === !!i} onClick={() => { setRunningOnly(!!i); if (i) select(undefined); }}>{name} {i ? active : delegates.length}</button>)}</nav>}
     <div className="team-list">
+      <ProjectTasks items={tasks ?? []}/>
+      {!!tasks?.length && !!delegates.length && <strong>Chat agents</strong>}
       {runningOnly && !active && !selected && <p>No agents running</p>}
       {delegates.filter(item => !runningOnly || item.status === 'running' || item.id === selected).map(item =>
         <Run key={item.id} item={item} logs={logs.get(item.id) ?? []} expanded={item.id === selected}

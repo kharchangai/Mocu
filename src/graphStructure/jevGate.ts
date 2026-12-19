@@ -1,11 +1,12 @@
 import { getJevDecision } from "../services/ai/tools/decision/Jev_model";
 
 /** Decide whether a user request is substantive enough to keep as a reusable run graph. */
-export async function shouldRouteToGraphSystem(userMessage: string): Promise<boolean> {
+export async function shouldRouteToGraphSystem(userMessage: string, signal?: AbortSignal): Promise<boolean> {
   const message = userMessage.trim();
   if (!message) return false;
 
   const result: unknown = await getJevDecision({
+    signal,
     state: { userMessage: message },
     questions: {
       useGraphSystem: {

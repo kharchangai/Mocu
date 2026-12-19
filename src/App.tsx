@@ -1,3 +1,4 @@
+import {startEngine} from './triggers/engine';
 // src/App.tsx
 import { useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
@@ -520,7 +521,9 @@ function App() {
       return;
     }
 
-    return startScheduler();
+    const stop=startEngine();
+    const schedule=startScheduler();
+    return ()=>{stop();schedule()};
   }, [isChatWindow]);
 
   /* The avatar webview receives reminder events and speaks them. */

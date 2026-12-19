@@ -1,3 +1,6 @@
+import {TriggerEditor} from '../triggers/Triggers';
+import {fresh,type Rule as TriggerRule} from '../triggers/types';
+import {rules} from '../triggers/store';
 import { initialDecision } from './decision';
 import { SystemsHome } from './SystemsHome';
 import { createSchedule } from '../schedule/storage';
@@ -31,6 +34,12 @@ type RunStatus = Record<string, { state: string; value?: unknown }>;
 const resourceKey = ({ kind, ref, command }: Resource) => JSON.stringify([kind, ref, command]);
 
 export function BuildPage() {
+  const [trigger,setTrigger]=useState<TriggerRule>();
+  async function configureInput(target:Node){
+    if(!system)return;
+    const existing=(await rules()).find(r=>r.node===target.id&&r.target===system.id);
+    setTrigger(existing??{...fresh(),name:system.name+' trigger',mode:'shadow',action:'system',target:system.id,node:target.id});
+  }
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [systems, setSystems] = useState<System[]>([]);
   const [scheduleTarget, setScheduleTarget] = useState<System>();
@@ -79,6 +88,7 @@ export function BuildPage() {
     ...systems.filter(({ id }) => id !== selected).map(({ id, name }) => ({ kind: 'system' as const, ref: id, title: name })),
     { kind: 'condition', ref: 'rule', title: 'Condition', description: 'If / else · split data across paths' },
     { kind: 'decision', ref: 'decision', title: 'Decision', description: 'AI · Choice, Score or Noul' },
+    { kind: 'input', ref: 'trigger', title: 'Trigger', description: 'Start on a chat, file or extension event' },
     { kind: 'input', ref: '', title: 'Workflow input', description: 'Starting value for a run' },
     ...catalog.agents.map((agent) => ({ kind: 'agent' as const, ref: agent.agentName, title: agent.agentName, description: agent.description })),
     ...catalog.skills.map((skill) => ({ kind: 'skill' as const, ref: skill.name, title: skill.name, description: skill.description })),
@@ -132,6 +142,7 @@ export function BuildPage() {
     if (update((item) => ({ ...item, nodes: [...item.nodes, created] }))) {
       if (!position) { setNodeId(created.id); setShowRuns(false); }
       setTab('wiring');
+      if(created.kind==='input'&&created.ref==='trigger')void configureInput(created);
       return created;
     }
   }
@@ -227,6 +238,7 @@ export function BuildPage() {
   }
 
   async function revise(target: Node, source = catalog) {
+    if(target.kind==='input'&&target.ref==='trigger')return configureInput(target);
     if (target.kind !== 'agent' && target.kind !== 'extension' && target.kind !== 'skill') return;
     setOpeningEditor(true); setError('');
     try {
@@ -256,6 +268,7 @@ export function BuildPage() {
   }
 
   return <section className={ghost ? 'build-page is-dragging' : 'build-page'}>
+    {trigger&&<TriggerEditor initial={trigger} close={saved=>{setTrigger(undefined);if(saved?.node)updateNode(saved.node,{title:saved.name})}}/>}
     {ghost && <div className="build-ghost" style={{ left: ghost.x + 12, top: ghost.y + 12 }}>{ghost.title}</div>}
     <header className="build-heading"><GitBranch size={25} /><div><h1>Build</h1></div>
       {system && !workshop && <div className="build-breadcrumb">
@@ -386,7 +399,7 @@ export function BuildPage() {
             <button disabled={running} onClick={() => add(resources.find(r => r.kind === 'condition')!)}><GitBranch size={13}/> If / else</button>
             <button disabled={running} onClick={() => add(resources.find(r => r.kind === 'decision')!)}><Sparkles size={13}/> Decision</button>
             <small>Click a connected label to map data or unlink</small></div>
-          <BuildCanvas onArrange={nodes => update(item => ({ ...item, nodes }))} catalog={catalog} onChange={updateNode} onLink={changeLink} key={system.id} system={system} selected={nodeId} status={history} busy={running} onSelect={(id) => { setShowRuns(false); setNodeId(id); setTab('wiring'); }} onMove={updateNode} onConnect={connect} onEdit={revise} onRemove={removeNode} />
+          <BuildCanvas onArrange={nodes => update(item => ({ ...item, nodes }))} catalog={catalog} onChange={updateNode} onLink={changeLink} key={system.id} system={system} selected={nodeId} status={history} recordedOutputs={recordedRun?.steps} busy={running} onSelect={(id) => { setShowRuns(false); setNodeId(id); setTab('wiring'); }} onMove={updateNode} onConnect={connect} onEdit={revise} onRemove={removeNode} />
         </div>
         <aside className="build-panel build-inspector">
           <div className="build-row build-panel-title">

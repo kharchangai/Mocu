@@ -1,3 +1,4 @@
+import { emitEvent } from '../triggers/events';
 import { runScheduledCommand } from './extension';
 import { emit } from '@tauri-apps/api/event';
 import { loadSystems, validateGraph } from '../build/storage';
@@ -292,6 +293,7 @@ async function executeTask(item: ScheduleItem, trigger: 'scheduled' | 'manual', 
   });
 
   // Use the same activity scope the agent runner uses for chat conversations.
+  if(trigger==='scheduled') emitEvent('schedule.fired',item.title,{origin:item.id,id:'schedule:'+log.id,data:{title:item.title,input}});
   const activityScope = `schedule:${log.id}`;
   let logWriteQueue = Promise.resolve();
   const onToolActivity = (event: Event): void => {

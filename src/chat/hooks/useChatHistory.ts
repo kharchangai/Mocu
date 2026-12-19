@@ -1,3 +1,8 @@
+import { projectChats } from '../../triggers/sources';
+import { emitEvent } from '../../triggers/events';
+import { subscribeTasks, readTasks, publish, syncDiscussion } from '../../services/ai/project-tasks';
+import { isChatRunActive, subscribeToChatRuns } from '../services/chatRuns';
+import { notifyChatRun } from '../services/chatRunNotices';
 import {
   useCallback,
   useEffect,
@@ -98,6 +103,10 @@ export function useChatHistory() {
   const activeChatIdRef = useRef<string | null>(activeChatId);
   const chatsRef = useRef(chats);
   chatsRef.current = chats;
+  useEffect(()=>{
+    projectChats.clear();
+    for(const c of chats)if(c.projectPath)projectChats.set(c.id,c.projectPath);
+  },[chats]);
 
   const setActiveChat = useCallback((chatId: string | null) => {
     activeChatIdRef.current = chatId;
@@ -231,6 +240,7 @@ export function useChatHistory() {
         updatedAt: now,
       };
 
+      if (isProjectChat) emitEvent('chat.message.user',message.content,{id:message.id,path:normalizedProjectPath,chat:chatId});
       chatsRef.current = [newChat, ...chatsRef.current];
       setChats((currentChats) => [newChat, ...currentChats]);
       if (activate) setActiveChat(chatId);
@@ -257,6 +267,7 @@ export function useChatHistory() {
       generatedAudio: ChatMessage['generatedAudio'] = [],
       generatedVideos: ChatMessage['generatedVideos'] = [],
       postResponseWarnings: ChatMessage['postResponseWarnings'] = [],
+      generatedByTrigger = false,
     ): ChatMessage => {
       const normalizedContent = content.trim();
 
@@ -315,6 +326,17 @@ export function useChatHistory() {
         );
       });
 
+      const owner=chatsRef.current.find(c=>c.id===chatId);
+      const path=owner?.projectPath?.trim();
+      if(path && !generatedByTrigger){
+        const chat={path,chat:chatId};
+        emitEvent(role==='user'?'chat.message.user':'chat.message.assistant',message.content,{...chat,id:message.id});
+        if(role==='assistant'){
+          const user=owner?.messages.slice().reverse().find(m=>m.role==='user');
+          if(user)emitEvent('chat.turn.completed','User: '+user.content+'\nAssistant: '+message.content,
+            {...chat,id:'turn:'+message.id,data:{user:user.content,assistant:message.content}});
+        }
+      }
       return message;
     },
     [],
@@ -617,6 +639,37 @@ export function useChatHistory() {
     },
     [],
   );
+
+  useEffect(() => {
+    function deliver() {
+      let changed = false;
+      for (const t of readTasks()) {
+        const owner = chats.find(c => c.id === t.chat && c.projectPath?.trim() === t.path);
+        if (!owner) continue;
+        const busy = isChatRunActive(t.chat);
+        syncDiscussion(t, owner.messages, busy);
+        if (busy) continue;
+        for (const report of t.reports) {
+          if (report.delivered) continue;
+          report.delivered = true;
+          addMessage(t.chat, 'assistant', '**' + t.title + '**\n\n' + report.text,[],[],[],[],[],!!t.trigger);
+          notifyChatRun(t.chat,'completed',t.title);
+          changed = true;
+        }
+        if (!t.trigger && !t.notified && !t.cancelled && !t.jobs.some(j => j.status === 'running')) {
+          const failed = t.jobs.some(j => j.status !== 'done');
+          if (failed || t.policy === 'none') notifyChatRun(t.chat, failed ? 'error' : 'completed', t.title);
+          t.notified = true;
+          changed = true;
+        }
+      }
+      if (changed) publish();
+    }
+    const unsubscribe = subscribeTasks(deliver);
+    const runs = subscribeToChatRuns(deliver);
+    deliver();
+    return () => { unsubscribe(); runs(); };
+  },[chats,addMessage]);
 
   const appendMessage = useCallback(
     (

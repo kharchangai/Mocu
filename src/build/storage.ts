@@ -20,7 +20,12 @@ export function loadSystems(): System[] {
 }
 
 export function storeSystems(systems: System[]) {
+  const before=loadSystems();
   localStorage.setItem(storageKey, JSON.stringify(systems));
+  const removed=before.flatMap(s=>s.nodes.filter(n=>n.kind==='input'&&n.ref==='trigger'&&!systems.some(next=>next.id===s.id&&next.nodes.some(x=>x.id===n.id&&x.ref==='trigger'))).map(n=>({id:s.id,node:n.id})));
+  if(removed.length)void import('../triggers/store').then(async({rules,removeRule})=>{
+    for(const rule of await rules())if(removed.some(x=>x.id===rule.target&&x.node===rule.node))await removeRule(rule.id);
+  }).catch(console.error);
 }
 
 export function validateGraph(graph: System): void {

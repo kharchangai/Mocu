@@ -1,4 +1,5 @@
 import { cardPorts, type Socket } from './ports';
+import { outputPaths, upstreamNodes } from './input-template';
 import { CardControls, LinkEditor } from './CardControls';
 import { GitBranch, Sparkles } from 'lucide-react';
 import { dragged, snapTarget } from './canvas-pointer';
@@ -37,11 +38,12 @@ const curve = (x: number, y: number, tx: number, ty: number) => {
   return `M${x},${y} C${x + offset},${y} ${tx - offset},${ty} ${tx},${ty}`;
 };
 
-export function BuildCanvas({ catalog, onChange, onLink, onArrange, system, selected, status, busy, onSelect, onMove, onConnect, onEdit, onRemove }: {
+export function BuildCanvas({ catalog, onChange, onLink, onArrange, system, selected, status, recordedOutputs, busy, onSelect, onMove, onConnect, onEdit, onRemove }: {
   catalog: Catalog; onChange: (id: string, patch: Partial<Node>) => void;
   onArrange: (nodes: Node[]) => void;
   onLink: (edge: Edge, replacement?: Edge) => void;
-  system: System; selected: string; status: Record<string, { state: string }>; busy: boolean;
+  system: System; selected: string; status: Record<string, { state: string; value?: unknown }>; busy: boolean;
+  recordedOutputs?: Record<string, { output?: string }>;
   onSelect: (id: string) => void; onMove: (id: string, position: Point) => void; onConnect: (edge: Edge) => void;
   onRemove: (node: Node) => void;
   onEdit: (node: Node) => void;
@@ -291,9 +293,10 @@ export function BuildCanvas({ catalog, onChange, onLink, onArrange, system, sele
               origin.current = null; setMoving(undefined);
             }}
             onLostPointerCapture={() => { origin.current = null; setMoving(undefined); }}>
-            <Icon size={19} /><span><small>{label}{status[node.id] ? ` · ${status[node.id].state}` : ''}</small>
+            <Icon size={19} /><span><small>{node.kind==='input'&&node.ref==='trigger'?'Trigger':label}{status[node.id] ? ` · ${status[node.id].state}` : ''}</small>
               <strong>{node.title}</strong><small>{node.command || (flowIn ? `${count} data inputs` : capabilityOut ? 'Agent capability' : 'Run value')}</small></span>
           </button>
+          {node.kind==='input'&&node.ref==='trigger'&&<button className="build-edit-card" disabled={busy} onClick={()=>onEdit(node)}>Configure</button>}
           {['agent', 'skill', 'extension'].includes(node.kind) && <button className="build-edit-card" disabled={busy} onClick={() => onEdit(node)}>Edit in chat</button>}
           <button className="build-remove-card" disabled={busy} title="Remove from canvas" aria-label={`Remove ${node.title} from canvas`} onClick={() => onRemove(node)}><Trash2 size={13} /></button>
           {node.kind !== 'skill' && <button className="build-args" title="Edit name and input on canvas" aria-label={'Edit input for ' + node.title}
@@ -301,7 +304,22 @@ export function BuildCanvas({ catalog, onChange, onLink, onArrange, system, sele
           {inputId === node.id && !busy && <section className="build-link-pop">
             <label>Card name<input value={node.title} onChange={event => onChange(node.id, {title:event.target.value})}/></label>
             <label>Input template<textarea rows={5} value={node.input ?? ''} placeholder="Use {{input}} for incoming data" onChange={event => onChange(node.id, {input:event.target.value})}/></label>
-            <small>Leave blank to pass data through. Use JSON for structured arguments.</small>
+            <label>Insert data reference
+              <select value="" onChange={event => {
+                if (event.target.value) onChange(node.id, {input: (node.input ?? '') + event.target.value});
+              }}>
+                <option value="">Choose a source…</option>
+                <option value="{{input}}">Incoming data</option>
+                <option value="{{request}}">Original workflow input</option>
+                {upstreamNodes(system, node.id).map(source =>
+                  <optgroup key={source.id} label={source.title}>
+                    <option value={'{{steps.' + source.id + '}}'}>Entire output</option>
+                    {outputPaths(status[source.id]?.value ?? recordedOutputs?.[source.id]?.output).map(path =>
+                      <option key={path} value={'{{steps.' + source.id + '.' + path + '}}'}>{path}</option>)}
+                  </optgroup>)}
+              </select>
+            </label>
+            <small>Use a field path after the step ID to select part of its output. Leave blank to pass incoming data through.</small>
             <div><button onClick={() => setInputId('')}>Done</button></div>
           </section>}
           <CardControls edges={system.edges} node={node} catalog={catalog} busy={busy} change={patch => onChange(node.id, patch)}/>

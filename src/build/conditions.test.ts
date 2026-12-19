@@ -5,10 +5,10 @@ import { cardPorts } from './ports';
 import { decide as runDecision, initialDecision } from './decision';
 import { loadSystems } from './storage';
 
-const { run, decide, builtin } = vi.hoisted(() => ({ run: vi.fn(), decide: vi.fn(), builtin: vi.fn() }));
+const { run, decide, builtin, agentRun } = vi.hoisted(() => ({ run: vi.fn(), decide: vi.fn(), builtin: vi.fn(), agentRun: vi.fn() }));
 vi.mock('../extensions/services/extension-service', () => ({ executeExtensionCommand: run }));
 vi.mock('../services/ai/tools/decision/Jev_model', () => ({ getJevDecision: decide }));
-vi.mock('../chat/agent/agent-runner', () => ({ buildBuiltinTools: () => ({ notes: [{ name: 'read_note', invoke: builtin }] }) }));
+vi.mock('../chat/agent/agent-runner', () => ({ runAgent: agentRun, buildBuiltinTools: () => ({ notes: [{ name: 'read_note', invoke: builtin }] }) }));
 const signal = new AbortController().signal;
 const node = (id: string, kind: Node['kind'] = 'extension'): Node =>
   ({ id, title: id, kind, ref: 'ext', command: id, x: 0, y: 0 });
@@ -22,6 +22,33 @@ beforeEach(() => {
 });
 
 describe('Build routing', () => {
+  it.each(['yes', 'no'])('passes the original request to the selected agent on %s', async branch => {
+    const request = 'سلام، امروز حالت چطوره؟';
+    const decision: Node = { ...node('d', 'decision'), decision: {
+      type: 'choice', question: 'Friendly?', options: [{id:'yes',label:'Yes'}, {id:'no',label:'No'}],
+    }};
+    const yes = {...node('yes','agent'), ref:'Friendly'};
+    const no = {...node('no','agent'), ref:'Other'};
+    const agents = [yes, no].map(n => ({agentName:n.ref, agents:[], skills:[], extensions:[], tools:[], toolSelectionConfigured:true}));
+    const system = graph([start,decision,yes,no], [
+      {...flow(start,decision), field:'request'}, flow(decision,yes,'yes'), flow(decision,no,'no'),
+    ]);
+    decide.mockResolvedValueOnce({answers:{route:{choice:branch}}});
+    agentRun.mockReset().mockResolvedValue('response');
+    await expect(executeSystem(system, {...catalog, agents} as unknown as Catalog, request, signal, vi.fn())).resolves.toBe('response');
+    expect(agentRun).toHaveBeenCalledTimes(1);
+    expect(agentRun.mock.calls[0][0].agent.agentName).toBe(branch === 'yes' ? 'Friendly' : 'Other');
+    expect(JSON.parse(agentRun.mock.calls[0][0].userMessage)).toEqual({request});
+  });
+  it('lets a downstream extension retrieve an earlier output or the original input', async () => {
+    const last = {...join, input:'{{steps.first.data}}'};
+    const system = graph([start,first,second,last],[flow(start,first),flow(first,second),flow(second,last)]);
+    await executeSystem(system,catalog,'original',signal,vi.fn());
+    expect(run.mock.calls[2][2]).toBe('original');
+    last.input = '{{request}}';
+    await executeSystem(system,catalog,'new request',signal,vi.fn());
+    expect(run.mock.calls[5][2]).toBe('new request');
+  });
   it.each([2, 20])('executes only matching branches, joins active inputs at %i', async amount => {
     const system = graph([start,gate,first,second,other,join], [
       flow(start,gate),flow(gate,first,'yes'),flow(gate,second,'yes'),flow(gate,other,'no'),
@@ -102,4 +129,13 @@ describe('Build routing', () => {
       expect(restored.edges).toEqual(legacy.edges);
     } finally { vi.unstubAllGlobals(); }
   });
+});
+
+it('starts only the matching trigger path and preserves the event payload',async()=>{
+  const a={...node('a','input'),ref:'trigger'},b={...node('b','input'),ref:'trigger'};
+  const system=graph([a,b,first,second],[flow(a,first),flow(b,second)]);
+  const data={path:'notes.md'};
+  await executeSystem(system,catalog,data,signal,vi.fn(),[],a.id);
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(run.mock.calls[0].slice(1,3)).toEqual(['first',data]);
 });

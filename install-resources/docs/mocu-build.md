@@ -58,6 +58,8 @@ Select a saved execution in **Run history**, then select a card and open **Outpu
 
 ## Branches and return paths
 
+The original chat request is used as the workflow input when the chat agent runs a system without supplying a separate input. Use the card's input editor to select incoming data, the original workflow input (`{{request}}`), or an earlier connected step's output (`{{steps.NODE_ID}}`). After a run, the source menu also lists known output fields, which can be referenced as `{{steps.NODE_ID.field.path}}`. Connect an earlier step upstream, using a wait-only link when needed, to make its result available before reading it.
+
 Use **Condition** in the library or **If / else** on the canvas. Drag a data output into a condition. Choose a test and an optional dotted field path on the card. For example, check whether `amount` is greater than `100`. Connect **Yes** to both a report and a notification, and **No** to a different step. The condition passes the original data. Multiple matching connections run independently. A join waits for its predecessors and receives only active inputs. Skipped steps do not contribute to final results.
 
 **Decision** is a separate card. Choose the mode on the card, enter a question and optionally select a dotted field path. It uses the Decision model and gateway key configured in Settings. Local Condition cards never call that model.

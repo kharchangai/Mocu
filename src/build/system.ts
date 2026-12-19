@@ -1,4 +1,6 @@
+import { emitEvent } from '../triggers/events';
 import { checkBranch, decide, validateDecision, type Decision } from './decision';
+import { renderInputTemplate, upstreamNodes } from './input-template';
 import { evaluate, routeMatches, type Rule } from './conditions';
 import { diagnosticText, saveBuildRun, type BuildRun } from './run-history';
 import type { AgentToolActivity } from '../chat/services/toolActivity';
@@ -114,7 +116,7 @@ export function validateExecution(system: System, catalog: Catalog): Node[] {
 export async function executeSystem(
   system: System, catalog: Catalog, input: unknown, signal: AbortSignal,
   onNode: (id: string, state: 'running' | 'done' | 'error' | 'skipped', value?: unknown) => void,
-  ancestors: string[] = [],
+  ancestors: string[] = [], triggerNode?:string, chain:string[]=[],
 ): Promise<unknown> {
   if (ancestors.includes(system.id)) throw new Error(`Circular workflow call to “${system.name}”.`);
   if (ancestors.length >= 12) throw new Error('The workflow nesting limit was reached.');
@@ -148,6 +150,7 @@ export async function executeSystem(
   } finally {
     if (typeof window !== 'undefined') window.removeEventListener('mocu_tool_activity', listener);
     saveBuildRun(trace);
+    if(trace.status!=='cancelled') emitEvent(trace.status==='completed'?'system.completed':'system.failed',trace.output||trace.error||system.name,{id:trace.id,origin:system.id,path:system.projectPath,chain});
   }
 
   async function runGraph() {
@@ -180,17 +183,17 @@ export async function executeSystem(
       const active = incoming.filter(edge => results.has(edge.from) &&
         routeMatches(edge, results.get(edge.from), trace.steps[edge.from]?.branch));
       const calls = system.edges.filter(edge => edge.kind === 'call' && edge.from === node.id);
-      if (incoming.length && !active.length) {
+      if ((triggerNode && node.kind==='input' && node.ref==='trigger' && node.id!==triggerNode) || (incoming.length && !active.length)) {
         skip(node.id);
         for (const edge of calls) skip(edge.to);
         return;
       }
       onNode(node.id, 'running');
       try {
-        let value = resolveNodeInput(node, active, results, node.kind === 'input' && (typeof input !== 'string' || input.trim()) ? input : undefined);
+        const runInput = (node.kind === 'input' || incoming.length === 0) && (typeof input !== 'string' || input.trim()) ? input : undefined;
+        let value = resolveNodeInput(node, active, results, runInput);
         if (node.input?.trim()) {
-          const rendered = node.input.replace(/{{input}}/g, () => typeof value === 'string' ? value : JSON.stringify(value) ?? '');
-          try { value = JSON.parse(rendered); } catch { value = rendered; }
+          value = renderInputTemplate(node.input, value, input, results, new Set(upstreamNodes(system, node.id).map(n => n.id)));
         }
         step.input = diagnosticText(value);
         const original = value;
@@ -208,8 +211,8 @@ export async function executeSystem(
             try {
               let args = resolveNodeInput(child, [edge], new Map([[node.id, first]]), undefined);
               if (child.input?.trim()) {
-                const text = child.input.replace(/{{input}}/g, () => typeof args === 'string' ? args : JSON.stringify(args) ?? '');
-                try { args = JSON.parse(text); } catch { args = text; }
+                args = renderInputTemplate(child.input, args, input, new Map([...results, [node.id, first]]),
+                  new Set(upstreamNodes(system, child.id).map(n => n.id)));
               }
               trace.steps[child.id].input = diagnosticText(args);
               const reply = await invoke(child, args);
@@ -308,7 +311,7 @@ export async function executeSystem(
             },
             userMessage: routes.length ? instruction + '\nReturn only JSON with a "routes" array of zero or more matching route names and any requested data fields. Available routes: ' + JSON.stringify(routes) : instruction,
             projectPath: system.projectPath,
-            config: { signal, configurable: { mocuChatId: scope + node.id, buildWorkflow: true, buildSystemId: system.id, selectedMcpServers, workflowStack, selectedBuildSystems: include('system', []) } },
+            config: { signal, configurable: { mocuChatId: scope + node.id, buildWorkflow: true, triggerChain:chain, buildSystemId: system.id, selectedMcpServers, workflowStack, selectedBuildSystems: include('system', []) } },
           });
         } else if (node.kind === 'system') {
           const { loadSystems, validateGraph } = await import('./storage');
@@ -316,7 +319,7 @@ export async function executeSystem(
           if (!nested) throw new Error(`The saved workflow “${node.title}” is unavailable.`);
           validateGraph(nested);
           value = await executeSystem(nested, catalog, value,
-            signal, () => {}, workflowStack);
+            signal, () => {}, workflowStack,undefined,chain);
         } else if (node.kind === 'extension') {
           const extension = catalog.extensions.find(({ manifest }) => manifest.id === node.ref);
           if (!extension?.manifest.commands?.some(({ id }) => id === node.command)) throw new Error('Choose an available extension command.');

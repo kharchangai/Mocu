@@ -271,10 +271,12 @@ async function initializeBaseline(
 
 async function beginUnlocked(projectPath: string): Promise<string> {
   const { index, paths } = await ensureProjectFiles(projectPath);
-  await initializeBaseline(projectPath, index, paths);
+  // A fresh baseline already describes this exact pre-run state.
+  const hasBaseline = index.checkpoints.length > 0;
+  if (!hasBaseline) await initializeBaseline(projectPath, index, paths);
   const runId = makeId();
   index.runs.push({ id: runId, startedAt: new Date().toISOString(), endedAt: null });
-  await recordCheckpoint(projectPath, index, paths, "before", runId);
+  if (hasBaseline) await recordCheckpoint(projectPath, index, paths, "before", runId);
   await saveIndex(paths.indexPath, index);
   return runId;
 }
@@ -289,7 +291,7 @@ async function finishUnlocked(projectPath: string, runId: string): Promise<void>
 
 export async function withProjectHistorySession<T>(
   projectPath: string,
-  run: () => Promise<T>,
+  run: (checkpoint: Promise<void>) => Promise<T>,
   onFinishError?: (error: unknown) => void,
 ): Promise<T> {
   const normalized = await normalize(projectPath);
@@ -300,10 +302,17 @@ export async function withProjectHistorySession<T>(
   projectLocks.set(key, current);
   await previous;
   let runId: string | undefined;
+  // The agent may prepare read-only context while scanning. It must join
+  // this checkpoint before dispatching its first model or tool request.
+  const checkpoint = beginUnlocked(normalized).then(id => { runId = id; });
+  const settled = checkpoint.catch(() => undefined);
   try {
-    runId = await beginUnlocked(normalized);
-    return await run();
+    const result = await run(checkpoint);
+    await checkpoint;
+    return result;
   } finally {
+    // Even if preparation failed, never release the lock during a scan.
+    await settled;
     try {
       if (runId) {
         try {

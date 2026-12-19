@@ -1,3 +1,4 @@
+import {emitEvent} from '../../triggers/events';
 import { toolDurationFailure, toolInvocationConfig } from "../../services/ai/agent/tool-duration";
 import {
   Annotation,
@@ -124,17 +125,21 @@ export async function runAgent(input: AgentRunInput): Promise<string> {
 
   const signal = input.config?.signal as AbortSignal | undefined;
   throwIfAborted(signal);
+  const meta = {origin:input.agent.agentName,path:input.projectPath||'',chat:String(input.config?.configurable?.mocuChatId||''),chain:input.config?.configurable?.triggerChain??[]};
+  emitEvent('agent.started',userMessage,meta);
   const result = await raceWithAbort(
     graph.invoke(
       { messages: [buildHumanMessageFromRequest(userMessage, input.sourceMessage)] },
       input.config,
     ),
     signal,
-  );
+  ).catch(err=>{emitEvent('agent.failed',String(err),meta);throw err});
   throwIfAborted(signal);
 
   const response = result.messages[result.messages.length - 1];
-  return response ? getTextContent(response.content).trim() : '';
+  const output=response ? getTextContent(response.content).trim() : '';
+  emitEvent('agent.completed',userMessage+'\n'+output,{...meta,data:{request:userMessage,output}});
+  return output;
 }
 
 /** Runs an agent selected by name. This is the entry point used by Mocu. */
@@ -229,7 +234,10 @@ async function runAgentNode(
   const selectedBuildSystems = runnableConfig.configurable?.selectedBuildSystems;
   if (!Array.isArray(selectedBuildSystems) || selectedBuildSystems.length > 0) {
     const { buildSystemTool } = await import('../../services/ai/tools/build-system-tool');
-    const workflowTool = tool(async (request) => buildSystemTool.invoke(request, runnableConfig), {
+    const workflowTool = tool(async (request) => buildSystemTool.invoke(request, {
+      ...runnableConfig,
+      configurable: { ...runnableConfig.configurable, buildRequestInput: input.userMessage },
+    }), {
       name: 'use_build_system',
       description: 'List available saved workflows, or run one by its ID with optional input when needed for the task.',
       schema: buildSystemTool.schema.pick({ id: true, input: true }).extend({ action: z.enum(['list', 'run']) }),

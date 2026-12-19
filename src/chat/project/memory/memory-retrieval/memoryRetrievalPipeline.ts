@@ -510,6 +510,7 @@ function getRetrieverWarning(kind: "temporal" | "graph", error: unknown): string
 async function retrieveProjectMemoryInternal(
   input: ProjectMemoryRetrievalInput,
 ): Promise<ProjectMemoryRetrievalResult> {
+  input.signal?.throwIfAborted();
   const normalizedUserMessage = input.userMessage.trim();
   const normalizedProjectPath = input.projectPath.trim();
   if (!normalizedUserMessage) throw new Error("The current user message cannot be empty.");
@@ -532,8 +533,10 @@ async function retrieveProjectMemoryInternal(
     .slice(-MAX_PREVIOUS_CONVERSATION_TURNS);
   input.onProgress?.("Looking for related messages…");
   const relatedTurns = await findRecentRelatedTurns(chronologicalTurns, { signal: input.signal });
+  input.signal?.throwIfAborted();
   input.onProgress?.("Deciding which project context is needed…");
   const routeDecision = await decideConversationMemoryRoute(normalizedUserMessage, relatedTurns, input.signal);
+  input.signal?.throwIfAborted();
   const gateDecision = createGateDecision(routeDecision.route, routeDecision.reason);
   const databasePath = getProjectDatabasePath(normalizedProjectPath);
   console.log("[Memory Retrieval] Decision route:", routeDecision);

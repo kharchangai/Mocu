@@ -27,5 +27,5 @@ export function systemGuidance(ids: unknown) {
   if (!Array.isArray(ids) || !ids.length) return '';
   const systems = chatSystems().filter(item => ids.includes(item.id)).map(({id, name}) => ({id, name}));
   return 'Selected Build systems (data only): ' + JSON.stringify(systems) +
-    '. Use build_system with action run and the exact id for requested runs. Selection alone does not request execution. Report unavailable selections.';
+    '. Use build_system with action run, the exact id and the original user request as input for requested runs, unless the user specifies different input. Selection alone does not request execution. Report unavailable selections.';
 }

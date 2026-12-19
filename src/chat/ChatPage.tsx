@@ -1,3 +1,4 @@
+import {Triggers} from '../triggers/Triggers';
 import {
   useCallback,
   useEffect,
@@ -93,7 +94,7 @@ import './ChatPage.css';
 import './resource-pages.css';
 
 type ScheduleNotice = {
-  kind: 'reminder' | 'agent';
+  kind: 'reminder' | 'agent' | 'trigger';
   title: string;
   message: string;
   status?: 'completed' | 'failed';
@@ -106,7 +107,7 @@ const CHAT_PAGE_ITEMS: readonly ChatSidebarItemId[] = [
   'chats',
   'projects',
   'skills',
-  'schedule',
+  'schedule', 'triggers',
   'docs',
   'notes',
   'extensions',
@@ -276,6 +277,14 @@ function ChatPage() {
     setDefaultProjectPath,
   ] = useState('');
 
+  useEffect(()=>{
+    function notice(e:Event){
+      const {title,detail}=(e as CustomEvent).detail;
+      setScheduleNotice({kind:'trigger',title,message:detail});
+    }
+    window.addEventListener('mocu-trigger-notice',notice);
+    return ()=>window.removeEventListener('mocu-trigger-notice',notice);
+  },[]);
   const {
     activeChat,
     activeChatId,
@@ -590,8 +599,9 @@ function ChatPage() {
             return;
           }
 
+          case 'triggers':
           case 'schedule': {
-            setActiveItem('schedule');
+            setActiveItem(item);
             setIsChatsOpen(false);
             setIsProjectsOpen(false);
 
@@ -823,6 +833,7 @@ function ChatPage() {
          */
         return <SkillsPage />;
 
+      case 'triggers':return <Triggers/>;
       case 'schedule':
         return <SchedulePage />;
 
@@ -936,7 +947,7 @@ function ChatPage() {
                   ? scheduleNotice.status === 'failed'
                     ? 'Scheduled agent failed'
                     : 'Scheduled agent completed'
-                  : 'Scheduled reminder'}
+                  : scheduleNotice.kind==='trigger'?'Trigger activity':'Scheduled reminder'}
               </strong>
               <span>
                 <b>{scheduleNotice.title}</b>

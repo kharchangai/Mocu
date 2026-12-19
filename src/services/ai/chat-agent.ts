@@ -1,3 +1,5 @@
+import { CANCELLED_RUN_MARKER } from '../../chat/services/cancelledRun';
+import { memoryBudget, optionalContext } from './agent/turn-context';
 import { Delegations, delegationInstructions } from "./agent/delegation";
 import { systemGuidance } from '../../chat/components/chatSystems';
 import { toolDurationFailure, toolInvocationConfig } from "./agent/tool-duration";
@@ -80,7 +82,6 @@ import {
 
 import {
   loadAgentTools,
-  type AgentToolSet,
 } from "../../chat/agent/agent-tools";
 
 import {
@@ -178,76 +179,8 @@ import {
 
 import { buildGlobalDirectoryPrompt } from "./global-directory-prompt";
 const MAX_TOOL_STEPS = 5;
-const OPTIONAL_CONTEXT_TIMEOUT_MS = 10_000;
-const LONG_TERM_MEMORY_TIMEOUT_MS = 30_000;
 const CHAT_MODEL_TIMEOUT_MS = 45_000;
 const MAX_CHAT_MODEL_ATTEMPTS = 2;
-
-const waitForOptionalContext = async <T>(
-  task: (contextSignal: AbortSignal) => Promise<T>,
-  fallback: T,
-  contextName: string,
-  signal?: AbortSignal,
-  timeoutMs = OPTIONAL_CONTEXT_TIMEOUT_MS,
-): Promise<T> => {
-  throwIfAborted(signal);
-
-  const contextController = new AbortController();
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  let onAbort: (() => void) | undefined;
-
-  const timeoutPromise = new Promise<T>((resolve) => {
-    timeout = setTimeout(() => {
-      contextController.abort();
-      console.warn(
-        `[Chat Agent] ${contextName} timed out after ${timeoutMs / 1000}s; continuing without it.`,
-      );
-      resolve(fallback);
-    }, timeoutMs);
-  });
-
-  const abortPromise = new Promise<T>((_resolve, reject) => {
-    if (!signal) {
-      return;
-    }
-
-    onAbort = () => {
-      contextController.abort();
-      reject(createAbortError());
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-
-  const taskPromise = Promise.resolve()
-    .then(() => task(contextController.signal))
-    .catch((error: unknown) => {
-      if (isAbortError(error) || signal?.aborted) {
-        throw error;
-      }
-
-      console.warn(
-        `[Chat Agent] ${contextName} failed; continuing without it:`,
-        error,
-      );
-      return fallback;
-    });
-
-  try {
-    return await Promise.race([
-      taskPromise,
-      timeoutPromise,
-      abortPromise,
-    ]);
-  } finally {
-    if (timeout) {
-      clearTimeout(timeout);
-    }
-
-    if (signal && onAbort) {
-      signal.removeEventListener("abort", onAbort);
-    }
-  }
-};
 
 const invokeChatModelOnce = async <T>(
   invoke: (config: RunnableConfig) => Promise<T>,
@@ -906,7 +839,12 @@ const createToolExecutor = (
   toolExecutor.registerTool({
     name: buildSystemTool.name,
     description: buildSystemTool.description,
-    execute: (args, context) => buildSystemTool.invoke(buildSystemTool.schema.parse(args), toolInvocationConfig(config, context)),
+    execute: (args, context) => {
+      const invocation = toolInvocationConfig(config, context);
+      invocation.configurable = { ...invocation.configurable,
+        buildRequestInput: currentUserMessage ? getTextContent(currentUserMessage.content) : undefined };
+      return buildSystemTool.invoke(buildSystemTool.schema.parse(args), invocation);
+    },
   });
 
   toolExecutor.registerTool({
@@ -1482,15 +1420,6 @@ export const callChatAgent =
 
     const selectedSkillNames = getSelectedSkillNames(runnableConfig);
 
-    const skillResolution =
-      await resolveSelectedSkills(
-        selectedSkillNames,
-      );
-
-    throwIfAborted(
-      signal,
-    );
-
     const userText =
       rawUserText;
 
@@ -1506,17 +1435,24 @@ export const callChatAgent =
 
     const selectedAgentNames = getSelectedAgentNames(runnableConfig);
 
-    /*
-     * Selected agents are exposed to the model as callable tools. They
-     * are NOT run here: the main agent decides whether the request
-     * needs a specialist and invokes the matching tool itself.
-     */
-    const agentTools: AgentToolSet = await loadAgentTools(
-      selectedAgentNames,
-      "",
-      runnableConfig,
-      currentUserMessage,
-    );
+    const previousTurn = getPreviousConversationTurn(state.messages);
+    const selectedModel = getSelectedChatModel(runnableConfig);
+    const reasoningEffort = getSelectedChatReasoningEffort(runnableConfig);
+    const [llm, skillResolution, agentTools, extensionTools, mcpTools, globalDirectoryPrompt,
+      userMemory, graphHint, docs, notes] = await Promise.all([
+      getMainAgentLlm(selectedModel, { reasoningEffort }),
+      resolveSelectedSkills(selectedSkillNames),
+      loadAgentTools(selectedAgentNames, "", runnableConfig, currentUserMessage),
+      loadExtensionAgentTools(selectedExtensionIds),
+      loadMcpAgentTools(selectedMcpServerIds.map(serverId => ({ serverId }))),
+      buildGlobalDirectoryPrompt(),
+      optionalContext(child => retrieveUserMemory(userText, previousTurn, child), null, "user memory", signal, memoryBudget(userText)),
+      optionalContext(child => searchRunGraphHints(undefined, userText, child), "", "past runs", signal),
+      optionalContext(() => buildDocsContextPrompt(userText), "", "docs", signal),
+      optionalContext(() => buildNotesContextPrompt(userText), "", "notes", signal),
+    ]);
+    throwIfAborted(signal);
+    await assertImageModelSupport(llm.model, currentUserMessage);
 
     if (agentTools.missingAgents.length > 0) {
       console.warn(
@@ -1577,62 +1513,14 @@ export const callChatAgent =
      * the actual model messages so the reply can use local conversation context.
      */
     const graphRecorder = createGraphRecorder({ agentKind: "chat", chatId: getChatIdFromConfig(runnableConfig) || "default" });
-    let recordThisRun = runnableConfig.configurable?.suppressMemorySave !== true;
-    if (recordThisRun) {
-      try {
-        recordThisRun = await shouldRouteToGraphSystem(userText);
-      } catch (error) {
-        console.warn("[Chat Agent] JEV graph-recording gate failed; recording this turn:", error);
-        recordThisRun = true;
-      }
-      graphRecorder.startRun(userText);
-    }
-
-    const previousTurn = getPreviousConversationTurn(state.messages);
-
-    const userMemory = await waitForOptionalContext(
-      (contextSignal) => retrieveUserMemory(userText, previousTurn, contextSignal),
-      null,
-      "user memory",
-      signal,
-      LONG_TERM_MEMORY_TIMEOUT_MS,
-    );
-    let relatedMemoryPrompt = buildUserMemoryPrompt(userMemory);
-    try {
-      relatedMemoryPrompt = [relatedMemoryPrompt, await searchRunGraphHints(undefined, userText)].filter(Boolean).join("\\n\\n");
-    } catch (error) {
-      console.warn("[Chat Agent] Global graph search failed; continuing without a hint:", error);
-    }
+    const recordThisRun = runnableConfig.configurable?.suppressMemorySave !== true;
+    if (recordThisRun) graphRecorder.startRun(userText);
+    const recordingDecision = recordThisRun && optionalContext(
+      child => shouldRouteToGraphSystem(userText, child), true, "recording decision", signal,
+    ).catch(() => false);
+    const relatedMemoryPrompt = [buildUserMemoryPrompt(userMemory), graphHint].filter(Boolean).join("\n\n");
     const chatMessages = buildChatMessagesForCurrentRequest(
-      userText,
-      userMemory?.memoryRequired === false ? previousTurn : null,
-      currentUserMessage,
-    );
-
-    throwIfAborted(
-      signal,
-    );
-
-    /*
-     * The model picker in the chat composer can override the model for
-     * this request. Without an override the configured expensive-tier
-     * model is used, exactly like before.
-     */
-    const selectedModel =
-      getSelectedChatModel(
-        runnableConfig,
-      );
-    const reasoningEffort =
-      getSelectedChatReasoningEffort(runnableConfig);
-
-    const llm =
-      await getMainAgentLlm(
-        selectedModel,
-        { reasoningEffort },
-      );
-    await assertImageModelSupport(llm.model, currentUserMessage);
-    throwIfAborted(
-      signal,
+      userText, userMemory?.memoryRequired || previousTurn?.agentResponse.trim().startsWith(CANCELLED_RUN_MARKER) ? null : previousTurn, currentUserMessage,
     );
 
     const terminalTool =
@@ -1645,11 +1533,6 @@ export const callChatAgent =
      * user selected specific extensions, only those are offered as
      * tools. Failures never block the agent.
      */
-    const extensionTools =
-      await loadExtensionAgentTools(
-        selectedExtensionIds,
-      );
-
     if (
       extensionTools.missingExtensions.length > 0
     ) {
@@ -1678,13 +1561,6 @@ export const callChatAgent =
      * explicitly selected ones are exposed; the manager enforces this again
      * at execution time. Failures never block the agent.
      */
-    const mcpTools =
-      await loadMcpAgentTools(
-        selectedMcpServerIds.map(
-          (serverId) => ({ serverId }),
-        ),
-      );
-
     if (
       mcpTools.unresolved.length > 0
     ) {
@@ -1805,36 +1681,13 @@ export const callChatAgent =
      * capped doc references (metadata only, never content) plus notes hints
      * into the system prompt. Failures never block the agent.
      */
-    let docsContextPrompt = "";
-
-    try {
-      docsContextPrompt = await waitForOptionalContext(
-        async () =>
-          (
-            await Promise.all([
-              buildDocsContextPrompt(userText),
-              buildNotesContextPrompt(userText),
-            ])
-          )
-            .filter((hint) => hint.trim())
-            .join("\n"),
-        "",
-        "docs/notes context",
-        signal,
-      );
-    } catch (error: unknown) {
-      console.warn(
-        "[Chat Agent] Docs/notes context search failed:",
-        error,
-      );
-    }
-
+    const docsContextPrompt = [docs, notes].filter(hint => hint.trim()).join("\n");
     const docsEnabledSystemPrompt = addDocsContextToChatSystemPrompt(
       agentEnabledSystemPrompt,
       docsContextPrompt,
     );
 
-    const globalDirectoryPrompt = await buildGlobalDirectoryPrompt();
+
     const systemPrompt = [
       addFileManagerRulesToSystemPrompt(docsEnabledSystemPrompt),
       systemGuidance(runnableConfig.configurable?.selectedBuildSystems),
@@ -2168,7 +2021,7 @@ export const callChatAgent =
       finalAssistantContent;
 
     const graphHasToolCalls = graphRecorder.getRecords().some((record) => record.type === "tool_call");
-    if (recordThisRun || graphHasToolCalls) {
+    if (graphHasToolCalls || await recordingDecision) {
       graphRecorder.finishRun(finalAssistantContent);
       try {
         const cleanup = await cleanRunRecords(graphRecorder.getRecords());

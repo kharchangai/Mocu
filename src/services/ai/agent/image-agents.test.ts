@@ -161,6 +161,7 @@ describe('project agent post-response memory diagnostics', () => {
       })) }));
       await callProjectAgent({ messages: [new HumanMessage('Run both systems.')], memoryContext: '' }, 'E:\\demo', config);
       expect(peak).toBe(2);
+      expect(spy.mock.calls[0][1]?.configurable?.buildRequestInput).toBe('Run both systems.');
       const messages = mocks.stream.mock.calls[1][0].messages as BaseMessage[];
       expect(messages.filter(m => m.getType() === 'tool').map(m => m.content)).toEqual(['first', 'second']);
     } finally { spy.mockRestore(); }
@@ -399,4 +400,18 @@ describe.each(['chat', 'project'] as const)('%s agent image input', (kind) => {
       ...attachments.map((image) => ({ type: 'image_url', image_url: { url: image.dataUrl } })),
     ]);
   });
+});
+
+it('prepares the model while project memory is pending and retains the last turn on timeout', async () => {
+  let child: AbortSignal | undefined;
+  mocks.retrieveProjectMemory.mockImplementationOnce(({signal})=>{
+    child=signal;
+    return new Promise(()=>{});
+  });
+  const result=callProjectAgent({messages:[new HumanMessage('Which branch?'),new AIMessage('branch-ABC'),new HumanMessage('Use that branch')],memoryContext:''},'E:/demo',config);
+  await vi.waitFor(()=>expect(mocks.llm).toHaveBeenCalled(),{timeout:800});
+  expect(child?.aborted).toBe(false);
+  await result;
+  expect(child?.aborted).toBe(true);
+  expect(JSON.stringify(mocks.stream.mock.calls[0][0].messages)).toContain('branch-ABC');
 });

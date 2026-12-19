@@ -1,3 +1,4 @@
+import { useProjectTasks } from './ProjectTasks';
 import { chatSystems, systemSelection } from './chatSystems';
 import {
   memo,
@@ -1548,8 +1549,10 @@ export function ChatBox({
   const latest = liveAgents.length ? undefined : lastTurn;
   const selected = view?.message && activityTurns.has(view.message) ? view.message : latest;
   const activities = selected ? activityTurns.get(selected) ?? [] : live;
-  const hasAgents = Boolean(liveAgents.length || lastTurn);
-  const showActivity = hasAgents && (view ? !view.closed : window.innerWidth > 1100 && liveAgents.length > 0);
+  const tasks = useProjectTasks(projectPath,chatId);
+  const activeTasks = tasks.filter(t=>t.reporting || t.jobs.some(j=>j.status==="running")).length;
+  const hasAgents = Boolean(tasks.length || liveAgents.length || lastTurn);
+  const showActivity = hasAgents && (view ? !view.closed : window.innerWidth > 1100 && (liveAgents.length > 0 || activeTasks > 0));
   const renderFeed = (entries: AgentToolActivity[], message?: string) =>
     <ConversationTrace activities={entries} open={run => setActivityView({ chatId, message, run })}/>;
   return (
@@ -1557,14 +1560,14 @@ export function ChatBox({
       className={showActivity ? "chat-box pa-open" : "chat-box"}
       aria-label={`Chat with ${agentName}`}
     >
-      {showActivity && <ActivityPanel key={chatId + '/' + selected}
+      {showActivity && <ActivityPanel tasks={tasks} key={chatId + '/' + selected}
         activities={activities} selected={view?.run}
         select={run => setActivityView({chatId, message: selected, run})}
         close={() => setActivityView({ chatId, closed: true })}
         latest={selected !== latest ? () => setActivityView({ chatId }) : undefined}/>}
       {hasAgents && !showActivity && (
       <div className="chat-box-thread-controls">
-        <button type="button" className="chat-box-thread-control" title="Delegated agents" aria-label="Delegated agents" aria-expanded={showActivity} onClick={() => setActivityView({ chatId, closed: showActivity })}><Users size={17}/></button>
+        <button type="button" className="chat-box-thread-control" title="Tasks and agents" aria-label="Tasks and agents" aria-expanded={showActivity} onClick={() => setActivityView({ chatId, closed: showActivity })}><Users size={17}/>{activeTasks ? <span>{activeTasks}</span> : null}</button>
       </div>
       )}
       {hasMessages ? (

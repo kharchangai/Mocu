@@ -17,7 +17,7 @@ export async function resolveCommand(item: Partial<ScheduleItem>) {
   return { extension, command, input: parseCommandInput(item.agentInput) };
 }
 
-export async function runScheduledCommand(item: ScheduleItem) {
+export async function runScheduledCommand(item: Partial<ScheduleItem>) {
   const { extension, command, input } = await resolveCommand(item);
   let reply = await executeExtensionCommand(extension, command.id, input);
   if (reply && typeof reply === 'object' && 'jsonrpc' in reply && reply.jsonrpc === '2.0') {

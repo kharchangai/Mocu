@@ -1,0 +1,20 @@
+.project-tasks { margin: 4px 0 18px; border-radius: 17px; background: #fff; border: 1px solid #e4e9e6; box-shadow:0 4px 18px #183e2906; padding: 14px 8px 8px; overflow-wrap:anywhere; }
+.project-tasks strong,.project-tasks section>small {display:flex;align-items:center;gap:7px;margin:0 7px 8px}
+.project-tasks section>small {font-size:11px;color:#627369;margin:13px 8px 3px}
+.project-tasks section+section {border-top:1px solid #edf0ed;margin-top:8px}
+.task-row>summary {display:grid; grid-template-columns:26px minmax(0,1fr) auto 14px;align-items:center;gap:8px;padding:10px 6px;border-radius:11px;cursor:pointer}
+.task-row>summary:hover,.task-row[open]>summary {background:#f2f6f3}
+.task-row[open]>summary svg:last-child {transform:rotate(90deg)}
+.task-row b,.task-row small {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task-row time,.task-row small {color:#68786f;font-size:11px;font-variant-numeric:tabular-nums}
+.task-row time {align-self:start;padding-top:2px}
+.task-body {padding:0 9px 10px;font-size:12px}
+.task-body summary {cursor:pointer;padding:6px 0;font-weight:600}
+.task-body pre {white-space:pre-wrap;max-height:270px;overflow:auto;background:#f6f7f6;border-radius:8px;padding:7px;font-family:inherit;font-size:12px;line-height:1.6}
+.task-body textarea {width:100%;box-sizing:border-box;resize:vertical;border-radius:9px;padding:8px;border:1px solid #dce5df;font:inherit}
+.pa-panel .task-body button {padding:5px 9px;border-radius:8px;background:#edf4ef;color:#22674d;margin:4px 4px 0 0}
+.pa-panel .task-body button:hover {background:#d7eade}
+@media (prefers-reduced-motion:no-preference) {.task-spin {animation:task-turn 5s linear infinite}}
+@keyframes task-turn {to{transform:rotate(360deg)}}
+
+.chat-box .chat-box-thread-control:has(svg + span) {display:flex;align-items:center;justify-content:center;gap:4px;width:auto;padding:0 10px}

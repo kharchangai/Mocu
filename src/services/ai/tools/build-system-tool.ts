@@ -43,7 +43,10 @@ export const buildSystemTool = tool(async (request, config) => {
     if (!system) throw new Error('System ID was not found. Use list first.');
     validateGraph(system);
     const report = config?.configurable?.reportBuildStep;
-    const value = await executeSystem(system, catalog, request.input ?? '', config?.signal ?? new AbortController().signal, (id, status) => {
+    const originalRequest = config?.configurable?.buildRequestInput;
+    const input = request.input?.trim() ? request.input
+      : typeof originalRequest === 'string' ? originalRequest : request.input ?? '';
+    const value = await executeSystem(system, catalog, input, config?.signal ?? new AbortController().signal, (id, status) => {
       if (typeof report === "function") report([system.name, system.nodes.find(node => node.id === id)?.title ?? id, status].join(" · "));
     }, Array.isArray(config?.configurable?.workflowStack) ? config.configurable.workflowStack : []);
     return JSON.stringify({ id: system.id, name: system.name, output: value ?? null });
@@ -87,7 +90,7 @@ export const buildSystemTool = tool(async (request, config) => {
     action: z.enum(['list', 'resources', 'save', 'run', 'create_resource']),
     resource: z.object({ kind: z.enum(['skill', 'extension']), name: z.string().trim().min(1).max(100) }).optional(),
     id: z.string().optional(),
-    input: z.string().optional(),
+    input: z.string().optional().describe('Workflow input. For user-message workflows pass the original user request verbatim. If omitted, the current chat request is used when available.'),
     system: z.object({
       name: z.string().trim().min(1).max(150),
       projectPath: z.string().optional(),
