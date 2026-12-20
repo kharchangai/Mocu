@@ -1147,3 +1147,21 @@ textarea {
 @media (prefers-reduced-motion: reduce) {
   .chat-sidebar-chat-running { animation: none; }
 }
+
+/* Compact navigation with a separate flyout for secondary destinations. */
+.chat-sidebar .chat-sidebar-main-nav { gap: 2px; padding-top: 4px; }
+.chat-sidebar .chat-sidebar-item { height: 33px; }
+.chat-sidebar .chat-sidebar-item-primary { height: 36px; margin-bottom: 3px; }
+.chat-sidebar-more-anchor { flex: 0 0 auto; }
+.chat-sidebar-history-divider { height: 1px; min-height: 1px; background: var(--mocu-border, #e1e4df); margin: 10px 8px 5px; }
+.chat-sidebar-more-backdrop { position: fixed; inset: 0; z-index: 31; }
+.chat-sidebar-more-panel {
+  position: fixed; z-index: 32; width: 240px; max-height: calc(100vh - 16px);
+  overflow-y: auto; padding: 8px; border-radius: 13px;
+  background: var(--mocu-surface, #fff); border: 1px solid var(--mocu-border, #e1e4df);
+  box-shadow: 0 10px 36px #21362c24; font-family: inherit;
+}
+.chat-sidebar-more-panel section + section { border-top: 1px solid var(--mocu-border, #e1e4df); margin-top: 5px; padding-top: 5px; }
+.chat-sidebar-more-panel h3 { margin: 6px 10px 4px; font-size: 11px; font-weight: 600; color: var(--mocu-muted, #768078); }
+.chat-sidebar-more-panel .chat-sidebar-item { height: 32px; border-radius: 8px; }
+.chat-sidebar-more-panel .chat-sidebar-item:focus-visible { outline: 2px solid var(--mocu-accent-ink, #235847); outline-offset: -2px; }

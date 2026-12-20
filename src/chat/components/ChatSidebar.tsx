@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
-  Activity, Zap,
+  Activity, Zap, LayoutGrid, CalendarDays, BookOpen, StickyNote, Star, Puzzle, Cable, Bot, AppWindow,
   GitBranch,
   AlertTriangle,
   Box,
@@ -570,6 +570,21 @@ export function ChatSidebar({
   const searchInput = useRef<HTMLInputElement>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeRunsOpen, setActiveRunsOpen] = useState(true);
+  const [morePosition, setMorePosition] = useState<{top:number;left:number}>();
+  const moreAnchor = useRef<HTMLDivElement>(null);
+  const morePanel = useRef<HTMLDivElement>(null);
+  const moreActive = ['triggers','schedule','skills','docs','notes','extensions','mcp','agents','app'].includes(activeItem);
+  useEffect(() => {
+    if (!morePosition) return;
+    morePanel.current?.querySelector('button')?.focus();
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setMorePosition(undefined); moreAnchor.current?.querySelector('button')?.focus(); }
+    };
+    const resize = () => setMorePosition(undefined);
+    window.addEventListener('keydown', close);
+    window.addEventListener('resize', resize);
+    return () => { window.removeEventListener('keydown', close); window.removeEventListener('resize', resize); };
+  }, [morePosition]);
   const runningChatIds = useRunningChatIds();
   const runningChats: ChatSidebarProps['searchableChats'] = runningChatIds.map((id) =>
     searchableChats.find((chat) => chat.id === id) ?? { id, title: 'Untitled chat' });
@@ -667,17 +682,6 @@ export function ChatSidebar({
 
         <button
           type="button"
-          className="chat-sidebar-icon-button chat-sidebar-search-icon"
-          onClick={openChatSearch}
-          aria-label="Search chats"
-          aria-haspopup="dialog"
-          title="Search chats (Ctrl+K)"
-        >
-          <Search size={16} aria-hidden="true" />
-        </button>
-
-        <button
-          type="button"
           className="chat-sidebar-icon-button chat-sidebar-collapse-toggle"
           onClick={() => setIsCollapsed((collapsed) => !collapsed)}
           aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
@@ -734,6 +738,30 @@ export function ChatSidebar({
           }
         />
 
+        <NavButton label="Build" icon={<GitBranch size={16}/>} active={activeItem==='build'} onClick={()=>onSelect('build')}/>
+        <div ref={moreAnchor} className="chat-sidebar-more-anchor">
+          <NavButton label="More" icon={<LayoutGrid size={16}/>} active={moreActive} expanded={!!morePosition}
+            endIcon={<ChevronRight size={14}/>} onClick={()=>{
+              if(morePosition){setMorePosition(undefined);return;}
+              const rect=moreAnchor.current?.getBoundingClientRect();
+              if(rect)setMorePosition({left:Math.max(8,Math.min(rect.right+8,window.innerWidth-256)),top:Math.max(8,Math.min(rect.top,window.innerHeight-410))});
+            }}/>
+        </div>
+        {morePosition && createPortal(<>
+          <div className="chat-sidebar-more-backdrop" onClick={()=>setMorePosition(undefined)}/>
+          <div ref={morePanel} className="chat-sidebar-more-panel" style={{...morePosition,maxHeight:window.innerHeight-morePosition.top-8}} role="group" aria-label="More navigation">
+            {([
+              ['Automation', [['schedule','Schedule',CalendarDays],['triggers','Triggers',Zap]]],
+              ['Workspace', [['agents','Agents',Bot],['skills','Skills',Star],['docs','Docs',BookOpen],['notes','Notes',StickyNote]]],
+              ['Integrations', [['extensions','Extensions',Puzzle],['mcp','MCP',Cable],['app','Apps',AppWindow]]],
+            ] as const).map(([title,items])=><section key={title}>
+              <h3>{title}</h3>
+              {items.map(([id,label,Icon])=><NavButton key={id} label={label} icon={<Icon size={16}/>} active={activeItem===id}
+                onClick={()=>{setMorePosition(undefined);onSelect(id);}}/>)}
+            </section>)}
+          </div>
+        </>,document.body)}
+        <div className="chat-sidebar-history-divider"/>
         <div className="chat-sidebar-chats-group chat-sidebar-active-group">
           <NavButton
             label="In progress"
@@ -750,9 +778,9 @@ export function ChatSidebar({
               }
             }}
           />
-          {!isCollapsed && activeRunsOpen && (
+          {!isCollapsed && activeRunsOpen && runningChats.length > 0 && (
             <div className="chat-sidebar-chats-list chat-sidebar-active-list">
-              {runningChats.length ? runningChats.map((chat) => (
+              {runningChats.map((chat) => (
                 <ActiveChatRow
                   key={chat.id}
                   chat={chat}
@@ -762,69 +790,9 @@ export function ChatSidebar({
                   selected={activeChatId === chat.id}
                   onOpen={() => onSelectChat(chat.id)}
                 />
-              )) : <p className="chat-sidebar-chats-empty">No active chats</p>}
+              ))}
             </div>
           )}
-        </div>
-
-        <div className="chat-sidebar-chats-group">
-          <NavButton
-            label="Chats"
-            active={isChatsButtonActive}
-            expanded={isChatsOpen}
-            onClick={() => {
-              setIsCollapsed(false);
-              if (!isCollapsed || !isChatsOpen) onToggleChats();
-            }}
-            endIcon={
-              <svg
-                className={`chat-sidebar-chevron ${
-                  isChatsOpen
-                    ? 'chat-sidebar-chevron--open'
-                    : ''
-                }`}
-                viewBox="0 0 24 24"
-                width="15"
-                height="15"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            }
-            icon={
-              <svg
-                viewBox="0 0 24 24"
-                width="16"
-                height="16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-              </svg>
-            }
-          />
-
-          {isChatsOpen ? (
-            <div className="chat-sidebar-chats-list">
-              <ChatList
-                chats={chats}
-                activeChatId={activeChatId}
-                emptyLabel="No conversations yet"
-                onSelectChat={onSelectChat}
-                onDeleteChat={handleDeleteChat}
-                onRenameChat={onRenameChat}
-              />
-            </div>
-          ) : null}
         </div>
 
         <div className="chat-sidebar-chats-group">
@@ -886,195 +854,65 @@ export function ChatSidebar({
           ) : null}
         </div>
 
-        <NavButton label="Triggers" active={activeItem==='triggers'} onClick={()=>onSelect('triggers')} icon={<Zap size={16}/>}/>
-        <NavButton
-          label="Schedule"
-          active={activeItem === 'schedule'}
-          onClick={() => onSelect('schedule')}
-          icon={
-            <svg
-              viewBox="0 0 24 24"
-              width="16"
-              height="16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <rect x="3" y="4" width="18" height="17" rx="2" />
-              <path d="M16 2v4M8 2v4M3 10h18" />
-              <path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01" />
-            </svg>
-          }
-        />
+        <div className="chat-sidebar-chats-group">
+          <NavButton
+            label="Recents"
+            active={isChatsButtonActive}
+            expanded={isChatsOpen}
+            onClick={() => {
+              setIsCollapsed(false);
+              if (!isCollapsed || !isChatsOpen) onToggleChats();
+            }}
+            endIcon={
+              <svg
+                className={`chat-sidebar-chevron ${
+                  isChatsOpen
+                    ? 'chat-sidebar-chevron--open'
+                    : ''
+                }`}
+                viewBox="0 0 24 24"
+                width="15"
+                height="15"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            }
+            icon={
+              <svg
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+            }
+          />
 
-        <div className="chat-sidebar-section-label">Workspace tools</div>
-
-        <NavButton label="Build" icon={<GitBranch size={16} />} active={activeItem === 'build'} onClick={() => onSelect('build')} />
-
-        <NavButton
-          label="Skills"
-          active={activeItem === 'skills'}
-          onClick={() => onSelect('skills')}
-          icon={
-            <svg
-              viewBox="0 0 24 24"
-              width="16"
-              height="16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M12 3 14.2 8.1 20 9l-4.2 4.1 1 5.8L12 16.2 7.2 19l1-5.9L4 9l5.8-.9Z" />
-              <path d="M9.5 12 11 13.5 14.5 10" />
-            </svg>
-          }
-        />
-
-        <NavButton
-          label="Docs"
-          active={activeItem === 'docs'}
-          onClick={() => onSelect('docs')}
-          icon={
-            <svg
-              viewBox="0 0 24 24"
-              width="16"
-              height="16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M6 3h9l4 4v14H6z" />
-              <path d="M15 3v4h4" />
-              <path d="M9 12h7M9 16h7M9 8h2" />
-            </svg>
-          }
-        />
-
-        <NavButton
-          label="Notes"
-          active={activeItem === 'notes'}
-          onClick={() => onSelect('notes')}
-          icon={
-            <svg
-              viewBox="0 0 24 24"
-              width="16"
-              height="16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M5 3h14a2 2 0 0 1 2 2v9l-7 7H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
-              <path d="M21 14h-5a2 2 0 0 0-2 2v5" />
-            </svg>
-          }
-        />
-
-        <div className="chat-sidebar-section-label">Integrations</div>
-
-        <NavButton
-          label="Extensions"
-          active={activeItem === 'extensions'}
-          onClick={() => onSelect('extensions')}
-          icon={
-            <svg
-              viewBox="0 0 24 24"
-              width="16"
-              height="16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M8.5 3.5h-2a3 3 0 0 0-3 3v2a2.5 2.5 0 1 1 0 5v4a3 3 0 0 0 3 3h4v-1a2.5 2.5 0 1 1 5 0v1h2a3 3 0 0 0 3-3v-4h-1a2.5 2.5 0 1 1 0-5h1v-2a3 3 0 0 0-3-3h-4a2.5 2.5 0 1 1-5 0Z" />
-            </svg>
-          }
-        />
-
-        <NavButton
-          label="MCP"
-          active={activeItem === 'mcp'}
-          onClick={() => onSelect('mcp')}
-          icon={
-            <svg
-              viewBox="0 0 24 24"
-              width="16"
-              height="16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M4 13V6a2 2 0 0 1 2-2h4" />
-              <path d="M4 13h4a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H4z" />
-              <path d="M20 13V8a2 2 0 0 0-2-2h-4" />
-              <path d="M20 13h-4a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h4z" />
-              <path d="M5 17v3" />
-              <path d="M19 17v3" />
-              <path d="M5 20h14" />
-            </svg>
-          }
-        />
-
-        <NavButton
-          label="Agents"
-          active={activeItem === 'agents'}
-          onClick={() => onSelect('agents')}
-          icon={
-            <svg
-              viewBox="0 0 24 24"
-              width="16"
-              height="16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="8" r="4" />
-              <path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8" />
-              <path d="m15.5 6.5 1 1 2-2" />
-            </svg>
-          }
-        />
-
-        <NavButton
-          label="Apps"
-          active={activeItem === 'app'}
-          onClick={() => onSelect('app')}
-          icon={
-            <svg
-              viewBox="0 0 24 24"
-              width="16"
-              height="16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <rect x="4" y="4" width="16" height="16" rx="3" />
-              <path d="M9 9h6v6H9z" />
-            </svg>
-          }
-        />
+          {isChatsOpen ? (
+            <div className="chat-sidebar-chats-list">
+              <ChatList
+                chats={chats}
+                activeChatId={activeChatId}
+                emptyLabel="No conversations yet"
+                onSelectChat={onSelectChat}
+                onDeleteChat={handleDeleteChat}
+                onRenameChat={onRenameChat}
+              />
+            </div>
+          ) : null}
+        </div>
 
       </nav>
 

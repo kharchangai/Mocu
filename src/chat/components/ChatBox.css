@@ -28,7 +28,7 @@
   position: absolute;
   z-index: 5;
   top: 11px;
-  right: max(14px, calc((100% - 860px) / 2 + 14px));
+  right: 16px;
   display: flex;
   align-items: flex-start;
   gap: 5px;

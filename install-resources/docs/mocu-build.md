@@ -26,7 +26,7 @@ In **Inputs & links**, give each connection a destination field name to build an
 
 Open a resource category and choose **New** to open its creation tab. Describe the request to the specialized assistant or fill out the draft manually. Review the draft and select **Install and add to canvas** to save it. The draft assistant never runs extension code.
 
-Select an installed agent, extension or skill card and choose **Edit with AI** to revise it. The editor loads the current installed definition. Review the proposed changes before saving. Build reloads installed resources at run time, so newly attached capabilities and saved changes apply on the next run.
+Select an installed agent, extension or skill card and choose **Edit in chat** to revise it. The editor loads the current installed definition. Review the proposed changes before saving. Build reloads installed resources at run time, so newly attached capabilities and saved changes apply on the next run.
 
 - **Agent** creates a saved agent. Write its purpose, input expectations, actions and output format in the system prompt. Select a model or leave the field blank for Mocu's default. Use **Settings → Capabilities** to choose installed resources. See [Agents](mocu-agents.md).
 - **Skill** creates a `SKILL.md`. Describe when to use it in the front matter and put the reusable procedure below. See [Skills](mocu-skills.md).

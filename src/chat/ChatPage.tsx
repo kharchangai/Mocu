@@ -778,11 +778,6 @@ function ChatPage() {
 
   const renderConversation = () => (
       <div className="chat-conversation-main">
-        {hasProjectFolder && (
-          <div className="chat-project-actions">
-            <button type="button" className="chat-exit-project-button" onClick={handleExitProject}>Exit project</button>
-          </div>
-        )}
 
         <ChatBox
           key={activeChatId ?? currentProjectPath}
