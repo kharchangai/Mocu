@@ -1,0 +1,16 @@
+<service>
+  <id>MocuCoordinator</id>
+  <name>Mocu Coordinator</name>
+  <description>Personal server durable coordinator</description>
+  <executable>NODE_EXE</executable>
+  <arguments>"%BASE%\mocu.mjs" server start</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+  <env name="MOCU_SERVICE_CONFIG" value="%BASE%\service.json"/>
+  <startmode>Automatic</startmode>
+  <serviceaccount><domain>NT AUTHORITY</domain><user>LocalService</user></serviceaccount>
+  <requiredPrivileges><privilege>SeChangeNotifyPrivilege</privilege></requiredPrivileges>
+  <onfailure action="restart" delay="5 sec"/>
+  <stoptimeout>45 sec</stoptimeout>
+  <logpath>%BASE%/logs</logpath>
+  <log mode="roll"/>
+</service>

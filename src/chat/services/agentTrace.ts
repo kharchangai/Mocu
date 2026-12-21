@@ -1,3 +1,4 @@
+import { createInlineVisualStream } from "../../services/ai/inlineVisualAnswer";
 // src/chat/services/agentTrace.ts
 //
 // Live trace of ONE model call of an agent turn.
@@ -135,6 +136,8 @@ export const createAgentModelTrace = (
 
   let thinking = '';
   let text = '';
+  const filterVisuals = createInlineVisualStream();
+  const filterThinking = createInlineVisualStream();
 
   const dispatchThought = (
     status: 'running' | 'done',
@@ -159,6 +162,8 @@ export const createAgentModelTrace = (
     begin: () => {
       thinking = '';
       text = '';
+      filterVisuals('');
+      filterThinking('');
 
       dispatchThought('running');
       if (!ownerRunId) dispatchAgentAnswerDelta({ chatId, text: '' });
@@ -169,7 +174,7 @@ export const createAgentModelTrace = (
         return;
       }
 
-      thinking = accumulated;
+      thinking = filterThinking(accumulated);
 
       dispatchThought('running');
     },
@@ -182,7 +187,7 @@ export const createAgentModelTrace = (
        * Every other call: stream into the ↳ note row, so the response
        * area never fills up mid-turn and then jumps around.
        */
-      const visibleText = hideStreamingMocuJsSource(accumulated);
+      const visibleText = hideStreamingMocuJsSource(filterVisuals(accumulated));
 
       if (mode === 'answer') {
         dispatchAgentAnswerDelta({
@@ -244,7 +249,7 @@ export const createAgentModelTrace = (
         id: noteId, ownerRunId,
         tool: 'note',
         kind: 'note',
-        text: promoteToAnswer ? '' : hideStreamingMocuJsSource(text),
+        text: promoteToAnswer ? '' : hideStreamingMocuJsSource(filterVisuals(text)),
         status: 'done',
         chatId,
       });
@@ -252,7 +257,7 @@ export const createAgentModelTrace = (
       if (promoteToAnswer) {
         dispatchAgentAnswerDelta({
           chatId,
-          text: hideStreamingMocuJsSource(text),
+          text: hideStreamingMocuJsSource(filterVisuals(text)),
         });
       }
     },

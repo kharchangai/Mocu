@@ -8,7 +8,10 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "server:check": "tsc --noEmit -p tsconfig.server.json",
+    "server:build": "npm run server:check && node server/build.mjs",
+    "mocu": "node server/dist/mocu.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "^0.84.1",
@@ -33,6 +36,7 @@
     "katex": "^0.19.1",
     "langchain": "^1.5.10",
     "lucide-react": "^1.31.0",
+    "quickjs-emscripten": "0.32.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-markdown": "^10.1.0",
@@ -51,6 +55,7 @@
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^4.6.0",
+    "esbuild": "0.27.7",
     "typescript": "~5.8.3",
     "vite": "^7.0.4",
     "vitest": "^4.1.11"

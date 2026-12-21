@@ -35,40 +35,20 @@ describe("MarkdownRenderer math", () => {
 
 
 describe("MarkdownRenderer interactive JavaScript demos", () => {
-  it("renders explicitly registered demos in a script-only sandboxed iframe", () => {
+  it("requires explicit activation of a saved legacy preview", () => {
     const id = registerJavaScriptDemo({
       title: "Slope calculator",
       javascript: "root.textContent = 'slope';",
-      css: "#root { color: blue; }",
-      height: 380,
-    });
-    const html = renderMarkdown(`![Interactive JavaScript demo](mocu-interactive-js:${id})`);
-
-    expect(html).toContain('title="Interactive JavaScript"');
-    expect(html).not.toContain('Slope calculator');
-    expect(html).toContain('sandbox="allow-scripts allow-forms"');
-    expect(html).not.toContain('sandbox="allow-scripts allow-same-origin"');
-    expect(html).toContain("connect-src &#x27;none&#x27;");
-    expect(html).toContain("form-action &#x27;self&#x27;");
-    expect(html).toContain("root.textContent = &#x27;slope&#x27;");
-  });
-
-  it("renders a saved-demo reference in mocu-js without exposing source code", () => {
-    const id = registerJavaScriptDemo({
-      title: "Ignored custom title",
-      javascript: "root.textContent = 'hello';",
       css: "",
       height: 360,
     });
-    const html = renderMarkdown(`\`\`\`mocu-js\nmocu-interactive-js:${id}\n\`\`\``);
-
-    expect(html).toContain('title="Interactive JavaScript"');
-    expect(html).toContain('Interactive JavaScript</span>');
-    expect(html).not.toContain('Ignored custom title');
-    expect(html).toContain('sandbox="allow-scripts allow-forms"');
-    expect(html).toContain("root.textContent = &#x27;hello&#x27;");
-    expect(html).not.toContain('class="mocu-markdown__code-block"');
-    expect(html).not.toContain("<pre");
+    for (const content of [`![Interactive JavaScript demo](mocu-interactive-js:${id})`, `\`\`\`mocu-js\nmocu-interactive-js:${id}\n\`\`\``]) {
+      const html = renderMarkdown(content);
+      expect(html).toContain("Open saved preview");
+      expect(html).toContain("Slope calculator");
+      expect(html).not.toContain("root.textContent");
+      expect(html).not.toContain("<iframe");
+    }
   });
 
   it("does not execute ordinary JavaScript code fences", () => {
@@ -76,5 +56,20 @@ describe("MarkdownRenderer interactive JavaScript demos", () => {
 
     expect(html).toContain("not executed");
     expect(html).not.toContain("<iframe");
+  });
+});
+
+describe("MarkdownRenderer inline visual placement", () => {
+  it("replaces only the matching root paragraph and keeps stale data readable", async () => {
+    const { processInlineAnswer } = await import("../../../services/ai/inlineVisualAnswer");
+    const spec = { version:1,kind:"chart",title:"Trend",summary:"A clear trend.",source:{kind:"hypothetical"},type:"line",xLabel:"Time",x:[0,1],series:[{name:"Orders",unit:"orders",values:[0,2]}] };
+    const result = processInlineAnswer("Intro\n\n\`\`\`mocu-visual\n"+JSON.stringify(spec)+"\n\`\`\`\n\nAfter",true);
+    const html = renderToStaticMarkup(createElement(MarkdownRenderer,{content:result.content,visuals:result.visuals}));
+    expect(html).toContain("inline-visual-chart");
+    expect(html).toContain("Intro");
+    expect(html).toContain("After");
+    const stale = renderToStaticMarkup(createElement(MarkdownRenderer,{content:"NEW "+result.content,visuals:result.visuals}));
+    expect(stale).not.toContain("inline-visual-chart");
+    expect(stale).toContain("A clear trend.");
   });
 });

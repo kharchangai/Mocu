@@ -1,4 +1,4 @@
-import type { System } from './system';
+import type { System } from '../runtime/core/graph';
 
 export function upstreamNodes(system: System, id: string) {
   const found = new Set<string>();

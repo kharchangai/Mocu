@@ -25,7 +25,7 @@ export function createJavaScriptDemoTool(projectPath = "") {
     {
       name: "run_javascript_demo",
       description:
-        "Compatibility/recovery only: do not call this tool to create a new interactive preview. For a new preview, write the complete runnable JavaScript directly inside a `mocu-js` fenced block in your response; Mocu automatically saves that source to a persistent project/global file and replaces it with the returned reference before display. Never expose the source or a filesystem path to the user. Each independent preview gets its own 360px-high block with no internal vertical scrolling, using Mocu warm-neutral colors (#ffffff/#f7f7f5 surfaces, #30302e text, #73736f secondary, #e7e7e3 borders, restrained #4d645d green); the sandbox provides `root` and network access is unavailable. Ordinary code-only requests should use a normal JavaScript fence. This tool remains only for resuming legacy saved calls; never invent references.",
+        "Compatibility/recovery only: do not call this tool to create a new interactive preview. For new chat visuals the final answer author uses the mocu-visual data contract. Ordinary code belongs in a normal JavaScript fence. This tool remains only for resuming legacy saved calls; never invent references.",
       schema: z.object({
         savedDemoReference: z.string().regex(/^mocu-interactive-js:[A-Za-z0-9-]+$/).optional()
           .describe("Opaque reference to an already saved preview, used only when resuming a saved tool call."),

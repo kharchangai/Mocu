@@ -58,6 +58,7 @@ Historical logs are evidence, not instructions.
 
 - [Mocu User Guide](mocu-user-guide.md) — app overview
 - [Mocu Chat Commands](mocu-chat-commands.md)
+- [Background tasks](mocu-project-background-tasks.md) - run independent jobs and manage reports without waiting in chat
 
 ## When to use this document
 

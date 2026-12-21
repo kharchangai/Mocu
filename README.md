@@ -62,6 +62,11 @@ npm run tauri build   # produce an installer for this OS
 
 Per-OS setup steps (Windows, macOS, Ubuntu/Debian) are in the [install guide](https://kharchangai.github.io/Mocu/install.html).
 
+## Experimental personal server
+
+The Windows app can install, connect and update a Linux VPS from the **Server** tab using SSH credentials. The tab shows live worker heartbeats, availability, execution activity and approvals. The desktop build includes the server bundle, and Mocu manages the private connection in the background. Compatible managed Linux VPS hosts also receive
+a persistent lightweight Google Chrome Stable desktop, with automatic Browser Bridge setup and a live viewer in Server. For advanced administration, build the independent Node CLI with `npm run server:build`. See the [server and VPS guide](install-resources/docs/mocu-server.md) for supported workflows, installation, security and operation.
+
 ## Learn more
 
 - [User guide](install-resources/docs/mocu-user-guide.md) · [Agents](install-resources/docs/mocu-agents.md) · [Skills](install-resources/docs/mocu-skills.md)

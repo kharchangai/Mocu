@@ -1,0 +1,118 @@
+import { encodeBase64 } from '../sync/project';
+import { Client } from '../contracts/client';
+import type { System } from './graph';
+import type { BuildRunStep } from './graph-trace';
+import type { ModelHost,ToolHost } from './portable-execution-types';
+import { executeRelease } from './portable-execution';
+
+
+export type Progress={nodeId:string;position:number;kind:'model'|'tool';value:unknown};
+export function agentJournal(progress:Progress[],save:(entry:Omit<Progress,'kind'>&{kind:Progress['kind']|'begin'})=>Promise<void>){
+  const positions=new Map<string,number>();
+  return async <T>(nodeId:string,kind:Progress['kind'],execute:()=>Promise<T>):Promise<T>=>{
+    const position=positions.get(nodeId)??0;
+    positions.set(nodeId,position+1);
+    const previous=progress.find(p=>p.nodeId===nodeId&&p.position===position);
+    if(previous){
+      if(previous.kind!==kind)throw new Error('Agent checkpoint mismatch');
+      return previous.value as T;
+    }
+    if(kind==='tool')await save({nodeId,position,kind:'begin',value:null});
+    const value=await execute();
+    await save({nodeId,position,kind,value:value??null});
+    return value;
+  };
+}
+
+type Claim = {progress?:Progress[];approval?:'effectful'|'none';id:string;epoch:number;leaseMs:number;graph:unknown;input:unknown;workspaceInput?:unknown;workspaceManifest?:{path:string;encoding:'utf8'|'base64';hash:string;size:number}[];dependencies:Record<string,System>;checkpoints:{nodeId:string;payload:{step:BuildRunStep;hasValue:boolean;value:unknown}}[]};
+
+function wait(ms:number,signal:AbortSignal){
+  return new Promise<void>(resolve=>{
+    const done=()=>{clearTimeout(timer);signal.removeEventListener('abort',done);resolve();};
+    const timer=setTimeout(done,ms);
+    signal.addEventListener('abort',done,{once:true});
+    if(signal.aborted)done();
+  });
+}
+export async function runWorkerLoop(client:Client,stop:AbortSignal,capabilities:string[]|(()=>Promise<string[]>),model?:ModelHost,tools?:ToolHost,lifecycle?:{begin:(id:string)=>void;renew:()=>Promise<void>;end:(completed:boolean)=>Promise<void>}){
+  while (!stop.aborted) {
+    try {
+      await client.call('POST','/v1/workers/heartbeat',{capabilities:typeof capabilities==='function'?await capabilities():capabilities},stop);
+      const claimStarted=Date.now();
+      const job = await client.call<Claim|null>('POST','/v1/leases/claim',undefined,stop);
+      if (job) {
+        const abort = new AbortController();
+        const signal = AbortSignal.any([abort.signal,stop]);
+        let deadline = claimStarted+job.leaseMs-5000;
+        if (Date.now()>=deadline) continue;
+        let completed=false;
+        lifecycle?.begin(job.id+':'+job.epoch);
+        const renew = setInterval(async () => {
+          try {
+            const start = Date.now();
+            await client.call('POST','/v1/leases/renew',{id:job.id,epoch:job.epoch},signal);
+            deadline = Math.max(deadline,start+job.leaseMs-5000);
+            await lifecycle?.renew().catch(()=>{});
+          } catch { abort.abort(); }
+        },10_000);
+        const guard = setInterval(()=>{if (Date.now()>=deadline) abort.abort();},500);
+        try {
+          const scopedHost:ToolHost={capabilities:tools?.capabilities??[],async invoke(kind,ref,command,input,toolSignal,nodePath){
+            if(kind==='tool'&&ref==='schedule_action'&&command==='schedule_action')return client.call('POST','/v1/workers/schedules',{id:job.id,epoch:job.epoch,nodeId:nodePath,input},toolSignal);
+            if(kind==='tool'&&ref==='execution_policy'&&command==='explain')return client.call('POST','/v1/workers/policy',{id:job.id,epoch:job.epoch},toolSignal);
+            if(!tools)throw new Error('Tool host unavailable');
+            return tools.invoke(kind,ref,command,input,toolSignal,nodePath);
+          }};
+          let result: unknown = null;
+          let error: string | undefined;
+          try {
+            let workspaceInput=job.workspaceInput??job.input;
+            if(job.workspaceManifest){
+              const files=[];
+              for(const file of job.workspaceManifest){
+                const bytes=new Uint8Array(file.size);
+                for(let index=0;index*256*1024<file.size;index++){
+                  const part=await client.call<{data:string}>('POST','/v1/workers/blobs',{id:job.id,epoch:job.epoch,hash:file.hash,index},signal);
+                  bytes.set(Uint8Array.from(atob(part.data),char=>char.charCodeAt(0)),index*256*1024);
+                }
+                const actual=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+                if(actual!==file.hash)throw new Error('Snapshot blob hash mismatch');
+                const content=file.encoding==='utf8'?new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes):encodeBase64(bytes);
+                files.push({...file,content});
+              }
+              workspaceInput={files:files.map(({size,...file})=>file),input:job.input};
+            }
+            result = await executeRelease(job.graph,job.input,signal,job.id,undefined,{
+              journal:job.progress?agentJournal(job.progress,async entry=>{
+                try{
+                  await client.call('POST','/v1/steps/progress',{id:job.id,epoch:job.epoch,...entry},signal);
+                }catch(error){abort.abort();throw error;}
+              }):undefined,
+              restore: nodeId => {
+                const checkpoint = job.checkpoints.find(item=>item.nodeId===nodeId)?.payload;
+                return checkpoint && {step:checkpoint.step,value:checkpoint.hasValue ? checkpoint.value : undefined};
+              },
+              checkpoint: async (nodeId,step,value) => {
+                if (new TextEncoder().encode(JSON.stringify(value??null)).length>512*1024) throw new Error('step_output_too_large');
+                try {
+                  await client.call('POST','/v1/steps/checkpoint',{id:job.id,epoch:job.epoch,nodeId,payload:{step,hasValue:value!==undefined,value:value??null}},signal);
+                } catch (error) { abort.abort(); throw error; }
+              },
+            },model,async (nodeId,parameters)=>{
+              const response=await client.call<{approved:boolean}>('POST','/v1/steps/intent',{id:job.id,epoch:job.epoch,nodeId,journal:Boolean(job.progress),parameters:parameters??null},signal);
+              if(!response.approved)abort.abort();
+              if (Date.now()>=deadline) abort.abort();
+              signal.throwIfAborted();
+            },job.dependencies,[],scopedHost,workspaceInput,'',job.approval==='effectful'); }
+          catch (err) { error = (err instanceof Error ? err.message : String(err)).slice(0,8000); }
+          if (new TextEncoder().encode(JSON.stringify(result)).length>800*1024) { result=null;error='output_too_large'; }
+          if (!signal.aborted && Date.now()<deadline){
+            await client.call('POST','/v1/steps/finish',{id:job.id,epoch:job.epoch,result,error},signal);
+            completed=true;
+          }
+        } finally { clearInterval(renew); clearInterval(guard); await lifecycle?.end(completed).catch(()=>{}); }
+      }
+    } catch { if (!stop.aborted) console.error('Worker communication failed; retrying'); }
+    await wait(1000,stop);
+  }
+}

@@ -1,0 +1,39 @@
+﻿{
+  "project_summary": "Research summary of the personal server documented in install-resources/docs/mocu-server.md, with implementation evidence for the coordinator, worker tool profile, Windows UI and deployment configuration. The server is a portable Node service split into a coordinator (durable queue/API and policy/control plane) and workers (execution plane), with the desktop app providing SSH installation/tunneling, pairing, Build/chat submission and monitoring.",
+  "assumptions_and_unresolved_questions": [
+    "The request is research-only: no implementation changes are requested; this JSON records an evidence-based explanation rather than coding actions.",
+    "The README path server/README.md and server/index.ts do not exist; relevant implementation was instead confirmed in server/coordinator/http.ts, server/worker/tools.ts, server/deploy/mocu-coordinator.service and the desktop UI files.",
+    "Exact source line anchors below are from inspected current files; documentation evidence includes section headings and line ranges of install-resources/docs/mocu-server.md."
+  ],
+  "overall_acceptance_criteria": [
+    "Accurately describe architecture, supported agent/tool/extension execution, prerequisites, UI workflow, security boundaries and documented limitations.",
+    "Provide specific file paths and line anchors or clearly identified configuration/documentation excerpts for each major claim.",
+    "Make no project changes."
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "actions": "Explain architecture and execution flow. Evidence: install-resources/docs/mocu-server.md lines 19, 40-76, 78-108, 127-160 and 396-400 describes experimental portable Node bundle, coordinator plus workers, release/snapshot/request submission and known coverage caveat. server/deploy/mocu-coordinator.service lines 5-23 runs /usr/bin/node /opt/mocu/mocu.mjs server start as mocu-coordinator, stores durable state under /var/lib/mocu-server and applies systemd hardening/resource limits. server/coordinator/http.ts lines 41-57 creates coordinator HTTP API, requires owner token length >=32, exposes health/pair redemption and authenticates owner, worker or scoped client; lines 59-83 show client scope routes for status, publication, snapshot and run submission. Describe queue/coordinator as control and persistence plane, paired workers as execution plane; do not imply coordinator itself runs arbitrary desktop tools.",
+      "dependencies": [],
+      "expected_result": "A precise component and data-flow description supported by code and docs anchors."
+    },
+    {
+      "step": 2,
+      "actions": "Explain agents, tools and extensions on a server. Documentation install-resources/docs/mocu-server.md lines 270-298 says releases package selected Agent/Skill and MCP/extension commands and explicit agent children/subsystems, while actual external tool service configuration remains worker-local in MOCU_HOST_PROFILE. server/worker/tools.ts lines 10-20 defines strict profile entries for process, extension, HTTP and MCP drivers; lines 38-52 launches fixed executable/args without shell, JSON stdin and 30s timeout; lines 100-128 restrict MCP endpoints and reject redirects/origin changes; lines 131-163 enforce approved HTTP endpoint and bounded result; lines 165-180 load profile and advertise capabilities, with sessionProbe/model gating. State explicitly: server execution is portable supported workflow execution, not full parity with normal desktop chat or every extension SDK callback; extension execution uses JSON-RPC extension.execute and model callback only when allowModel is true (docs lines 272-298, implementation lines 17 and 73-80). User must separately install/configure host-side integrations and credentials.",
+      "dependencies": [1],
+      "expected_result": "Clear capability and prerequisite explanation without suggesting all local agents/tools/extensions work automatically on a VPS."
+    },
+    {
+      "step": 3,
+      "actions": "Explain prerequisites and desktop user workflow. Documentation lines 21-38 covers Windows desktop, Linux systemd VPS (Ubuntu/Debian x64/ARM64), SSH/root or sudo, Windows OpenSSH and forwarding, fingerprint verification, optional opt-in model transfer and auto install/pairing. Lines 44-55 give Node 22.12+ and npm, npm ci and npm run server:build producing server/dist/mocu.mjs. Lines 110-129 explain SSH tunnel/owner token or HTTPS reverse proxy. Lines 25-28 outline Server tab and Build→Server queue, and chat composer target selection. src/runtime/desktop/PersonalServerSettings.tsx lines 27-43 validates HTTPS model provider and builds saved model list; lines 109-129 health-checks and redeems pairing; lines 131-148 requires trusted host fingerprint and invokes vps_install with chosen credentials/models/desktopWorker. src/runtime/desktop/ServerPage.tsx lines 127-155 shows connection, monitoring, approvals/activity and settings; lines 146-152 approval detail/resolve, run details/cancel/abandon. src/runtime/desktop/server-status.ts lines 27-66 establishes refresh/poll behavior (3s). Distinguish managed private SSH connection from existing HTTPS pairing. Include install/update/retry behavior as documented, not as guaranteed for arbitrary hosts.",
+      "dependencies": [1],
+      "expected_result": "An actionable stepwise account of prerequisites, installation, pairing, workflow submission and monitoring with explicit UI anchors."
+    },
+    {
+      "step": 4,
+      "actions": "Explain security and limitations. Cite docs lines 27, 36, 76, 108, 112-129, 237-268, 272-298, 329-338, 348-360, 385-400. State public HTTP port should remain closed for SSH-tunnel mode; HTTPS requires valid TLS reverse proxy; owner token is administrative and distinct from worker/client tokens; one-time pairing and scope/capability grants restrict client access; host profile is trusted host-side config and process invocation uses fixed argv/no shell. Mention opt-in model keys are copied to VPS and VPS administrator can access them (PersonalServerSettings.tsx lines 246-247), external model provider receives input and may charge, effects may be uncertain and are not automatically retried, cancellation does not undo external effects, and needs_review requires manual examination. Explicit limitations from doc lines 398-400: incomplete parity with ordinary chat/project tools and extension callbacks, locked-session GUI and multi-device validation, direct media handling, unknown dependency transfer and real VPS installation validation; cleanup retention also incomplete (line 385).",
+      "dependencies": [1, 2, 3],
+      "expected_result": "Balanced security posture and concrete limitations, distinguishing controls from validation gaps."
+    }
+  ]
+}

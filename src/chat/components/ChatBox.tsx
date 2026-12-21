@@ -1,3 +1,11 @@
+import { serverChatContext } from '../../runtime/sync/chat-context';
+import { confirm } from '@tauri-apps/plugin-dialog';
+import { usePendingRemote } from '../../runtime/desktop/remote-outbox';
+import type { ChatResources } from '../../runtime/desktop/dispatch';
+import { pairedConnection, enqueueRemote, latestRemoteChatSubmission, receivedRemote, submittedRemoteRun, syncRemote, syncStatus } from '../../runtime/desktop/remote-sync';
+import { useServerStatus,refreshServerStatus } from '../../runtime/desktop/server-status';
+
+import { visualFollowupContext } from "../services/visualFollowupContext";
 import { useProjectTasks } from './ProjectTasks';
 import { chatSystems, systemSelection } from './chatSystems';
 import {
@@ -245,6 +253,7 @@ type ChatBoxProps = {
   projectPath?: string;
   projectChat?: boolean;
   projectDescription?: string;
+  onOpenServer: ()=>void;
 
   onEnsureChat: (
     firstMessage: string,
@@ -263,6 +272,7 @@ type ChatBoxProps = {
     generatedAudio?: ChatMessage['generatedAudio'],
     generatedVideos?: ChatMessage['generatedVideos'],
     postResponseWarnings?: ChatMessage['postResponseWarnings'],
+    visuals?: ChatMessage['visuals'],
   ) => ChatMessage;
   onUpdateMessageToolActivities: (
     chatId: string,
@@ -278,6 +288,7 @@ type ChatBoxProps = {
     chatId: string,
     messageId: string,
     content: string,
+    visuals?: ChatMessage['visuals'],
   ) => void;
 };
 
@@ -302,6 +313,7 @@ export function ChatBox({
   projectPath = '',
   projectChat = false,
   projectDescription = '',
+  onOpenServer,
   onEnsureChat,
   onAppendMessage,
   onReplaceMessage,
@@ -577,6 +589,60 @@ export function ChatBox({
     setRerunModelByMessageId({});
     projectMemoryRef.current = [];
   }, [chatId]);
+
+  const liveServer=useServerStatus();
+  const [remoteSelected,setRemoteSelected]=useState(false);
+  const backupKey=JSON.stringify(['mocu-project-live-v1',liveServer.profile?.id,liveServer.profile?.url,projectPath]);
+  const [backup,setBackup]=useState('');
+  useEffect(()=>{
+    setRemoteSelected(false);
+    setBackup(projectPath&&localStorage.getItem(backupKey)==='true'?backupKey:'');
+  },[backupKey,projectPath]);
+  const liveProject=backup===backupKey;
+  const [remoteNotice,setRemoteNotice]=useState('');
+  const [remoteSubmission,setRemoteSubmission]=useState<{id:string;chatId:string}>();
+  useEffect(()=>{if(!liveServer.profile){setRemoteSelected(false);setRemoteNotice('');setRemoteSubmission(undefined);}},[liveServer.profile?.id]);
+  const pendingEntries = usePendingRemote();
+  const activeSubmission=remoteSubmission&&(chatId===remoteSubmission.chatId||chatId===null)?remoteSubmission:chatId&&liveServer.profile?latestRemoteChatSubmission(chatId,liveServer.profile):undefined;
+  const remoteRunId=activeSubmission?submittedRemoteRun(activeSubmission.id):undefined;
+  const currentRemoteRun=liveServer.status?.runs.find(run=>run.id===remoteRunId);
+  const receivedRun=remoteRunId?receivedRemote().find(run=>run.id===remoteRunId):undefined;
+  const remoteStatusLabel=currentRemoteRun?.status??receivedRun?.status;
+  const remoteLabels:Record<string,string>={queued:'Waiting for a server worker',running:`Running on ${currentRemoteRun?.worker&&liveServer.status?.workers.find(w=>w.id===currentRemoteRun.worker)?.kind==='desktop'?'PC · server backup':'server'}${currentRemoteRun?.completedSteps?` · ${currentRemoteRun.completedSteps} checkpoints`:''}`,waiting_approval:'Waiting for approval in Server',succeeded:'Server response completed',failed:'Server execution failed · check Server',cancelled:'Server execution cancelled',needs_review:'Server execution needs review',partial:'Server job partially completed',expired:'Server job expired'};
+  const waitingForDelivery=Boolean(activeSubmission&&pendingEntries.some(item=>item.id===activeSubmission.id));
+  const remoteActive=waitingForDelivery||['queued','running','waiting_approval','needs_review'].includes(remoteStatusLabel??'');
+  let remoteDisplay='';
+  if(activeSubmission&&(liveProject||remoteSelected||remoteActive)){
+    if(waitingForDelivery)remoteDisplay=syncStatus()?'Waiting to send · check Server':'Waiting to send to server';
+    else if(remoteStatusLabel)remoteDisplay=remoteLabels[remoteStatusLabel]??remoteStatusLabel;
+    else remoteDisplay=remoteNotice||'Submitted to server';
+    if(remoteStatusLabel&&liveServer.connection==='unreachable'&&!waitingForDelivery)remoteDisplay+=' · last known status';
+  }
+  const sendRemoteText = async (text:string,resources:ChatResources) => {
+    const profile=pairedConnection();
+    if(!profile)throw new Error('The personal server is disconnected.');
+    if(!text.trim()||isLoading)return;
+    setIsPreparingChat(true);
+    try{
+      setRemoteNotice('');
+      const {prepareChat,resolveAgent}=await import('../../runtime/desktop/chat-dispatch');
+      const workers=liveServer.connection==='connected'?liveServer.status?.workers:undefined;
+      const {taskPlacement}=await import('../../runtime/desktop/live-run');
+      const placement=taskPlacement(profile,liveServer,resources.live);
+      const agent=await resolveAgent(text,resources.agent);
+      const id=crypto.randomUUID();
+      const {graph,dependencies,snapshotId,project}=await prepareChat(profile,projectPath,id,text,{...resources,agent},workers);
+      const history=[...messages.map(message=>({role:message.role,content:message.content})),{role:'user',content:text}];
+      const input=serverChatContext(history);
+      const result=await onEnsureChat(text,projectPath,[],[],chatId);
+      await enqueueRemote({id,connectionId:profile.id,url:profile.url,graph,dependencies,input,placement,live:resources.live||undefined,snapshotId,snapshotMode:snapshotId?'workspace':undefined,policyContext:project?{project,override:false}:undefined,target:{chatId:result.chatId,projectPath:projectPath.trim()}});
+      setRemoteSubmission({id,chatId:result.chatId});
+      if(!result.wasCreated)onAppendMessage(result.chatId,'user',text);
+      setDraftMessage('');
+      setRemoteNotice('Saved for server delivery. Follow the job in Server.');
+      void syncRemote().then(()=>refreshServerStatus());
+    }finally{setIsPreparingChat(false);}
+  };
 
   const handleSendMessage = async (
     text: string,
@@ -858,7 +924,7 @@ export function ChatBox({
       }
       cancelledRunRecorded = true;
 
-      const partialAnswer = getLiveAgentAnswer(requestChatId);
+      const partialAnswer = getLiveAgentAnswer(requestChatId).replace(/^\s*(?:Preparing visualization…|در حال آماده‌سازی نمایش…)\s*$/gm, "").trim();
       const activeSnapshot = getProjectAgentRunSnapshot(requestChatId);
       const activities = getPendingToolActivities(requestChatId);
       const checkpointUserPrompt =
@@ -941,6 +1007,8 @@ export function ChatBox({
            */
           [CHAT_ID_CONFIG_KEY]: requestChatId,
           projectPath: effectiveProjectPath,
+          interactiveVisuals: import.meta.env.VITE_INLINE_VISUALS !== "false",
+          visualContext: visualFollowupContext(normalizedText, messages),
           /*
            * Skills selected with the /skill command are resolved inside
            * the agent into their SKILL.md system-prompt content.
@@ -1065,6 +1133,7 @@ export function ChatBox({
         completedAudio,
         completedVideos,
         postResponseWarnings,
+        "visuals" in agentResult ? agentResult.visuals : undefined,
       );
       completedAssistantMessage = assistantMessage;
 
@@ -1289,6 +1358,8 @@ export function ChatBox({
           thread_id: chatId,
           [CHAT_ID_CONFIG_KEY]: chatId,
           projectPath: effectiveProjectPath,
+          interactiveVisuals: import.meta.env.VITE_INLINE_VISUALS !== "false",
+          visualContext: visualFollowupContext(userMessage.content, messages.slice(0,userIndex)),
           selectedSkills: chatResourceSelection.skills.map((skill) => skill.name),
           selectedExtensions: chatResourceSelection.extensions.map((extension) => extension.id),
           selectedMcpServers: chatResourceSelection.mcpServers.map((server) => server.id),
@@ -1332,7 +1403,7 @@ export function ChatBox({
         ...current,
         [assistantMessage.id]: { model, reasoningEffort },
       }));
-      onReplaceMessage(chatId, assistantMessage.id, response);
+      onReplaceMessage(chatId, assistantMessage.id, response, "visuals" in agentResult ? agentResult.visuals : undefined);
       const toolActivities = toolActivity.commit(chatId, assistantMessage.id);
       onUpdateMessageToolActivities(chatId, assistantMessage.id, toolActivities);
       notifyChatRun(chatId, 'completed');
@@ -1706,6 +1777,8 @@ export function ChatBox({
                             generatedImages={message.generatedImages}
                             generatedAudio={message.generatedAudio}
                             generatedVideos={message.generatedVideos}
+                            visuals={message.visuals}
+                            onVisualContinue={draft => setDraftMessage(previous => previous.trim() ? previous + "\n\n" + draft : draft)}
                             postResponseWarnings={message.postResponseWarnings}
                             footer={messageIndex === lastAssistantIndex ? memoryFooter : undefined}
                             failureDetails={getProjectAgentFailureDetails(message.content)}
@@ -1764,6 +1837,16 @@ export function ChatBox({
         onAskUserAnswer={handleAskUserAnswer}
         onValueChange={setDraftMessage}
         onSend={handleSendMessage}
+        remoteExecution={liveServer.profile?{
+          selected:remoteSelected,live:liveProject,online:liveServer.connection==='connected'||liveServer.connection==='update-required',
+          status:liveServer.connection==='connected'?`${liveServer.status?.workers.filter(worker=>worker.kind==='server'&&worker.state==='ready').length??0} server workers ready`:liveServer.connection==='update-required'?'Connected · live status update available':'Server connection unavailable · messages will wait',
+          notice:remoteDisplay,onSelect:async (selected,live)=>{
+            if(live&&!liveProject&&!await confirm('Enable backup for this project? New messages, conversation context, selected resources, approved files and progress will be stored on your paired server. It can take over if this PC disconnects.'))return;
+            localStorage.setItem(backupKey,String(Boolean(live)));
+            setBackup(live?backupKey:'');
+            setRemoteSelected(selected);
+          },onSend:sendRemoteText,onOpenStatus:onOpenServer,
+        }:undefined}
         onStop={handleStopGeneration}
         isLoading={isLoading}
         interactionActive={Boolean(extensionInteraction)}

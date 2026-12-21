@@ -7,7 +7,7 @@ export const AGENT_TOOL_CATALOG = [
   {
     name: "run_javascript_demo",
     description:
-      "Legacy preview tool retained only for resuming old saved calls. For new previews, write complete source in a mocu-js response fence; Mocu persists it automatically and replaces it with a reference before display. Do not use this tool to create a preview.",
+      "Legacy preview tool retained only for resuming old saved calls. New chat visuals are specified by the final answer author using the mocu-visual data contract. Do not use this tool to create a preview.",
   },
   {
     name: "terminal_executor",

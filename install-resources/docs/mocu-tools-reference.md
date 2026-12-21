@@ -44,7 +44,7 @@ The available schema for this run is authoritative. Saved-agent tool groups such
 - `generate_image` takes prompt and optional resolution (1K, 2K, 4K), aspect_ratio and input_references. Use the configured image API and only relevant reference images.
 - `generate_video` takes prompt and optional duration (1?30 seconds subject to provider limits), size such as 854x480, and frame_images with first_frame or last_frame roles. Wait for the saved result.
 - Return the exact display_markdown from a successful media call to display the asset. Do not construct paths or claim a failed generation succeeded.
-- `run_javascript_demo` is legacy only. For a new interactive preview use the mocu-js fence described in Task recipes.
+- `run_javascript_demo` is legacy only. The final chat answer author uses the built-in mocu-visual data contract described in [Task recipes](mocu-task-recipes.md).
 
 ## File tools
 

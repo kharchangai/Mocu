@@ -1,0 +1,17 @@
+<service>
+  <id>MocuWorker</id>
+  <name>Mocu Headless Worker</name>
+  <description>Personal server approved headless execution worker</description>
+  <executable>NODE_EXE</executable>
+  <arguments>"%BASE%\mocu.mjs" worker start</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+  <env name="MOCU_SERVICE_CONFIG" value="%BASE%\service.json"/>
+  <startmode>Automatic</startmode>
+  <depend>MocuCoordinator</depend>
+  <serviceaccount><domain>NT AUTHORITY</domain><user>NetworkService</user></serviceaccount>
+  <requiredPrivileges><privilege>SeChangeNotifyPrivilege</privilege></requiredPrivileges>
+  <onfailure action="restart" delay="5 sec"/>
+  <stoptimeout>45 sec</stoptimeout>
+  <logpath>%BASE%/logs</logpath>
+  <log mode="roll"/>
+</service>

@@ -1,0 +1,23 @@
+name: Server checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  headless:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run server:build
+      - run: npm test -- server src/runtime/core/portable-execution.test.ts src/build/system.test.ts src/build/conditions.test.ts
+      - run: node server/dist/mocu.mjs run local server/examples/sum.json server/examples/numbers.json

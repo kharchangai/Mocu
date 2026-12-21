@@ -60,6 +60,7 @@ import { AgentsPage } from './components/agents/AgentsPage';
 import { ExtensionAppsPage } from '../extensions/components/ExtensionAppsPage';
 import { ProjectLanding } from './components/ProjectLanding';
 import { BuildPage } from '../build/BuildPage';
+import { ServerPage } from '../runtime/desktop/ServerPage';
 import { ChatRunNotices } from './components/ChatRunNotices';
 import { OPEN_NOTIFIED_CHAT_EVENT, useChatRunNotices } from './services/chatRunNotices';
 import { isChatRunActive } from './services/chatRuns';
@@ -114,6 +115,7 @@ const CHAT_PAGE_ITEMS: readonly ChatSidebarItemId[] = [
   'mcp',
   'agents',
   'build',
+  'server',
   'app',
   'settings',
 ];
@@ -640,6 +642,7 @@ function ChatPage() {
           }
 
           case 'build':
+          case 'server':
           case 'agents': {
             setActiveItem(item);
             setIsChatsOpen(false);
@@ -780,6 +783,7 @@ function ChatPage() {
       <div className="chat-conversation-main">
 
         <ChatBox
+          onOpenServer={()=>handleSidebarSelect('server')}
           key={activeChatId ?? currentProjectPath}
           chatId={activeChatId}
           messages={
@@ -852,7 +856,10 @@ function ChatPage() {
         return <ExtensionAppsPage onBrowseExtensions={() => handleSidebarSelect('extensions')} />;
 
       case 'build':
-        return <BuildPage />;
+        return <BuildPage onOpenServer={()=>handleSidebarSelect('server')} />;
+
+      case 'server':
+        return <ServerPage onOpenBuild={()=>handleSidebarSelect('build')} />;
 
       case 'agents':
         return <AgentsPage />;
@@ -864,6 +871,7 @@ function ChatPage() {
          */
         return (
           <Settings
+            onOpenServer={()=>handleSidebarSelect('server')}
             onClose={() => {
               setActiveItem('new-chat');
               setIsChatsOpen(false);

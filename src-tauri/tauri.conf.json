@@ -4,9 +4,9 @@
   "version": "0.3.6",
   "identifier": "com.mocu.app",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "npm run server:build && npm run dev",
     "devUrl": "http://localhost:1431",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run server:build && npm run build",
     "frontendDist": "../dist"
   },
   "app": {

@@ -1,3 +1,4 @@
+import type { InlineVisual } from "../types/inlineVisual";
 import { Box as MocuMark } from 'lucide-react';
 import {
   memo,
@@ -16,6 +17,8 @@ import "./AssistantMessage.css";
 
 type AssistantMessageProps = {
   content: string;
+  visuals?: InlineVisual[];
+  onVisualContinue?: (draft: string) => void;
   generatedImages?: GeneratedChatImage[];
   generatedAudio?: GeneratedChatAudio[];
   generatedVideos?: GeneratedChatVideo[];
@@ -107,6 +110,8 @@ function RetryIcon() {
 
 function AssistantMessageImpl({
   content,
+  visuals,
+  onVisualContinue,
   generatedImages = [],
   generatedAudio = [],
   generatedVideos = [],
@@ -231,6 +236,8 @@ function AssistantMessageImpl({
               generatedImages={generatedImages}
               generatedAudio={generatedAudio}
               generatedVideos={generatedVideos}
+              visuals={visuals}
+              onVisualContinue={onVisualContinue}
               projectPath={projectPath}
             />
           )}

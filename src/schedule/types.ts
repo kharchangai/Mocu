@@ -1,3 +1,5 @@
+import type { RunRequest } from '../runtime/contracts/execution';
+import type { Calendar } from '../runtime/contracts/calendar';
 // src/schedule/types.ts
 //
 // Core types for the Mocu schedule system.
@@ -23,6 +25,7 @@ export type ScheduleStatus =
 
 export type ScheduleItem = {
   id: string;
+  remote?: {clientId:string;url:string;request:RunRequest;next:number;calendar?:Calendar;state:'pending'|'server'|'returning';remoteId?:string};
 
   /** Short human-readable title, e.g. "Party reminder" or "Daily news analysis". */
   title: string;

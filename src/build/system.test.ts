@@ -16,6 +16,13 @@ const skill: Node = { ...input, id: 'skill', kind: 'skill', ref: 'review' };
 const extension: Node = { ...input, id: 'extension', kind: 'extension', ref: 'com.mocu.transform' };
 
 describe('Build graph', () => {
+  it('runs the portable data tool through the ordinary Build entry point', async () => {
+    const sum: Node = {...input,id:'sum',kind:'tool',ref:'data',command:'sum'};
+    const graph: System = {id:'portable',name:'Portable',projectPath:'',nodes:[input,sum],
+      edges:[{from:'input',to:'sum',kind:'flow'}]};
+    await expect(executeSystem(graph,{agents:[],skills:[],extensions:[],servers:[]},
+      '[1,2,3]',new AbortController().signal,vi.fn())).resolves.toBe(6);
+  });
   it('passes a nested workflow result to the parent and rejects recursive calls', async () => {
     const stored = new Map<string, string>();
     vi.stubGlobal('localStorage', {

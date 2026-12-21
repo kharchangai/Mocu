@@ -1,0 +1,28 @@
+[Unit]
+Description=Mocu headless worker
+After=mocu-coordinator.service
+Wants=mocu-coordinator.service
+
+[Service]
+Type=simple
+User=mocu-worker
+Group=mocu-worker
+EnvironmentFile=/etc/mocu/worker.env
+Environment=MOCU_URL=http://127.0.0.1:8787
+Environment=MOCU_EXTENSION_DATA=/var/lib/mocu-worker/extensions
+StateDirectory=mocu-worker
+WorkingDirectory=/opt/mocu
+ExecStart=/usr/bin/node /opt/mocu/mocu.mjs worker start
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictSUIDSGID=true
+MemoryMax=768M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

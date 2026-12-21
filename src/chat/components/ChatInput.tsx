@@ -1,3 +1,5 @@
+import { confirm } from '@tauri-apps/plugin-dialog';
+import { serverIntent, longTask, type ChatResources } from '../../runtime/desktop/dispatch';
 import { chatSystems, systemSelection, type ChatSystem } from './chatSystems';
 import { BUILD_SYSTEMS_CHANGED } from '../../build/storage';
 import {
@@ -10,6 +12,8 @@ import {
   ChevronDown,
   CircleUserRound,
   RefreshCw,
+  Server,
+  Monitor,
   Search,
   X,
 } from 'lucide-react';
@@ -142,6 +146,16 @@ export type ChatInputProps = {
   onInteractionSend?: (text: string) => void | Promise<void>;
   interaction?: ExtensionInteraction | null;
   onInteractionChoose?: (actionId: string) => void;
+  remoteExecution?: {
+    selected: boolean;
+    live?: boolean;
+    status: string;
+    online: boolean;
+    notice: string;
+    onSelect: (server:boolean,live?:boolean)=>void | Promise<void>;
+    onSend: (text:string,resources:ChatResources)=>Promise<void>;
+    onOpenStatus: ()=>void;
+  };
 };
 
 type CommandMenuMode = 'commands' | 'skills' | 'extensions' | 'agents' | 'mcp' | 'systems';
@@ -218,7 +232,9 @@ export function ChatInput({
   onInteractionSend,
   interaction = null,
   onInteractionChoose,
+  remoteExecution,
 }: ChatInputProps) {
+  const remoteSelected=Boolean((remoteExecution?.selected||remoteExecution?.live)&&!interactionActive);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const attachmentAreaRef = useRef<HTMLDivElement | null>(null);
@@ -443,7 +459,7 @@ export function ChatInput({
     !isPreparingImages &&
     (interactionActive
       ? interactionInputEnabled && safeValue.trim().length > 0
-      : !isLoading && (safeValue.trim().length > 0 || imageAttachments.length > 0));
+      : !isLoading && (safeValue.trim().length > 0 || (!remoteSelected&&imageAttachments.length > 0)));
   /*
    * Names/ids of the pinned resources, used by the toggle menu to mark
    * which switches are on and by the chip row to render them.
@@ -1715,6 +1731,22 @@ export function ChatInput({
       ? { id: mentionedAgent.id, name: mentionedAgent.name, path: mentionedAgent.path }
       : selectedAgent ?? pinnedResources.agent;
 
+    const requested=Boolean(normalizedProjectPath&&!interactionActive&&serverIntent(message));
+    const suggested=Boolean(normalizedProjectPath&&!interactionActive&&remoteExecution&&longTask(message));
+    if(requested&&!remoteExecution){setSendError('Connect a personal server in Server first.');return;}
+    if(remoteExecution&&(remoteSelected||requested||suggested&&await confirm('Run this long task on your personal server so it continues when this PC closes? Cancel keeps it on this PC.'))){
+      if(!message)return;
+      if(attachmentsToSend.length||mcpServersToSend.length||mentionedAgents.length>1){
+        setSendError('Server chat accepts one agent, skills, extensions and project files. Remove images, extra agents or MCP selections.');return;
+      }
+      if(!remoteSelected&&requested&&!await confirm('Send this conversation, selected resources and approved project files to your personal server?'))return;
+      setSendError(null);
+      try{
+        await remoteExecution.onSend(message,{live:remoteExecution.live&&!requested,agent:agentToSend?.name,systems:systemSelection(message,systems,pinnedSystems),skills:skillsToSend.map(s=>s.name),extensions:extensionsToSend.map(e=>e.id),files:fileReferencesToSend.map(f=>f.absolutePath)});
+        closeCommandMenu();closeFileMentionMenu();setSelectedAgent(null);setSelectedSkills([]);setSelectedExtensions([]);setSelectedFileReferences([]);
+      }catch(error){setSendError(error instanceof Error?error.message:String(error));}
+      return;
+    }
     setSendError(null);
     closeCommandMenu();
     closeFileMentionMenu();
@@ -2297,6 +2329,14 @@ export function ChatInput({
             />
           )}
 
+          {remoteExecution && !interactionActive && <div className="chat-composer-target-row">
+              <div className="composer-execution-target" role="group" aria-label="Where the message runs">
+                <button type="button" title="Run message on this computer" aria-pressed={!remoteSelected} disabled={isLoading} onClick={()=>{setSendError(null);void remoteExecution.onSelect(false);textareaRef.current?.focus();}}><Monitor size={14}/><span>This PC</span></button>
+                <button type="button" title={`Run text on the personal server · ${remoteExecution.status}`} aria-pressed={remoteExecution.selected} disabled={isLoading} onClick={()=>{setSendError(null);closeCommandMenu();closeFileMentionMenu();setIsResourceMenuOpen(false);setIsModelMenuOpen(false);setIsEffortMenuOpen(false);void remoteExecution.onSelect(true);textareaRef.current?.focus();}}><Server size={14}/><span>Server</span><i className={remoteExecution.online?'execution-dot execution-dot--online':'execution-dot'} aria-hidden="true"/></button>
+                {normalizedProjectPath&&<button type="button" aria-pressed={!!remoteExecution.live} title="Prefer this PC and let the server resume from saved progress" disabled={isLoading} onClick={()=>{setSendError(null);void remoteExecution.onSelect(false,true);}}>PC + backup</button>}
+              </div>
+          </div>}
+
           <div className="chat-input-editor">
             <div
               ref={highlightRef}
@@ -2341,7 +2381,7 @@ export function ChatInput({
                 ? interactionInputEnabled
                   ? interactionInputPlaceholder ?? `Message ${interaction?.extensionName ?? 'the extension'}…`
                   : 'Choose an action above to continue'
-                : `Message ${agentName}`
+                : remoteExecution?.live ? 'Message with server backup…' : remoteSelected ? 'Send a text message to your server…' : `Message ${agentName}`
             }
             rows={1}
             dir={inputDirection}
@@ -2353,7 +2393,7 @@ export function ChatInput({
             aria-label={
               interactionActive
                 ? `Reply to ${interaction?.extensionName ?? 'extension'}`
-                : `Message ${agentName}`
+                : remoteSelected ? 'Message on personal server' : `Message ${agentName}`
             }
             aria-expanded={isCommandMenuOpen || isFileMentionMenuOpen}
             aria-controls={
@@ -2374,6 +2414,7 @@ export function ChatInput({
 
           <div className="chat-composer-footer">
             <div className="chat-composer-left-actions">
+              {remoteSelected ? <span className="composer-server-hint">Choose an agent with / or a project file with @</span> : <>
               <button
                 type="button"
                 className={`composer-icon-button chat-tools-button${
@@ -2701,6 +2742,7 @@ export function ChatInput({
                   )}
                 </div>
               ) : null}
+              </>}
             </div>
 
             {speech.isRecording ? (
@@ -2792,7 +2834,7 @@ export function ChatInput({
                   aria-label={
                     interactionActive
                       ? `Send reply to ${interaction?.extensionName ?? 'extension'}`
-                      : 'Send message'
+                      : remoteSelected ? 'Send message to personal server' : 'Send message on this PC'
                   }
                 >
                   <ArrowUp size={19} />
@@ -2801,6 +2843,8 @@ export function ChatInput({
             </div>
           </div>
         </div>
+
+        {remoteExecution&&(remoteSelected||remoteExecution.notice)&&<div className="composer-server-status" role="status"><span>{remoteExecution.notice||remoteExecution.status}</span><button type="button" onClick={remoteExecution.onOpenStatus}>Server status</button></div>}
 
         {sendError ? (
           <p className="chat-input-error" role="alert">

@@ -21,6 +21,7 @@ import "./Settings.css";
 type SettingsProps = {
   onClose?: () => void;
   onSaved?: () => void | Promise<void>;
+  onOpenServer?: () => void;
 };
 
 type LlmTierCardProps = { title: string; description: string; model: string; disabled: boolean; onModelChange: (value: string) => void };
@@ -29,6 +30,7 @@ const LlmTierCard: React.FC<LlmTierCardProps> = ({ title, description, model, di
 export const Settings: React.FC<SettingsProps> = ({
   onClose,
   onSaved,
+  onOpenServer,
 }) => {
   // Shared LLM gateway settings
   const settingsScroll = useRef<HTMLDivElement>(null);
@@ -417,6 +419,7 @@ export const Settings: React.FC<SettingsProps> = ({
           { id: "speech", label: "Speech" },
           { id: "media", label: "Media" },
           { id: "research", label: "Research" },
+          { id: "server", label: "Personal Server" },
           { id: "updates", label: "Updates" },
         ].map(({ id, label }) => (
           <button key={id} type="button" onClick={() => {
@@ -857,6 +860,12 @@ export const Settings: React.FC<SettingsProps> = ({
         </section>
 
         {/* ---------- App updates ---------- */}
+        <section className="settings-section">
+          <h5 className="settings-section-label" data-settings-section="server" tabIndex={-1}>Personal Server</h5>
+          <div className="settings-card"><h4 className="settings-card-title">Server &amp; workers</h4><p className="settings-card-description">Manage your VPS connection, live worker status and execution activity in the Server tab.</p>
+            {onOpenServer&&<button type="button" className="settings-button-secondary" onClick={onOpenServer}>Open Server</button>}
+          </div>
+        </section>
         <section className="settings-section">
           <h5 className="settings-section-label" data-settings-section="updates" tabIndex={-1}>Software Updates</h5>
           <div className="settings-card">

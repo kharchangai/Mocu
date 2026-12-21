@@ -359,6 +359,19 @@ describe('project agent post-response memory diagnostics', () => {
 });
 
 describe.each(['chat', 'project'] as const)('%s agent image input', (kind) => {
+  it("returns visual metadata separately from model conversation and avoids a summary call", async () => {
+    const spec = { version:1,kind:"scenario",title:"Queue",summary:"20 orders remain.",source:{kind:"hypothetical"},unit:"orders",controls:[{id:"in",label:"Arrivals",unit:"orders/min",min:5,max:15,step:1,initial:12}],compute:{operation:"accumulation",input:"in",capacity:10,steps:10,initial:0},expected:20 };
+    mocks.stream.mockReset().mockResolvedValue(new AIMessage("Before\n\n```mocu-visual\n"+JSON.stringify(spec)+"\n```\n\nAfter"));
+    const state = { messages:[new HumanMessage("Explain how the queue grows")],memoryContext:"" };
+    const options = { configurable: { ...config.configurable, interactiveVisuals:true } };
+    const result = kind === "chat" ? await callChatAgent(state,options) : await callProjectAgent(state,"E:/demo",options);
+    expect(mocks.stream).toHaveBeenCalledTimes(1);
+    expect(result.messages[0].content).toContain("Before");
+    expect(result.messages[0].content).toContain("After");
+    expect(result.messages[0].content).not.toContain("mocu-visual");
+    expect("visuals" in result && result.visuals).toHaveLength(1);
+    expect(result.messages[0].additional_kwargs).not.toHaveProperty("visuals");
+  });
   it.each(['Compare the images.', ''])('retains all images in the actual model call (text: %s)', async (text) => {
     const input = buildHumanMessageWithImages(text, attachments);
     const state = { messages: [input], memoryContext: '' };

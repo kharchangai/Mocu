@@ -1,3 +1,5 @@
+import { validatedVisuals, type InlineVisual } from "../../types/inlineVisual";
+import { InlineVisualView } from "../InlineVisual";
 import {
   isValidElement,
   memo,
@@ -33,6 +35,8 @@ export type MarkdownDirection =
 
 export type MarkdownRendererProps = {
   content: string;
+  visuals?: InlineVisual[];
+  onVisualContinue?: (draft: string) => void;
   className?: string;
   direction?: MarkdownDirection;
   generatedImages?: GeneratedChatImage[];
@@ -258,12 +262,14 @@ function InteractiveJavaScriptDemo({
   id: string;
   projectPath?: string;
 }) {
+  const [launched, setLaunched] = useState(false);
   const [demo, setDemo] = useState(() => getJavaScriptDemo(id));
   const [isLoading, setIsLoading] = useState(() => !getJavaScriptDemo(id));
   const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
+    setLaunched(false);
     const cached = getJavaScriptDemo(id);
     setDemo(cached);
     setIsLoading(!cached);
@@ -277,7 +283,7 @@ function InteractiveJavaScriptDemo({
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
   useEffect(() => {
-    if (!demo) return;
+    if (!demo || !launched) return;
 
     const timeout = window.setTimeout(() => {
       if (!iframeRef.current) return;
@@ -297,7 +303,7 @@ function InteractiveJavaScriptDemo({
       window.clearTimeout(timeout);
       window.removeEventListener("message", handleMessage);
     };
-  }, [demo, id]);
+  }, [demo, id, launched]);
 
   if (isLoading && !demo) {
     return (
@@ -317,6 +323,10 @@ function InteractiveJavaScriptDemo({
         <span>If it still cannot be loaded, ask the agent to create the preview again.</span>
       </span>
     );
+  }
+
+  if (!launched) {
+    return <span className="mocu-markdown__javascript-demo"><strong>{demo.title}</strong><button type="button" onClick={() => setLaunched(true)}>{getTextDirection(demo.title) === "rtl" ? "باز کردن نمایش ذخیره‌شده" : "Open saved preview"}</button></span>;
   }
 
   const escapeScriptEnd = (value: string) =>
@@ -391,6 +401,8 @@ function CodeBlock({
 
 function MarkdownRendererImpl({
   content,
+  visuals,
+  onVisualContinue,
   className = "",
   direction = "auto",
   generatedImages = [],
@@ -402,6 +414,15 @@ function MarkdownRendererImpl({
     return null;
   }
 
+  const cleanContent = content.trim();
+  const valid = validatedVisuals(cleanContent, visuals);
+  const markVisualParagraphs = () => (tree: { children: Array<{ type: string; position?: { start: { offset?: number }; end: { offset?: number } }; data?: Record<string, unknown> }> }) => {
+    for (const node of tree.children) {
+      if (node.type !== "paragraph") continue;
+      const match = valid.find(v => v.start === node.position?.start.offset && v.end === node.position?.end.offset);
+      if (match) node.data = { ...node.data, hProperties: { "data-visual-id": match.id } };
+    }
+  };
   const resolvedDirection =
     direction === "auto"
       ? getTextDirection(content)
@@ -420,7 +441,7 @@ function MarkdownRendererImpl({
       dir={resolvedDirection}
     >
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath]}
+        remarkPlugins={[remarkGfm, remarkMath, markVisualParagraphs]}
         rehypePlugins={[
           [rehypeKatex, { throwOnError: false }],
           [
@@ -433,6 +454,12 @@ function MarkdownRendererImpl({
         ]}
         urlTransform={(url) => url.startsWith("mocu-generated-image:") || url.startsWith("mocu-generated-audio:") || url.startsWith("mocu-generated-video:") || url.startsWith("mocu-interactive-js:") ? url : defaultUrlTransform(url)}
         components={{
+          p: ({ node, children, ...props }) => {
+            const id = node?.properties?.["data-visual-id"];
+            const visual = valid.find(v => v.id === id);
+            if (visual) return <InlineVisualView visual={visual} stateKey={visuals?.find(v => v.id === visual.id) ?? visual} onContinue={onVisualContinue} />;
+            return <p {...props}>{children}</p>;
+          },
           pre: (props) => <CodeBlock {...props} projectPath={projectPath} />,
 
           table: ({

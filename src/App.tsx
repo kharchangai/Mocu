@@ -1,3 +1,7 @@
+import { remoteVoiceEnabled } from './runtime/desktop/remote-sync';
+import { remoteVoiceResponse } from './runtime/desktop/remote-voice';
+import { startDesktopWorker } from './runtime/desktop/desktop-worker';
+import { startRemoteSync } from './runtime/desktop/remote-sync';
 import {startEngine} from './triggers/engine';
 // src/App.tsx
 import { useEffect, useRef, useState } from 'react';
@@ -118,6 +122,8 @@ function App() {
     transcriptVisible: transcriptText.trim().length > 0,
     disabled: !isMocuWindow,
   });
+
+  useEffect(()=>{if(!isChatWindow)return;const stopSync=startRemoteSync();const stopWorker=startDesktopWorker();return ()=>{stopSync();stopWorker();};},[isChatWindow]);
 
   useEffect(() => {
     const syncRoute = () => {
@@ -685,12 +691,9 @@ function App() {
           setTranscriptSpeaker('user');
           setTranscriptText(userText);
 
-          const response = await chatWithMocu(
-            userText,
-            signal,
-            undefined,
-            previousVoiceTurnRef.current ?? undefined,
-          );
+          const response = remoteVoiceEnabled()
+            ? await remoteVoiceResponse(userText,signal,previousVoiceTurnRef.current??undefined)
+            : await chatWithMocu(userText,signal,undefined,previousVoiceTurnRef.current??undefined);
 
           if (
             pipelineId !== pipelineIdRef.current ||

@@ -77,6 +77,12 @@ fn prepare_install_resources() -> Result<(), Box<dyn std::error::Error>> {
     ] {
         copy_filtered(&source.join(folder), &staged.join(folder))?;
     }
+    let server = project_root.join("server/dist/mocu.mjs");
+    println!("cargo:rerun-if-changed={}", server.display());
+    if server.is_file() {
+        fs::create_dir_all(staged.join("server"))?;
+        fs::copy(server, staged.join("server/mocu.mjs"))?;
+    }
     Ok(())
 }
 

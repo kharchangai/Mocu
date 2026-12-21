@@ -105,7 +105,7 @@ export function stopScheduler(): void {
 }
 
 function isDue(item: ScheduleItem, now: Date): boolean {
-  if (item.status !== 'pending') return false;
+  if (item.remote||item.status !== 'pending') return false;
 
   const time = new Date(item.time);
   if (Number.isNaN(time.getTime())) return false;
@@ -120,6 +120,7 @@ function isDue(item: ScheduleItem, now: Date): boolean {
 }
 
 export function queueScheduleRun(item: ScheduleItem): Promise<ScheduleRunLog> {
+  if(item.remote)throw new Error('Schedule is owned by the personal server');
   if (activeRuns.has(item.id) || manualRuns.has(item.id)) {
     throw new Error('This task already has an active or queued run.');
   }
@@ -245,6 +246,7 @@ async function processDueSchedules(): Promise<void> {
 }
 
 async function runTask(item: ScheduleItem, trigger: 'scheduled' | 'manual'): Promise<ScheduleRunLog | null> {
+  if((await getSchedule(item.id))?.remote)throw new Error('Schedule is owned by the personal server');
   const startedAt = new Date().toISOString();
   if (trigger === 'scheduled') {
     const claimed = await updateSchedule(item.id, {

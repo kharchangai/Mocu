@@ -1,0 +1,10 @@
+{
+  "id": "example-sum",
+  "name": "Sum numbers",
+  "projectPath": "",
+  "nodes": [
+    {"id":"input","kind":"input","ref":"","title":"Numbers","x":0,"y":0},
+    {"id":"sum","kind":"tool","ref":"data","command":"sum","title":"Sum","x":260,"y":0}
+  ],
+  "edges": [{"from":"input","to":"sum","kind":"flow"}]
+}

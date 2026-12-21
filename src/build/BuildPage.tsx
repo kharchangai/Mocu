@@ -1,3 +1,4 @@
+import { ServerRuns } from '../runtime/desktop/ServerRuns';
 import {TriggerEditor} from '../triggers/Triggers';
 import {fresh,type Rule as TriggerRule} from '../triggers/types';
 import {rules} from '../triggers/store';
@@ -12,6 +13,7 @@ import { GitBranch, Play, Plus, Search, Sparkles, Square, Trash2 } from 'lucide-
 import { confirm } from '@tauri-apps/plugin-dialog';
 import { BaseDirectory, readDir, readTextFile, writeTextFile, remove } from '@tauri-apps/plugin-fs';
 import { dirname } from '@tauri-apps/api/path';
+import { dataCommands } from '../runtime/core/data-tools';
 import { AGENT_TOOL_CATALOG } from '../chat/agent/agent-tool-catalog';
 import { listGatewayModels, type GatewayModel } from '../services/ai/model-catalog';
 import { createResource, loadCatalog, readExtensionCode, saveExtensionEdits, type ResourceDraft } from './resources';
@@ -33,7 +35,7 @@ type Resource = { kind: Kind; ref: string; title: string; description?: string; 
 type RunStatus = Record<string, { state: string; value?: unknown }>;
 const resourceKey = ({ kind, ref, command }: Resource) => JSON.stringify([kind, ref, command]);
 
-export function BuildPage() {
+export function BuildPage({onOpenServer}: {onOpenServer:()=>void}) {
   const [trigger,setTrigger]=useState<TriggerRule>();
   async function configureInput(target:Node){
     if(!system)return;
@@ -50,6 +52,7 @@ export function BuildPage() {
   const [models, setModels] = useState<GatewayModel[]>([]);
   const [category, setCategory] = useState<Kind | 'all'>('all');
   const [library, setLibrary] = useState(true);
+  const [showServer, setShowServer] = useState(false);
   const [showRuns, setShowRuns] = useState(false);
   const [wide, setWide] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -94,6 +97,8 @@ export function BuildPage() {
     ...catalog.skills.map((skill) => ({ kind: 'skill' as const, ref: skill.name, title: skill.name, description: skill.description })),
     ...catalog.extensions.flatMap(({ manifest }) => (manifest.commands?.length ? manifest.commands : [null]).map((command) =>
       ({ kind: 'extension' as const, ref: manifest.id, title: manifest.name, description: command?.description ?? manifest.description, command: command?.id, commandTitle: command?.title }))),
+    {kind:'tool',ref:'model',title:'Text model',description:'Generate text with a specifically configured model'},
+    ...dataCommands.map(command => ({ kind: 'tool' as const, ref: 'data', title: 'Data · '+command, command, description: 'Portable data operation' })),
     ...AGENT_TOOL_CATALOG.map((tool) => ({ kind: 'tool' as const, ref: tool.name, title: tool.name, description: tool.description })),
     ...catalog.servers.filter(({ config }) => config.enabled).map(({ config }) => ({ kind: 'mcp' as const, ref: config.id, title: config.name, description: config.description })),
   ];
@@ -388,6 +393,7 @@ export function BuildPage() {
               } else setLibrary(!library);
             }}><PanelLeft size={16}/>Library</button>
             <button aria-pressed={showRuns && !node} onClick={() => {setNodeId(''); setShowRuns(Boolean(node) || !showRuns);}}><History size={15}/>Runs</button>
+            <button aria-expanded={showServer} onClick={() => setShowServer(value => !value)}>Server</button>
             <button disabled={running} onClick={() => { setScheduleNotice(''); setScheduleTarget(system); }}>Schedule</button>
 
             <button disabled={running} className="build-delete" aria-label="Delete system" onClick={() => void deleteSystem(system)}><Trash2 size={16} /></button>
@@ -395,6 +401,7 @@ export function BuildPage() {
               : <button className="build-primary" onClick={() => void run()}><Play size={15} /> Run</button>}
           </div>
           {system.nodes.some(({ kind }) => kind === 'input') && <input className="build-run-input" aria-label="Workflow input" value={runInput} onChange={(event) => setRunInput(event.target.value)} placeholder="Optional run input" />}
+          {showServer && <ServerRuns system={system} input={runInput} onOpenServer={onOpenServer}/>}
           <div className="build-wire-legend"><span>Data</span><span>As tool</span><span title="Runs the caller twice, using the returned result on the second run">Call ↩ Return</span>
             <button disabled={running} onClick={() => add(resources.find(r => r.kind === 'condition')!)}><GitBranch size={13}/> If / else</button>
             <button disabled={running} onClick={() => add(resources.find(r => r.kind === 'decision')!)}><Sparkles size={13}/> Decision</button>

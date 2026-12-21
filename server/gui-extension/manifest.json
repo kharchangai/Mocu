@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Mocu Browser Bridge",
+  "version": "0.1",
+  "description": "Connects the private managed server browser to Mocu agents.",
+  "permissions": [
+    "tabs",
+    "scripting",
+    "storage",
+    "alarms",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://*/*",
+    "https://*/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' http://127.0.0.1:38742;"
+  },
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Mocu Browser Bridge"
+  },
+  "minimum_chrome_version": "120"
+}

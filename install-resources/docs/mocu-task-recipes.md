@@ -44,7 +44,7 @@ Open the correct project and inspect existing files and tests. For a small edit,
 
 ## Show an interactive result
 
-For a calculator, chart with adjustable values or self-contained demo, put complete runnable JavaScript in a Markdown fence tagged mocu-js. Render into root within 360 pixels of height. Use local data and no network calls. Mocu stores the preview automatically. Do not invent a reference or call run_javascript_demo for new work. For source the user wants to copy, use an ordinary javascript fence instead.
+Ask for a trend, dependency map or adjustable scenario in Chat or Project Chat. Mocu can place the visualization within the answer. Adjust a control to update the result locally, open Data to inspect values, or choose Continue with these values to draft a follow-up. The agent uses versioned mocu-visual data for built-in charts, graphs and calculations. Keep the answer readable in plain text and mark hypothetical examples. Use ordinary JavaScript fences for copyable code. Saved legacy previews require explicit opening.
 
 ## Connect a tool or troubleshoot an unavailable action
 

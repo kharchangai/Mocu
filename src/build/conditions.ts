@@ -1,4 +1,4 @@
-import type { Edge, Node } from './system';
+import type { Edge, Node } from '../runtime/core/graph';
 
 export const operators = ['truthy', 'exists', 'equals', 'contains', 'greater', 'less'] as const;
 export type Rule = { op: typeof operators[number]; path?: string; expected?: string };

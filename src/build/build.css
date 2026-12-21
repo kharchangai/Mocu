@@ -432,3 +432,10 @@
 .build-decision label { font-size:11px; line-height:17px; }
 .build-decision small { white-space:nowrap; }
 .build-decision input { accent-color:#7453af; }
+
+.build-server-runs { padding: 12px; max-height: 45vh; overflow: auto; border-bottom: 1px solid var(--border, #7775); }
+.build-server-runs label { display: flex; flex-direction: column; min-width: 120px; flex: 1; }
+.build-server-runs .build-row { flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.build-server-result { padding: 8px 0; border-top: 1px solid var(--border, #7775); overflow-wrap: anywhere; }
+.build-server-result pre { white-space: pre-wrap; max-height: 150px; overflow: auto; }
+.build-server-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0 12px;border-bottom:1px solid #e1e7e2}.build-server-heading>div{display:grid;gap:4px;min-width:0}.build-server-heading strong{font-size:14px;color:#28392e}.build-server-heading small{font-size:11px;color:#68756f}.build-server-connection-actions{align-items:center;color:#68756f;font-size:12px}.build-server-runs>details{border:1px solid #e1e7e2;border-radius:8px;padding:9px;margin:9px 0}.build-server-runs>details summary{color:#315f49;font-weight:600;cursor:pointer}.build-server-runs .build-row label{font-size:12px;color:#556459;gap:5px}.build-server-runs .build-row label:has(input[type=checkbox]){flex-direction:row;align-items:center;min-width:160px}.build-server-runs .build-row label input[type=checkbox]{width:auto}.build-server-runs .build-row button{white-space:nowrap}

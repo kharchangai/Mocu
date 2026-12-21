@@ -104,6 +104,7 @@ function normalizeItem(
 ): ScheduleItem {
   return {
     id: item.id ?? generateId(),
+    remote:item.remote,
     title: item.title.trim(),
     kind: item.kind,
     time: item.time,

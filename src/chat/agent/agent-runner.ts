@@ -1,3 +1,4 @@
+import { stripInlineVisuals } from "../../services/ai/inlineVisualAnswer";
 import {emitEvent} from '../../triggers/events';
 import { toolDurationFailure, toolInvocationConfig } from "../../services/ai/agent/tool-duration";
 import {
@@ -489,7 +490,7 @@ async function runAgentNode(
 
     // Ensure the preview tag reaches MarkdownRenderer in the assistant answer.
     const originalAnswer = getTextContent(response.content).trim();
-    const answerWithDemos = await prepareJavaScriptDemoAnswer(originalAnswer, toolResults, input.projectPath);
+    const answerWithDemos = await prepareJavaScriptDemoAnswer(stripInlineVisuals(originalAnswer), toolResults, input.projectPath);
     if (answerWithDemos !== originalAnswer) {
       response = new AIMessage({ content: answerWithDemos });
     }
@@ -500,7 +501,7 @@ async function runAgentNode(
     response = new AIMessage({ content: completedToolResults.join('\n\n') });
   }
   const answerText = getTextContent(response.content).trim();
-  const sanitizedText = await prepareJavaScriptDemoAnswer(answerText, toolResults, input.projectPath);
+  const sanitizedText = await prepareJavaScriptDemoAnswer(stripInlineVisuals(answerText), toolResults, input.projectPath);
   if (sanitizedText !== answerText) response = new AIMessage({ content: sanitizedText });
 
   throwIfAborted(signal);
@@ -538,7 +539,7 @@ function buildAgentSystemPrompt(
     getConfiguredToolNames(agent).length > 0
       ? `Only use the following built-in tools, which are enabled for this agent: ${getConfiguredToolNames(agent).filter((name) => name !== 'run_javascript_demo').join(', ')}.`
       : 'No built-in tools were selected for this agent. Use only its configured child agents, selected extension tools, selected MCP tools, or skill-loading support when available.',
-    "INTERACTIVE JAVASCRIPT PREVIEWS: Create a preview only when the user explicitly requests an interactive result or it is genuinely useful; ordinary code for reading or copying belongs in a normal javascript fence. For each preview, put the complete runnable JavaScript source in the assistant response inside its own Markdown fenced code block with the exact language tag `mocu-js` (three backticks, `mocu-js`, source code, then three closing backticks). This `mocu-js` fence is the required handoff format: Mocu intercepts its source, saves it as a persistent JSON file, and replaces the source with an opaque `mocu-interactive-js:<id>` reference before the answer is displayed or stored. Project chats save under the active project `.mocu/interactive-js-demos`; ordinary chats save in the global app-data `interactive-js-demos` folder; if project saving fails, Mocu falls back to global app data. The user should see the rendered preview/reference, never the JavaScript source. Do not create or write the file yourself, do not call a tool to create a new preview, and do not put source outside the `mocu-js` block. The block body must contain only runnable JavaScript - not prose, filenames, paths, JSON wrappers, or references. Never manually invent, edit, or output a `mocu-interactive-js:` reference. Put each independent example in a separate `mocu-js` block. Each preview must fit exactly 360px high with no internal vertical scrolling, using warm-neutral Mocu colors (#ffffff/#f7f7f5 surfaces, #30302e text, #73736f secondary, #e7e7e3 borders, restrained #4d645d green). The isolated sandbox provides an element named `root`; render the complete interface inside it. Network requests are unavailable.",
+    "Return text and ordinary code only; the final chat answer author chooses visualizations.",
     agent.agents.length > 0 && childAgentsPrompt
       ? `CONFIGURED CHILD AGENTS: ${agent.agents.join(', ')}`
       : '',

@@ -39,7 +39,6 @@ export const projectInstructions = [
   "Use schedule_action with action=targets to look up IDs without running anything. Schedule a Build system with kind=system and systemId, or an unattended extension command with kind=extension, extensionId and commandId. Only confirm after creation succeeds.",
   "Use up to three adjacent independent extension commands or distinct build_system runs per batch.",
   "For agent creation supply a self-contained specification including goals, tools, constraints and outputs. For edits list/read first and update requested fields only. For Build failures inspect actual run and step outputs.",
-  "For interactive previews only, return complete runnable JS in a mocu-js fence per preview, rendering into root at 360px height without scrolling or network. Mocu persists it automatically. Never write preview files or invent references.",
 ].join("\n");
 
 type SelectedResources = {

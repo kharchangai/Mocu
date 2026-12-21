@@ -132,3 +132,20 @@
   .chat-box .chat-composer-left-actions { gap:2px; }
   .chat-box .resource-categories button { padding:6px 8px; }
 }
+
+/* A visible execution destination belongs to the composer, alongside its other controls. */
+.composer-execution-target{display:inline-flex;align-items:center;gap:2px;flex-shrink:0;border:1px solid #dfe7e1;background:#f4f7f5;border-radius:20px;padding:3px}
+.composer-execution-target button{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:0;background:transparent;color:#65736b;font:600 11px/1.1 "Segoe UI",sans-serif;min-height:26px;padding:4px 8px;border-radius:16px;cursor:pointer;white-space:nowrap}
+.composer-execution-target button[aria-pressed=true]{color:#25634b;background:white;box-shadow:0 1px 3px #203b2622}.composer-execution-target button:disabled{opacity:.55;cursor:not-allowed}.composer-execution-target button:focus-visible{outline:2px solid #36765a;outline-offset:1px}.execution-dot{display:inline-block;width:6px;height:6px;background:#a5aea9;border-radius:50%;flex:none}.execution-dot--online{background:#318655}.composer-server-hint{color:#65776b;font-size:11px;line-height:1.35}.composer-server-status{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 6px 0;color:#586e60;font-size:11px;line-height:1.4}.composer-server-status button{border:0;background:transparent;color:#24674d;cursor:pointer;font:inherit;font-weight:600;white-space:nowrap;padding:2px}.composer-server-status button:hover{text-decoration:underline}
+
+/* Keep the execution destination separate from the message actions. */
+.chat-composer-target-row { display: flex; margin-bottom: 12px; min-width: 0; }
+.chat-composer-target-row .composer-execution-target { max-width: 100%; flex-wrap: wrap; }
+.chat-box .chat-composer-left-actions { flex: 1 1 auto; }
+.chat-box .chat-composer-right-actions { flex: 0 0 auto; }
+@container conversation (max-width: 560px) {
+  .chat-composer-target-row { margin-bottom: 8px; }
+  .chat-box .chat-composer-footer { flex-wrap: wrap; }
+  .chat-box .chat-composer-left-actions { flex: 1 1 100%; }
+  .chat-box .chat-composer-right-actions { margin-left: auto; }
+}

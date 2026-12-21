@@ -1,3 +1,4 @@
+import type { InlineVisual } from "./inlineVisual";
 import type { ChatImageAttachment } from './imageAttachment';
 import type { GeneratedChatImage } from './generatedImage';
 import type { GeneratedChatAudio } from './generatedAudio';
@@ -15,6 +16,7 @@ export type ChatMessage = {
   generatedImages?: GeneratedChatImage[];
   generatedAudio?: GeneratedChatAudio[];
   generatedVideos?: GeneratedChatVideo[];
+  visuals?: InlineVisual[];
   toolActivities?: AgentToolActivity[];
   /** Non-fatal follow-up issues; the assistant response is still valid. */
   postResponseWarnings?: string[];

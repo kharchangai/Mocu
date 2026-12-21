@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import {
   Activity, Zap, LayoutGrid, CalendarDays, BookOpen, StickyNote, Star, Puzzle, Cable, Bot, AppWindow,
   GitBranch,
+  Server,
   AlertTriangle,
   Box,
   Check,
@@ -23,6 +24,7 @@ import { normalizeProjectPath, type ProjectWorkspace } from '../services/project
 import { useRunningChatIds } from '../services/chatRuns';
 import { getPendingAskUserQuestion, subscribeToAskUserQuestions } from '../../services/ai/tools/ask-user-tool';
 import { ChatDeleteDialog } from './ChatDeleteDialog';
+import { useServerStatus } from '../../runtime/desktop/server-status';
 
 export type ChatSidebarItemId =
   | 'home'
@@ -38,6 +40,7 @@ export type ChatSidebarItemId =
   | 'mcp'
   | 'agents'
   | 'build'
+  | 'server'
   | 'app'
   | 'settings';
 
@@ -553,6 +556,7 @@ export function ChatSidebar({
   onRenameChat,
   onRenameProject,
 }: ChatSidebarProps) {
+  const serverStatus=useServerStatus();
   /*
    * Deleting a chat opens the custom confirmation dialog instead of
    * the native Tauri confirm box, so destructive actions share the
@@ -739,6 +743,9 @@ export function ChatSidebar({
         />
 
         <NavButton label="Build" icon={<GitBranch size={16}/>} active={activeItem==='build'} onClick={()=>onSelect('build')}/>
+        <NavButton label="Server" icon={<Server size={16}/>} active={activeItem==='server'} onClick={()=>onSelect('server')}
+          accessibleLabel={`Server${serverStatus.profile?serverStatus.connection==='connected'?', connected':serverStatus.connection==='update-required'?', update available':', connecting or unavailable':''}`}
+          endIcon={serverStatus.profile?<span className={`server-nav-dot server-nav-dot--${serverStatus.connection}`} title={serverStatus.connection}/>:undefined}/>
         <div ref={moreAnchor} className="chat-sidebar-more-anchor">
           <NavButton label="More" icon={<LayoutGrid size={16}/>} active={moreActive} expanded={!!morePosition}
             endIcon={<ChevronRight size={14}/>} onClick={()=>{

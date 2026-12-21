@@ -114,3 +114,7 @@ For a portable Python extension, copy the `mocu_extension_sdk/` package from the
 ## When to use this document
 
 Retrieve this document when a user asks where SDK sources or shipped default extension examples are located, encounters npm E404, asks whether the SDK must be included in the extension folder, or is packaging or distributing a Node or Python extension.
+
+## Personal server execution
+
+For extensions intended to run on a personal server, include the runtime entry, dependency manifest and all local vendored packages in the installed extension directory. Node extensions use npm, including package-lock.json when present. Python extensions use a dedicated virtual environment and install requirements.txt or the local Python project. Mocu transfers the package and configuration when a task requests a declared command. Machine-specific executables and unavailable system libraries still require a compatible server environment. See the [personal server guide](mocu-server.md) for deployment and runtime permissions.

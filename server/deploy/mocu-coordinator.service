@@ -1,0 +1,26 @@
+[Unit]
+Description=Mocu personal server coordinator
+After=network.target
+
+[Service]
+Type=simple
+User=mocu-coordinator
+Group=mocu-coordinator
+EnvironmentFile=/etc/mocu/coordinator.env
+Environment=MOCU_SERVER_DATA=/var/lib/mocu-server
+StateDirectory=mocu-server
+WorkingDirectory=/opt/mocu
+ExecStart=/usr/bin/node /opt/mocu/mocu.mjs server start
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictSUIDSGID=true
+MemoryMax=768M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

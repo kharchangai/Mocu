@@ -1,18 +1,29 @@
 import { initialDecision, outputs, type Decision } from './decision';
 import { useEffect, useState } from 'react';
+import { dataCommands } from '../runtime/core/data-tools';
 import { operators } from './conditions';
 import type { Catalog, Edge, Node } from './system';
 
 const labels = { truthy: 'Is true / truthy', exists: 'Exists', equals: 'Equals', contains: 'Contains',
   greater: 'Greater than', less: 'Less than' };
 
+function PlacementFields({node,change}:{node:Node;change:(patch:Partial<Node>)=>void}){
+  return <div className="build-inline-rule">
+    <select aria-label="Step execution location" value={node.placement?.mode??''} onChange={event=>change({placement:event.target.value?{...node.placement,mode:event.target.value as NonNullable<Node['placement']>['mode']}:undefined})}>
+      <option value="">Inherit execution policy</option><option value="auto">Any approved host</option><option value="server_only">Server</option><option value="desktop_only">Desktop</option>
+    </select>
+    {node.placement&&<input aria-label="Step device ID" placeholder="Specific device ID" value={node.placement.deviceId??''} onChange={event=>change({placement:{...node.placement,deviceId:event.target.value||undefined}})}/>}
+  </div>;
+}
 export function CardControls({ edges, node, catalog, change, busy }: {
   edges: Edge[]; node: Node; catalog: Catalog; change: (patch: Partial<Node>) => void; busy: boolean;
 }) {
   const [commands, setCommands] = useState<string[]>([]);
   useEffect(() => {
     let current = true;
-    if (node.kind === 'tool') void import('../chat/agent/agent-runner').then(({ buildBuiltinTools }) => {
+    if (node.kind === 'tool' && node.ref === 'data') setCommands([...dataCommands]);
+    else if (node.kind === 'tool' && node.ref === 'model') setCommands([]);
+    else if (node.kind === 'tool') void import('../chat/agent/agent-runner').then(({ buildBuiltinTools }) => {
       if (current) setCommands(buildBuiltinTools('')[node.ref]?.map(t => t.name) ?? []);
     });
     if (node.kind === 'mcp') void import('../mcp/manager').then(async api => {
@@ -37,6 +48,8 @@ export function CardControls({ edges, node, catalog, change, busy }: {
         <option value="score" disabled={wired && config.type === 'noul'}>Score · ordered levels</option>
         <option value="noul" disabled={wired && config.type !== 'noul'}>Noul · yes / no</option>
       </select>
+      <PlacementFields node={node} change={change}/>
+      <input aria-label="Server decision model" placeholder="Exact server model (optional for local runs)" value={node.command??''} onChange={event=>change({command:event.target.value})}/>
       <input aria-label="Decision input field" value={config.path ?? ''} placeholder="Field path · entire input"
         onChange={e => patch({path:e.target.value})}/>
       <textarea aria-label="Decision question" dir="auto" placeholder="What should the model decide?" value={config.question}
@@ -76,7 +89,11 @@ export function CardControls({ edges, node, catalog, change, busy }: {
   if (node.kind === 'input' || node.kind === 'skill') return null;
   const options = node.kind === 'extension' ? catalog.extensions.find(e => e.manifest.id === node.ref)?.manifest.commands?.map(c => c.id) ?? [] : commands;
   return <fieldset disabled={busy} className="build-inline-rule">
-    {node.kind === 'mcp' ? <>
+    <PlacementFields node={node} change={change}/>
+    {node.kind==='tool'&&node.ref==='model'?<>
+      <input aria-label="Model name" placeholder="Exact model name" value={node.command??''} onChange={event=>change({command:event.target.value})}/>
+      <input aria-label="Input template" placeholder='JSON with prompt and optional system' value={node.input??''} onChange={event=>change({input:event.target.value})}/>
+    </>:node.kind === 'mcp' ? <>
       <input aria-label="MCP command" placeholder="Tool name" list={'tools-' + node.id} value={node.command ?? ''} onChange={e => change({command:e.target.value})}/>
       <datalist id={'tools-' + node.id}>{commands.map(c => <option key={c}>{c}</option>)}</datalist>
     </> : node.kind === 'extension' || (node.kind === 'tool' && options.length > 1) ?

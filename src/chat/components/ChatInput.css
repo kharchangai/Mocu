@@ -152,6 +152,8 @@
 
 .chat-composer textarea::placeholder {
   color: #9ca3af;
+  -webkit-text-fill-color: #9ca3af;
+  opacity: 1;
 }
 
 .chat-composer textarea:disabled {

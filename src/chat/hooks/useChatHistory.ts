@@ -1,3 +1,4 @@
+import { receivedRemote } from '../../runtime/desktop/remote-sync';
 import { projectChats } from '../../triggers/sources';
 import { emitEvent } from '../../triggers/events';
 import { subscribeTasks, readTasks, publish, syncDiscussion } from '../../services/ai/project-tasks';
@@ -63,6 +64,7 @@ function createMessage(
   generatedAudio: ChatMessage['generatedAudio'] = [],
   generatedVideos: ChatMessage['generatedVideos'] = [],
   postResponseWarnings: ChatMessage['postResponseWarnings'] = [],
+  visuals: ChatMessage['visuals'] = [],
 ): ChatMessage {
   return {
     id: createId('message'),
@@ -73,6 +75,7 @@ function createMessage(
     ...(generatedImages.length ? { generatedImages } : {}),
     ...(generatedAudio.length ? { generatedAudio } : {}),
     ...(generatedVideos.length ? { generatedVideos } : {}),
+    ...(visuals.length ? { visuals } : {}),
     ...(postResponseWarnings.length ? { postResponseWarnings } : {}),
   };
 }
@@ -268,6 +271,7 @@ export function useChatHistory() {
       generatedVideos: ChatMessage['generatedVideos'] = [],
       postResponseWarnings: ChatMessage['postResponseWarnings'] = [],
       generatedByTrigger = false,
+      visuals: ChatMessage['visuals'] = [],
     ): ChatMessage => {
       const normalizedContent = content.trim();
 
@@ -283,6 +287,7 @@ export function useChatHistory() {
         generatedAudio,
         generatedVideos,
         postResponseWarnings,
+        visuals,
       );
       const updatedAt = new Date().toISOString();
       /*
@@ -371,7 +376,7 @@ export function useChatHistory() {
   );
 
   const replaceMessage = useCallback(
-    (chatId: string, messageId: string, content: string): void => {
+    (chatId: string, messageId: string, content: string, visuals: ChatMessage['visuals'] = []): void => {
       const normalizedContent = content.trim();
 
       if (!normalizedContent) {
@@ -393,7 +398,7 @@ export function useChatHistory() {
           messages: existingChat.messages.map((message) => {
             if (message.id !== messageId) return message;
             didReplace = true;
-            return { ...message, content: normalizedContent };
+            return { ...message, content: normalizedContent, visuals: visuals.length ? visuals : undefined };
           }),
           updatedAt,
         };
@@ -671,6 +676,31 @@ export function useChatHistory() {
     return () => { unsubscribe(); runs(); };
   },[chats,addMessage]);
 
+  useEffect(()=>{
+    function deliverRemote(){
+      const inbox=receivedRemote().filter(run=>run.target);
+      setChats(current=>{
+        let changed=false;
+        const next=current.map(chat=>{
+          if(isChatRunActive(chat.id))return chat;
+          const matching=inbox.filter(run=>run.target?.chatId===chat.id&&run.target.projectPath===chat.projectPath.trim()&&!chat.messages.some(message=>message.id==='remote-'+run.id));
+          if(!matching.length)return chat;
+          changed=true;
+          const updated={...chat,updatedAt:new Date().toISOString(),messages:[...chat.messages,...matching.map(run=>({
+            id:'remote-'+run.id,role:'assistant' as const,createdAt:new Date().toISOString(),
+            content:run.status==='succeeded'?(typeof run.result?.output==='string'?run.result.output:JSON.stringify(run.result?.output??null)):'Remote execution: '+run.status+(run.error?' — '+run.error:''),
+          }))]};
+          if(updated.historyFilePath)void saveProjectConversationFile(updated);
+          return updated;
+        });
+        return changed?sortChats(next):current;
+      });
+    }
+    const timer=setInterval(deliverRemote,5000);
+    deliverRemote();
+    return ()=>clearInterval(timer);
+  },[]);
+
   const appendMessage = useCallback(
     (
       chatId: string,
@@ -681,7 +711,8 @@ export function useChatHistory() {
       generatedAudio?: ChatMessage['generatedAudio'],
       generatedVideos?: ChatMessage['generatedVideos'],
       postResponseWarnings?: ChatMessage['postResponseWarnings'],
-    ): ChatMessage => addMessage(chatId, role, content, attachments, generatedImages, generatedAudio, generatedVideos, postResponseWarnings),
+      visuals?: ChatMessage['visuals'],
+    ): ChatMessage => addMessage(chatId, role, content, attachments, generatedImages, generatedAudio, generatedVideos, postResponseWarnings, false, visuals),
     [addMessage],
   );
 

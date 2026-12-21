@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {"target":"ES2022","types":["node"],"lib":["ES2022","DOM"],"noEmit":true},
+  "include":["server/**/*.ts","cli/**/*.ts"],
+  "references":[]
+}

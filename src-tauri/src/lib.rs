@@ -22,6 +22,7 @@ mod project_history;
 
 // Install resources
 mod install_resources;
+mod vps;
 
 use extension_host::{manager::ExtensionManager, ExtensionFileAccess};
 use mcp_stdio::McpStdioHost;
@@ -141,6 +142,7 @@ pub fn run() {
         .manage(commands::notifications::DesktopNotificationState::default())
         .manage(ExtensionFileAccess::default())
         .manage(McpStdioHost::default())
+        .manage(vps::VpsManager::default())
         // Register all Tauri commands
         .invoke_handler(tauri::generate_handler![
             trigger_files::trigger_files,
@@ -153,6 +155,14 @@ pub fn run() {
             greet,
             toggle_mocu,
             check_system_runtimes,
+            vps::vps_probe,
+            vps::vps_install,
+            vps::vps_repair_pairing,
+            vps::vps_update_server,
+            vps::vps_profile,
+            vps::vps_ensure,
+            vps::vps_http,
+            vps::vps_disconnect,
             commands::desktop::capture_desktop,
             commands::notifications::show_desktop_notification,
             commands::notifications::desktop_notification_take,
@@ -295,6 +305,7 @@ pub fn run() {
                     // Kill every running MCP server process on shutdown so
                     // no orphaned children survive the app.
                     app_handle.state::<McpStdioHost>().stop_all();
+                    app_handle.state::<vps::VpsManager>().stop();
                 }
 
                 /*
