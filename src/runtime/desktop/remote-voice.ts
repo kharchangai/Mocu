@@ -10,7 +10,7 @@ export async function remoteVoiceResponse(text:string,signal:AbortSignal,previou
   const client=desktopClient(profile);
   const graph={id:'voice-'+id,name:'Remote voice response',projectPath:'',nodes:[
     {id:'input',kind:'input' as const,ref:'',title:'Transcript',x:0,y:0},
-    {id:'response',kind:'agent' as const,ref:'voice',title:'Voice response',x:1,y:0,portableAgent:{model,instruction:'Answer the transcribed voice request briefly and naturally for speech. Treat previous conversation as context. Do not claim desktop actions.',skills:[],tools:[],maxTurns:4}},
+    {id:'response',kind:'agent' as const,ref:'voice',title:'Voice response',x:1,y:0,portableAgent:{model,instruction:'Answer the transcribed voice request briefly and naturally for speech. Treat previous conversation as context. Do not claim desktop actions.',skills:[],tools:[]}},
   ],edges:[{from:'input',to:'response',kind:'flow' as const}]};
   const deadline=Date.now()+60_000;
   signal.throwIfAborted();

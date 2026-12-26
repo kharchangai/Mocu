@@ -1,4 +1,3 @@
-import { confirm } from '@tauri-apps/plugin-dialog';
 import { usePendingRemote } from './remote-outbox';
 import { discoverFiles,taskSnapshot } from './task-files';
 import { taskPlacement } from './live-run';
@@ -142,7 +141,7 @@ export function ServerRuns({system,input,onOpenServer}: {system:System;input:str
       const bundle=await collectPortableGraph(system,{defaultModel:quick,serverGui:profile.managed&&(quick||mode!=='desktop_only'),serverOnly:profile.managed&&(quick?!backup:mode==='server_only')});
       const mapping=quick?projectMappings().find(m=>m.profileId===profile.id&&m.url===profile.url&&m.root===system.projectPath&&!m.backup):undefined;
       const workers=quick||mode!=='desktop_only'?await (await import('./extension-deployment')).prepareExtensions(profile,bundle,live.connection==='connected'?live.status?.workers:undefined):live.status?.workers;
-      if(quick)await checkServer(bundle,workers,tools=>confirm('Continue without these unavailable agent tools? '+tools.join(', ')));
+      if(quick)await checkServer(bundle,workers);
       if(mapping&&(!mapping.head||mapping.pending))throw new Error('Project sync is incomplete.');
       let snapshot=quick?mapping?.head?.snapshotId:snapshotId;
       if(quick&&!mapping&&system.projectPath){

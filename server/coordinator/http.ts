@@ -8,6 +8,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { identifier, requestSchema, workerSchema } from '../../src/runtime/contracts/execution';
 import { ApiError, Queue } from './queue';
+import type { LiveShares } from './live-shares';
 
 const match = (value: string, expected: string) => {
   const a = Buffer.from(value), b = Buffer.from(expected);
@@ -41,7 +42,7 @@ const blobPart=z.object({hash:blobHash,index:z.number().int().nonnegative(),data
 const snapshotManifest=z.array(z.object({path:z.string().min(1).max(256),encoding:z.enum(['utf8','base64']),hash:blobHash}).strict()).max(50);
 const lease = z.object({id:identifier,epoch:z.number().int().positive()}).strict();
 
-export function coordinator(queue: Queue, ownerToken: string, gui:typeof guiCall=guiCall) {
+export function coordinator(queue: Queue, ownerToken: string, gui:typeof guiCall=guiCall, shares?:LiveShares) {
   if (ownerToken.length < 32) throw new Error('MOCU_OWNER_TOKEN must contain at least 32 characters');
   const server = createServer(async (req,res) => {
     try {
@@ -70,9 +71,15 @@ export function coordinator(queue: Queue, ownerToken: string, gui:typeof guiCall
           if(!queue.clientHasServer(client,status.worker))throw new ApiError(403,'gui_not_granted');
           return status;
         };
+        if(method==='POST'&&path.startsWith('/v1/client/shares/')){
+          const payload=await clientBody();
+          if(client.scope!=='personal'||!client.devices.some(id=>queue.clientHasServer(client,id)))throw new ApiError(403,'share_not_granted');
+          if(!shares)throw new ApiError(503,'shared_storage_unavailable');
+          return reply(res,200,await shares.request(path.slice('/v1/client/shares/'.length),payload));
+        }
         switch(key){
           case 'GET /v1/client/gui/status':return reply(res,200,await guiAccess());
-          case 'GET /v1/client/gui/frame':{await guiAccess();return reply(res,200,await gui('/frame'));}
+          case 'GET /v1/client/gui/frame':{await guiAccess();return reply(res,200,await gui('/viewer-frame'));}
           case 'POST /v1/client/gui/input':{const input=desktopInput.parse(await clientBody());await guiAccess();return reply(res,200,await gui('/manual-input',input));}
           case 'PUT /v1/client/rules': return reply(res,200,queue.setRule(client.scope,await clientBody(),client));
           case 'GET /v1/client/rules': return reply(res,200,queue.rules(client.scope));
@@ -166,8 +173,8 @@ export function coordinator(queue: Queue, ownerToken: string, gui:typeof guiCall
           }
           case 'POST /v1/steps/progress': {
             const {id,epoch,nodeId,position,kind,value}=lease.extend({
-              nodeId:z.string().min(1).max(1024),position:z.number().int().min(0).max(2048),
-              kind:z.enum(['model','begin','tool']),value:z.json(),
+              nodeId:z.string().min(1).max(1024),position:z.number().int().nonnegative(),
+              kind:z.enum(['model','begin','tool','read']),value:z.json(),
             }).strict().parse(await body(req));
             queue.agentProgress(id,worker,epoch,nodeId,position,kind,value);
             return reply(res,200,{ok:true});

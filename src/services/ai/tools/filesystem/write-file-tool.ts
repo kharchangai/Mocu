@@ -25,7 +25,6 @@ import {
 export const writeFileInputSchema = z.object({
   path: z
     .string()
-    .trim()
     .min(1)
     .describe(
       "Absolute path of the file to create, e.g. 'E:\\\\project\\\\src\\\\notes.md'.",

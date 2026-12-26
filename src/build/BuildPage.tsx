@@ -242,7 +242,7 @@ export function BuildPage({onOpenServer}: {onOpenServer:()=>void}) {
     } catch (cause) { setError(String(cause)); }
   }
 
-  async function revise(target: Node, source = catalog) {
+  async function revise(target: Node, source = catalog, refresh = false) {
     if(target.kind==='input'&&target.ref==='trigger')return configureInput(target);
     if (target.kind !== 'agent' && target.kind !== 'extension' && target.kind !== 'skill') return;
     setOpeningEditor(true); setError('');
@@ -268,8 +268,10 @@ export function BuildPage({onOpenServer}: {onOpenServer:()=>void}) {
           save: (next) => writeTextFile(skill.path, next.content, options) });
       }
       setWorkshop(target.kind);
-    } catch (cause) { setError(String(cause)); }
-    finally { setOpeningEditor(false); }
+    } catch (cause) {
+      if (refresh) throw cause;
+      setError(String(cause));
+    } finally { setOpeningEditor(false); }
   }
 
   return <section className={ghost ? 'build-page is-dragging' : 'build-page'}>
@@ -315,7 +317,12 @@ export function BuildPage({onOpenServer}: {onOpenServer:()=>void}) {
     {!system && <SystemsHome systems={systems} runs={runs} create={create} open={select} remove={deleteSystem}
       schedule={item => { setScheduleNotice(''); setScheduleTarget(item); }}
       run={item => { select(item.id); void run(item, ''); }}/>}
-    {system && (workshop ? <ResourceWorkshop models={models} system={system} catalog={catalog} runs={runs} kind={workshop} existing={revision} onClose={() => { setWorkshop(undefined); setRevision(undefined); }} onInstall={async (name, draft) => {
+    {system && (workshop ? <ResourceWorkshop models={models} system={system} catalog={catalog} runs={runs} kind={workshop} existing={revision} onClose={() => { setWorkshop(undefined); setRevision(undefined); }} onRefresh={async () => {
+      if (!revision) return;
+      const source = await loadCatalog();
+      await revise(revision.target, source, true);
+      setCatalog(source);
+    }} onInstall={async (name, draft) => {
       if (revision) {
         await revision.save(draft);
         setCatalog(await loadCatalog());

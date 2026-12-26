@@ -7,6 +7,8 @@ stage=${1:?Missing staging directory}
 [ -s /opt/mocu/mocu.mjs ] && [ -r /etc/mocu/coordinator.env ] && [ -r /etc/mocu/worker.env ] || { echo 'Existing managed Mocu installation not found.' >&2; exit 1; }
 exec 9>/run/lock/mocu-install.lock
 flock -w 30 9
+source "$stage/apt-linux.sh"
+source "$stage/gui-linux.sh"
 node_bin=''
 for candidate in /usr/bin/node /usr/local/bin/node /opt/mocu/node/bin/node; do
   if [ -x "$candidate" ] && "$candidate" -e 'require("node:sqlite")' >/dev/null 2>&1; then node_bin=$candidate; break; fi
@@ -15,26 +17,32 @@ done
 export MOCU_URL=http://127.0.0.1:8787
 export MOCU_OWNER_TOKEN="$(sed -n 's/^MOCU_OWNER_TOKEN=//p' /etc/mocu/coordinator.env)"
 [ "${#MOCU_OWNER_TOKEN}" -ge 32 ] || { echo 'Invalid installed coordinator credentials.' >&2; exit 1; }
-"$node_bin" /opt/mocu/mocu.mjs server stats >"$stage/stats.json"
-running=$("$node_bin" -e 'const stats=JSON.parse(require("fs").readFileSync(process.argv[1]));if(!Array.isArray(stats.runs))throw Error("Invalid coordinator statistics"); console.log(stats.runs.filter(run=>run.status==="running").reduce((sum,run)=>sum+Number(run.count),0))' "$stage/stats.json")
-if [ "$running" != 0 ]; then
-  echo 'A job is running. Wait for it to finish before updating the server.' >&2; exit 1
-fi
+ensure_idle() {
+  local running
+  "$node_bin" /opt/mocu/mocu.mjs server stats >"$stage/stats.json"
+  running=$("$node_bin" -e 'const stats=JSON.parse(require("fs").readFileSync(process.argv[1]));if(!Array.isArray(stats.runs))throw Error("Invalid coordinator statistics"); console.log(stats.runs.filter(run=>run.status==="running").reduce((sum,run)=>sum+Number(run.count),0))' "$stage/stats.json")
+  if [ "$running" != 0 ]; then
+    echo 'A job is running. Wait for it to finish before updating the server.' >&2; exit 1
+  fi
+}
+ensure_idle
 # Provide the dependency managers to existing managed workers as well.
 if command -v apt-get >/dev/null; then
   if ! command -v python3 >/dev/null || ! python3 -c 'import ensurepip' >/dev/null 2>&1; then
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv
+    mocu_apt update
+    mocu_apt install -y python3 python3-venv
   fi
   if [ ! -x "$(dirname "$node_bin")/npm" ] && ! command -v npm >/dev/null; then
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y npm
+    mocu_apt update
+    mocu_apt install -y npm
   fi
   if ! command -v make >/dev/null || ! command -v g++ >/dev/null || ! command -v python3-config >/dev/null; then
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential python3-dev
+    mocu_apt update
+    mocu_apt install -y build-essential python3-dev
   fi
 fi
+prepare_gui_packages
+ensure_idle
 worker_token=$(sed -n 's/^MOCU_WORKER_TOKEN=//p' /etc/mocu/worker.env)
 worker_id=$(MOCU_WORKER_TOKEN="$worker_token" "$node_bin" -e 'fetch("http://127.0.0.1:8787/v1/workers/me",{headers:{Authorization:"Bearer "+process.env.MOCU_WORKER_TOKEN},signal:AbortSignal.timeout(10000)}).then(async response=>{if(!response.ok)throw Error("Installed worker could not be identified");const worker=await response.json();if(worker.kind!=="server")throw Error("Installed worker is not a server worker");console.log(worker.id);}).catch(error=>{console.error(error.message);process.exitCode=1;})')
 "$node_bin" "$stage/mocu.mjs" server coverage >/dev/null
@@ -43,6 +51,11 @@ install -d -m 0755 /etc/systemd/system/mocu-worker.service.d
 if [ -f /etc/systemd/system/mocu-worker.service.d/extension-data.conf ]; then
   install -m 0600 /etc/systemd/system/mocu-worker.service.d/extension-data.conf "$stage/previous-extension-data.conf"
 fi
+for service in mocu-coordinator mocu-worker; do
+  if [ -f "/etc/systemd/system/$service.service.d/live-shares.conf" ]; then
+    install -m 0600 "/etc/systemd/system/$service.service.d/live-shares.conf" "$stage/previous-$service-live-shares.conf"
+  fi
+done
 if [ -s "$stage/extensions.json" ] && [ -f /opt/mocu/config/extensions.json ]; then
   install -m 0600 /opt/mocu/config/extensions.json "$stage/previous-extensions.json"
 fi
@@ -52,7 +65,6 @@ if [ -f /etc/systemd/system/mocu-terminal.socket ]; then
   install -m 0600 /etc/systemd/system/mocu-terminal.socket "$stage/previous-terminal.socket"
   install -m 0600 /etc/systemd/system/mocu-terminal@.service "$stage/previous-terminal.service"
 fi
-source "$stage/gui-linux.sh"
 browser_preexisting=0
 if [ -f /etc/mocu/browser-extension.json ] && [ -f /opt/mocu/browser-extension.crx ] && [ -f /opt/mocu/gui-extension-id ]; then
   previous_id=$(cat /opt/mocu/gui-extension-id)
@@ -100,6 +112,13 @@ rollback() {
   else
     rm -f /etc/systemd/system/mocu-worker.service.d/extension-data.conf
   fi
+  for service in mocu-coordinator mocu-worker; do
+    if [ -f "$stage/previous-$service-live-shares.conf" ]; then
+      install -m 0644 "$stage/previous-$service-live-shares.conf" "/etc/systemd/system/$service.service.d/live-shares.conf"
+    else
+      rm -f "/etc/systemd/system/$service.service.d/live-shares.conf"
+    fi
+  done
   systemctl daemon-reload || true
   if [ -s "$stage/previous-extensions.json" ]; then
     install -m 0640 -o root -g mocu-worker "$stage/previous-extensions.json" /opt/mocu/config/extensions.json

@@ -51,7 +51,7 @@ export const COMMANDS = [
   {
     command: 'agent',
     name: '/agent',
-    description: 'Delegate this request to a saved specialist agent',
+    description: 'Reference a saved specialist agent in this request',
   },
   {
     command: 'mcp',

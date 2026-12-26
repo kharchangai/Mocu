@@ -1,6 +1,6 @@
-import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
-import { getMainAgentLlm } from '../services/ai/llm';
-import { streamChatModelWithTrace } from '../services/ai/model-stream';
+import { AIMessage, HumanMessage, type BaseMessage } from '@langchain/core/messages';
+import { tool } from '@langchain/core/tools';
+import { buildTerminal, runBuildSession } from './agent-session';
 import { buildSystemTool } from '../services/ai/tools/build-system-tool';
 import { validateExecution } from './system';
 
@@ -23,57 +23,26 @@ const instructions = [
 
 export async function answerBuildRequest(
   history: BaseMessage[], input: string, selectedId: string | undefined, signal: AbortSignal,
-  onActivity: (text: string) => void, onSaved: (id: string) => void,
+  onActivity: (text: string) => void, onSaved: (id: string) => void, workspace?: string,
 ): Promise<{ answer: string; history: BaseMessage[] }> {
   const selected = selectedId ? loadSystems().find(({ id }) => id === selectedId) : undefined;
-  const messages: BaseMessage[] = [...history, new HumanMessage(input)];
-  const model = (await getMainAgentLlm('')).bindTools([buildSystemTool, createBuildResource, inspectRun, editResource]);
-  for (let round = 0; round < 16; round += 1) {
-    signal.throwIfAborted();
-    onActivity('Thinking');
-    const reply = await streamChatModelWithTrace({
-      model,
-      messages: [new SystemMessage(instructions + (selected ? '\nSelected workflow ID: ' + selected.id : '')), ...messages],
-      config: { signal },
-    });
-    messages.push(reply);
-    if (!reply.tool_calls?.length) return { answer: reply.text || 'The assistant returned no message.', history: messages };
-    for (const call of reply.tool_calls) {
-      signal.throwIfAborted();
-      let output: string;
-      try {
-        if (call.name === buildSystemTool.name) {
-          const request = buildSystemTool.schema.parse(call.args);
-          onActivity({ list: 'Reading saved systems', resources: 'Checking resources', save: 'Saving the workflow',
-            run: 'Running the workflow', create_resource: 'Installing a resource' }[request.action]);
-          if (request.action === 'create_resource') throw new Error('Use install_build_resource to create a complete resource.');
-          if (request.action === 'save' && request.system) {
-            const graph = { ...request.system, id: request.id ?? 'new', projectPath: '' };
-            validateGraph(graph);
-            validateExecution(graph, await loadCatalog());
-          }
-          output = await buildSystemTool.invoke(request, { signal });
-          if (request.action === 'save') onSaved(JSON.parse(output).saved);
-        } else if (call.name === createBuildResource.name) {
-          onActivity('Installing a resource');
-          output = await createBuildResource.invoke(createBuildResource.schema.parse(call.args), { signal });
-        } else if (call.name === inspectRun.name) {
-          onActivity('Inspecting run results');
-          output = await inspectRun.invoke(inspectRun.schema.parse(call.args), { signal });
-        } else if (call.name === editResource.name) {
-          onActivity('Inspecting or repairing the resource');
-          output = await editResource.invoke(editResource.schema.parse(call.args), { signal });
-        } else {
-          output = 'Unknown Build tool.';
-        }
-      } catch (error) {
-        signal.throwIfAborted();
-        output = error instanceof Error ? error.message : String(error);
-        output = 'Error: ' + output;
-      }
-      messages.push(new ToolMessage({ content: output, tool_call_id: call.id ?? '', name: call.name }));
+  const workflow = tool(async request => {
+    if (request.action === 'create_resource') return 'Use install_build_resource to create a complete resource.';
+    if (request.action === 'save' && request.system) {
+      const graph = { ...request.system, id: request.id ?? 'new', projectPath: '' };
+      validateGraph(graph);
+      validateExecution(graph, await loadCatalog());
     }
-  }
-  const answer = 'This request reached the tool-call limit. Any saved workflows are available to review. Send a follow-up to continue.';
-  return { answer, history: [...messages, new AIMessage(answer)] };
+    const result = await buildSystemTool.invoke(request, { signal });
+    if (request.action === 'save') onSaved(JSON.parse(result).saved);
+    return result;
+  }, { name:buildSystemTool.name, description:buildSystemTool.description, schema:buildSystemTool.schema });
+  const path = workspace || selected?.projectPath;
+  const answer = await runBuildSession({
+    name:'Build assistant', instructions:instructions + (selected ? '\nSelected workflow ID: ' + selected.id : ''),
+    input, history, signal, onActivity,
+    tools:[workflow, createBuildResource, inspectRun, editResource, ...(path ? [buildTerminal(path)] : [])],
+  });
+  const text = answer || 'The assistant returned no message.';
+  return {answer:text, history:[...history, new HumanMessage(input), new AIMessage(text)]};
 }

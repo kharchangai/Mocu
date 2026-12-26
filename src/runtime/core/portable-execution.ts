@@ -11,6 +11,8 @@ import { portableAgentSchema, type PortableTool,type PortableAgent } from '../co
 import { executePortableAgent } from './portable-agent';
 import { createWorkspace, fileChangeSchema, type FileChange } from './workspace';
 import { readValue } from '../../build/conditions';
+import { guiToolMode,GuiActionRejected } from '../contracts/gui';
+import {uploadedModelHost} from './uploaded-model';
 
 const id=z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/).refine(value=>!['constructor','prototype'].includes(value));
 const node=z.object({
@@ -51,7 +53,7 @@ export function validateRelease(value:unknown):System{
 }
 
 type Recovery=Pick<GraphAdapter,'restore'|'checkpoint'>&{
-  journal?:<T>(nodeId:string,kind:'model'|'tool',execute:()=>Promise<T>)=>Promise<T>;
+  journal?:<T>(nodeId:string,kind:'model'|'tool'|'read',execute:()=>Promise<T>)=>Promise<T>;
 };
 type ReleaseResult={output:unknown;trace:BuildRun;changeset?:FileChange[]};
 export async function executeRelease(value:unknown,input:unknown,signal:AbortSignal,id:string,save:(trace:BuildRun)=>void=()=>{},recovery?:Recovery,model?:ModelHost,beginEffect?:(nodeId:string,parameters?:unknown)=>Promise<void>,dependencies:Record<string,System>={},ancestors:string[]=[],tools?:ToolHost,snapshotInput:unknown=input,prefix='',sequential=false):Promise<ReleaseResult>{
@@ -77,7 +79,7 @@ export async function executeRelease(value:unknown,input:unknown,signal:AbortSig
     signal.throwIfAborted();
   }
   const exact=(name:string)=>{
-    const selected=model?.name===name?model:model?.select?.(name);
+    const selected=(model?.name===name?model:model?.select?.(name))??uploadedModelHost(name,tools);
     if(!selected)throw new Error('Requested model is unavailable: '+name);
     return selected;
   };
@@ -123,15 +125,13 @@ export async function executeRelease(value:unknown,input:unknown,signal:AbortSig
           const nestedChanges:FileChange[]=[];
           await begin(n,value);
           const routes=graph.edges.filter(e=>e.from===n.id&&e.route).map(e=>e.route);
-          const journal=<T>(kind:'model'|'tool',execute:()=>Promise<T>)=>
+          const journal=<T>(kind:'model'|'tool'|'read',execute:()=>Promise<T>)=>
             recovery?.journal?recovery.journal(prefix+n.id,kind,execute):execute();
-          let turns=0;
           async function runAgent(definition:PortableAgent,args:unknown,chain:string[]):Promise<string>{
             if(chain.length>8)throw new Error('Child agent nesting limit');
             const selected=exact(definition.model);
             if(definition.tools.length&&!selected.chat)throw new Error('Model does not support tool calls');
             return executePortableAgent(definition,args,async(messages,grants)=>{
-              if(++turns>32)throw new Error('Agent tree model-call budget exceeded');
               return journal('model',async()=>selected.chat?selected.chat(messages,grants,signal):{content:await selected.complete({system:String(messages[0].content),prompt:String(messages[1].content)},signal)});
             },async(tool,parameters)=>{
               if(tool.kind==='agent'){
@@ -146,9 +146,22 @@ export async function executeRelease(value:unknown,input:unknown,signal:AbortSig
                 nestedChanges.push(...result.changeset??[]);
                 return result.output;
               }
-              const invoke=()=>external(tool,parameters,workspace,prefix+n.id);
+              const mode=guiToolMode(tool,parameters);
+              const snapshotTool=tool.kind==='tool'&&['filesystem','documents','notes','memory','data'].includes(tool.ref);
+              const invoke=async()=>{
+                try{
+                  const result=await external(tool,parameters,workspace,prefix+n.id);
+                  const serialized=JSON.stringify(result??null);
+                  if(!snapshotTool&&new TextEncoder().encode(serialized).length>96*1024)return {error:'Tool completed but its result exceeds the agent context budget.',actionCompleted:true,resultPreview:serialized.slice(0,16_000),hint:'Request a smaller read or a more limited result if more information is needed.'};
+                  return result;
+                }catch(error){
+                  signal.throwIfAborted();
+                  if(mode==='read'||mode&&error instanceof GuiActionRejected)return {error:(error instanceof Error?error.message:String(error)).slice(0,2000),actionCompleted:false};
+                  throw error;
+                }
+              };
               // Rebuild private snapshot edits deterministically. External calls use the durable result.
-              return tool.kind==='tool'&&['filesystem','documents','notes','memory','data'].includes(tool.ref)?invoke():journal('tool',invoke);
+              return snapshotTool?invoke():journal(mode==='read'?'read':'tool',invoke);
             },signal);
           }
           const text=await runAgent({...agent,instruction:agent.instruction+(routes.length?'\nReturn a JSON object with routes selected from '+JSON.stringify(routes):'')},value,[n.ref]);

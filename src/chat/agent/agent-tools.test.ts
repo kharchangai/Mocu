@@ -48,6 +48,15 @@ describe('selected specialist agent tools', () => {
     expect(tools.tools[0].description).toContain(savedAgent.description);
   });
 
+  it('does not discover or register specialists for an empty project selection', async () => {
+    const tools = await loadAgentTools([], 'E:/project', {}, undefined, false);
+    const registerTool = vi.fn();
+    tools.registerAll({ registerTool } as never);
+    expect(tools.tools).toEqual([]);
+    expect(mocks.listAvailableAgents).not.toHaveBeenCalled();
+    expect(registerTool).not.toHaveBeenCalled();
+  });
+
   it('forwards cancellation to a selected user-created agent', async () => {
     const controller = new AbortController();
     const tools = await loadAgentTools(['Writer'], 'E:/project', { signal: controller.signal });

@@ -1,3 +1,4 @@
+import { extensionEntry } from './extension-authoring';
 import type { GatewayReasoningEffort } from '../services/ai/reasoning';
 import { selectCapabilities, type Selection } from './agent-capabilities';
 import { appDataDir, dirname, join } from '@tauri-apps/api/path';
@@ -41,7 +42,7 @@ export async function createResource(kind: 'agent' | 'skill' | 'extension', titl
   const id = `com.mocu.${slug}`;
   const commands = draft?.commands?.length ? draft.commands : [{ id: 'transform', title: 'Transform input' }];
   const handlers = draft?.content || "const handlers = { transform: async (input) => input };";
-  await writeTextFile(await join(folder, 'index.cjs'), `const readline = require('node:readline');\n\n${handlers}\n\nreadline.createInterface({ input: process.stdin }).on('line', async (line) => {\n  let request;\n  try { request = JSON.parse(line); } catch { return; }\n  if (request.id === undefined) return;\n  const reply = (result) => console.log(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }));\n  try {\n    const { command, input, config, context } = request.params || {};\n    if (request.method !== 'extension.execute' || !Object.hasOwn(handlers, command) || typeof handlers[command] !== 'function') {\n      throw new Error('Unknown command');\n    }\n    reply({ success: true, output: await handlers[command](input, { config, context }) });\n  } catch (error) {\n    reply({ success: false, error: String(error.message || error) });\n  }\n});\n`);
+  await writeTextFile(await join(folder, 'index.cjs'), extensionEntry(handlers));
   await writeTextFile(await join(folder, 'manifest.json'), JSON.stringify({
     id, manifestVersion: 1, name: title, version: '0.1.0', runtime: 'node', entry: 'index.cjs',
     description: draft?.description || 'Transforms a workflow input.', commands,
@@ -64,9 +65,8 @@ export async function readExtensionCode(extension: InstalledExtension) {
   return readTextFile(await entryPath(extension));
 }
 
-export async function saveExtensionEdits(extension: InstalledExtension, manifestText: string, code: string) {
+export function validateExtensionEdit(previous: ExtensionManifest, manifestText: string) {
   const next = JSON.parse(manifestText) as ExtensionManifest;
-  const previous = extension.manifest;
   if (!next || next.id !== previous.id || next.runtime !== previous.runtime || next.entry !== previous.entry ||
     typeof next.name !== 'string' || !next.name.trim() || typeof next.description !== 'string' || !next.description.trim() ||
     typeof next.version !== 'string' || !next.version.trim() ||
@@ -75,10 +75,15 @@ export async function saveExtensionEdits(extension: InstalledExtension, manifest
     new Set(next.commands.map(({ id }) => id)).size !== next.commands.length) {
     throw new Error('Keep identity, runtime, entry and permissions. Give each command a unique ID and title.');
   }
+  return next;
+}
+
+export async function saveExtensionEdits(extension: InstalledExtension, manifestText: string, code: string) {
+  const next = validateExtensionEdit(extension.manifest, manifestText);
   const path = await entryPath(extension);
   if ((await lstat(extension.manifestPath)).isSymlink) throw new Error('Cannot edit a linked manifest.');
   const original = await readTextFile(path);
-  await stopExtension(previous.id);
+  await stopExtension(extension.manifest.id);
   await writeTextFile(path, code);
   try { await writeTextFile(extension.manifestPath, JSON.stringify(next, null, 2)); }
   catch (error) { await writeTextFile(path, original); throw error; }

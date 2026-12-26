@@ -4,7 +4,7 @@ import {promisify} from 'node:util';
 import {createServer,request,type IncomingMessage,type ServerResponse} from 'node:http';
 import {chmodSync,readFileSync,readdirSync} from 'node:fs';
 import {randomUUID,timingSafeEqual} from 'node:crypto';
-import {browserInput,desktopInput,guiHeight,guiPath,guiWidth,type GuiStatus,type GuiActivity} from '../../src/runtime/contracts/gui';
+import {browserInput,desktopInput,GuiActionRejected,guiHeight,guiPath,guiWidth,type GuiStatus,type GuiActivity,type GuiFrame} from '../../src/runtime/contracts/gui';
 
 const run=promisify(execFile);
 const maxBytes=2*1024*1024;
@@ -15,7 +15,30 @@ async function read(req:IncomingMessage){
   for await(const chunk of req){size+=chunk.length;if(size>maxBytes)throw new Error('Request too large');chunks.push(chunk);}
   return JSON.parse(Buffer.concat(chunks).toString());
 }
-async function xdo(...args:string[]){return (await run('xdotool',args,{timeout:5000,maxBuffer:16384})).stdout.trim();}
+function taskPressure(){
+  try{
+    const group=readFileSync('/proc/self/cgroup','utf8').split('\n').find(line=>line.startsWith('0::'))?.slice(3);
+    if(group===undefined)return '';
+    const readCounter=(name:string)=>readFileSync('/sys/fs/cgroup'+group+'/'+name,'utf8').trim();
+    return ` (cgroup tasks=${readCounter('pids.current')}/${readCounter('pids.max')}; ${readCounter('pids.events')})`;
+  }catch{return '';}
+}
+let lastTaskWarning=0;
+async function xdo(...args:string[]){
+  for(let attempt=0;;attempt++){
+    try{return (await run('xdotool',args,{timeout:5000,maxBuffer:16384})).stdout.trim();}
+    catch(error){
+      const failure=error as NodeJS.ErrnoException;
+      if(failure.code!=='EAGAIN'||failure.syscall!=='spawn xdotool')throw error;
+      if(Date.now()-lastTaskWarning>=30_000){
+        lastTaskWarning=Date.now();
+        console.warn('Mocu GUI: Linux could not start xdotool (EAGAIN)'+taskPressure());
+      }
+      if(attempt===2)throw new GuiActionRejected('The server could not start desktop input. Try again shortly; check the mocu-gui service log if it keeps happening.');
+      await delay(100*(attempt+1));
+    }
+  }
+}
 async function pasteText(value:string){
   await new Promise<void>((resolve,reject)=>{
     const child=spawn('xclip',['-selection','clipboard','-in'],{stdio:['pipe','ignore','ignore']});
@@ -74,14 +97,14 @@ export function guiCall<T=unknown>(path:string,input?:unknown,signal?:AbortSigna
     const req=request({socketPath,path,method:input===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout)},res=>{
       const chunks:Buffer[]=[];let size=0;
       res.on('data',chunk=>{size+=chunk.length;if(size>maxBytes){req.destroy(new Error('GUI response too large'));return;}chunks.push(chunk);});
-      res.on('error',reject);res.on('end',()=>{try{const value=JSON.parse(Buffer.concat(chunks).toString());if(res.statusCode!==200)throw new Error(value.error??'GUI unavailable');resolve(value);}catch(error){reject(error);}});
+      res.on('error',reject);res.on('end',()=>{try{const value=JSON.parse(Buffer.concat(chunks).toString());if(res.statusCode!==200)throw value.rejected===true?new GuiActionRejected(value.error):new Error(value.error??'GUI unavailable');resolve(value);}catch(error){reject(error);}});
     });
     req.on('error',reject);req.end(input===undefined?undefined:JSON.stringify(input));
   });
 }
 
 // A single interactive browser session, served to the worker and coordinator over a private Unix socket.
-export async function serveGui(signal:AbortSignal,options:{token?:string;worker?:string;socket?:string;port?:number;ready?:(port:number)=>void;displayProbe?:()=>Promise<void>;browserExecutable?:string;idleMs?:number;launchBrowser?:()=>ChildProcess}={}){
+export async function serveGui(signal:AbortSignal,options:{token?:string;worker?:string;socket?:string;port?:number;ready?:(port:number)=>void;displayProbe?:()=>Promise<void>;browserExecutable?:string;idleMs?:number;launchBrowser?:()=>ChildProcess;captureFrame?:()=>Promise<GuiFrame>}={}){
   const token=options.token??readFileSync('/var/lib/mocu-gui/extension/token','utf8').trim();
   const worker=options.worker??process.env.MOCU_GUI_WORKER;
   const socket=options.socket??guiPath;
@@ -118,7 +141,7 @@ export async function serveGui(signal:AbortSignal,options:{token?:string;worker?
       if(child&&!stopping&&Date.now()-lastPoll<25000)return;
       await delay(150,undefined,{signal});
     }
-    throw new Error('Google Chrome did not become ready');
+    throw new GuiActionRejected('Google Chrome did not become ready');
   }
   function stopBrowser(){
     if(!child||stopping)return;
@@ -133,10 +156,10 @@ export async function serveGui(signal:AbortSignal,options:{token?:string;worker?
   let poll:ServerResponse|undefined;
   const dispatch=()=>{if(poll&&pending&&!pending.sent){const response=poll;poll=undefined;pending.sent=true;send(response,200,{id:pending.id,action:pending.action});}};
   const browser= (action:ReturnType<typeof browserInput.parse>|{action:'resetTabs'},response?:ServerResponse)=>{
-    if(Date.now()-lastPoll>25000)throw new Error('Browser extension is disconnected');
-    if(pending)throw new Error('Browser is processing another action');
+    if(Date.now()-lastPoll>25000)throw new GuiActionRejected('Browser extension is disconnected');
+    if(pending)throw new GuiActionRejected('Browser is processing another action');
     return new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>{pending=undefined;reject(new Error('Browser action timed out; inspect the browser before retrying'));},action.action==='executeJavaScript'?120000:20000);
+      const timer=setTimeout(()=>{const sent=pending?.sent;pending=undefined;reject(sent?new Error('Browser action timed out; inspect the browser before retrying'):new GuiActionRejected('Browser action was not delivered to Chrome'));},action.action==='executeJavaScript'?120000:20000);
       pending={id:randomUUID(),action,sent:false,resolve:value=>{clearTimeout(timer);pending=undefined;resolve(value);},reject:error=>{clearTimeout(timer);pending=undefined;reject(error);}};
       const cancel=()=>{if(pending&&!pending.sent&&pending.id===id)pending.reject(new Error('Browser request cancelled'));};
       const id=pending.id;
@@ -168,7 +191,23 @@ export async function serveGui(signal:AbortSignal,options:{token?:string;worker?
     try{const result=await execute();event.state='completed';return result;}
     catch(error){event.state='failed';throw error;}
   }
-  let capturing:Promise<unknown>|undefined;
+  let capturing:Promise<GuiFrame>|undefined;
+  let lastFrame:{image:GuiFrame;at:number}|undefined;
+  let displayProbe:Promise<boolean>|undefined;
+  let lastDisplay:{available:boolean;at:number}|undefined;
+  async function displayAvailable(){
+    if(lastDisplay&&Date.now()-lastDisplay.at<2000)return lastDisplay.available;
+    displayProbe??=(async()=>{
+      try{if(options.displayProbe)await options.displayProbe();else await xdo('getdisplaygeometry');return true;}catch{return false;}
+    })().then(available=>{lastDisplay={available,at:Date.now()};return available;}).finally(()=>{displayProbe=undefined;});
+    return displayProbe;
+  }
+  async function capture(viewer:boolean){
+    if(viewer&&lastFrame&&Date.now()-lastFrame.at<1000)return lastFrame.image;
+    capturing??=(options.captureFrame?.()??run('import',['-window','root','-quality','65','jpeg:-'],{encoding:'buffer',timeout:5000,maxBuffer:1024*1024}).then(({stdout})=>({jpeg:stdout.toString('base64'),width:guiWidth,height:guiHeight})))
+      .then(image=>{lastFrame={image,at:Date.now()};return image;}).finally(()=>{capturing=undefined;});
+    return capturing;
+  }
   let inputBusy=false;
   function resetTabs(){
     if(resetting)return resetting;
@@ -184,7 +223,7 @@ export async function serveGui(signal:AbortSignal,options:{token?:string;worker?
       while(pending&&!resetting&&Date.now()<deadline)await delay(100,undefined,{signal});
       nextReset=0;
       await resetTabs();
-      if(resetRequested)throw new Error('The previous browser session is still being reset');
+      if(resetRequested)throw new GuiActionRejected('The previous browser session is still being reset');
     }
   }
   function sessionId(input:unknown){
@@ -201,7 +240,7 @@ export async function serveGui(signal:AbortSignal,options:{token?:string;worker?
   const control=createServer(async(req,res)=>{
     try{
       if(req.method==='GET'&&req.url==='/status'){
-        let display=false;try{if(options.displayProbe)await options.displayProbe();else await xdo('getdisplaygeometry');display=true;}catch{/* X server unavailable */}
+        const display=await displayAvailable();
         const status:GuiStatus={worker,display,browser:display&&Date.now()-lastPoll<25000,browserAvailable:display&&(verified||Date.now()-lastPoll<25000),browserState:Date.now()-lastPoll<25000?'ready':child?'starting':'sleeping',width:guiWidth,height:guiHeight,activity,extensionId};send(res,200,status);return;
       }
       if(req.method==='POST'&&req.url==='/session/begin'){
@@ -215,18 +254,17 @@ export async function serveGui(signal:AbortSignal,options:{token?:string;worker?
         if(hold?.id===id){hold=undefined;touch();if(input.completed===true){resetRequested=true;await resetTabs();}}
         send(res,200,{ok:true});return;
       }
-      if(req.method==='GET'&&req.url==='/frame'){
-        touch();startBrowser();
-        capturing??=run('import',['-window','root','-quality','65','jpeg:-'],{encoding:'buffer',timeout:5000,maxBuffer:1024*1024}).then(({stdout})=>({jpeg:stdout.toString('base64'),width:guiWidth,height:guiHeight})).finally(()=>{capturing=undefined;});
-        send(res,200,await capturing);return;
+      if(req.method==='GET'&&(req.url==='/frame'||req.url==='/viewer-frame')){
+        if(req.url==='/viewer-frame'&&!hold){touch();startBrowser();}
+        send(res,200,await capture(req.url==='/viewer-frame'));return;
       }
       if(req.method==='POST'&&(req.url==='/input'||req.url==='/manual-input')){
-        const input=desktopInput.parse(await read(req));touch();startBrowser();if(inputBusy||pending||resetting)throw new Error('The desktop is processing another action');
-        inputBusy=true;try{send(res,200,await record(req.url==='/manual-input'?'manual':'agent',input.action,()=>desktopAction(input)));}finally{inputBusy=false;}return;
+        const input=desktopInput.parse(await read(req));if(inputBusy||pending||resetting)throw new GuiActionRejected('The desktop is processing another action');touch();startBrowser();
+        inputBusy=true;try{send(res,200,await record(req.url==='/manual-input'?'manual':'agent',input.action,()=>desktopAction(input)));}finally{if(req.url==='/manual-input')lastFrame=undefined;inputBusy=false;}return;
       }
-      if(req.method==='POST'&&req.url==='/browser'){const action=browserInput.parse(await read(req));touch();await prepareBrowser();if(inputBusy)throw Error('The desktop is processing another action');send(res,200,await record('browser',action.action,()=>browser(action,res)));return;}
+      if(req.method==='POST'&&req.url==='/browser'){const action=browserInput.parse(await read(req));touch();await prepareBrowser();if(inputBusy)throw new GuiActionRejected('The desktop is processing another action');send(res,200,await record('browser',action.action,()=>browser(action,res)));return;}
       send(res,404,{error:'Unknown GUI endpoint'});
-    }catch(error){send(res,503,{error:error instanceof Error?error.message:String(error)});}
+    }catch(error){send(res,503,{error:error instanceof Error?error.message:String(error),rejected:error instanceof GuiActionRejected});}
   });
   await new Promise<void>((resolve,reject)=>{bridge.once('error',reject);bridge.listen(options.port??bridgePort,'127.0.0.1',resolve);});
   try{await new Promise<void>((resolve,reject)=>{control.once('error',reject);control.listen(socket,()=>{if(process.platform!=='win32')chmodSync(socket,0o660);resolve();});});}catch(error){bridge.close();throw error;}

@@ -7,6 +7,7 @@ import { readSettings } from '../../store';
 import { loadSystems } from '../../build/storage';
 import type { Node,System } from '../core/graph';
 import type { PortableAgent,PortableTool } from '../contracts/portable';
+import {isProviderTool,providerToolDefinition} from './provider-tool-package';
 
 const unique=(values:string[])=>[...new Set(values)];
 
@@ -25,7 +26,10 @@ export async function collectPortableGraph(root:System, options:{chatModel?:stri
     const include=(kind:Node['kind'],existing:string[])=>unique([...(node.canvasCapabilities?[]:existing),...connected.filter(item=>item.kind===kind).map(item=>item.ref)]);
     const tools:PortableTool[]=[];
     const add=(kind:PortableTool['kind'],ref:string,command:string,description:string)=>{
-      if(!tools.some(tool=>tool.kind===kind&&tool.ref===ref&&tool.command===command))tools.push({name:'tool_'+(tools.length+1),kind,ref,command,description});
+        if(!tools.some(tool=>tool.kind===kind&&tool.ref===ref&&tool.command===command)){
+          const name='tool_'+(tools.length+1);
+          tools.push(kind==='tool'&&isProviderTool(ref,command)?providerToolDefinition(ref,name):{name,kind,ref,command,description});
+        }
     };
     for(const name of include('tool',agent.tools)){
       const explicit=connected.filter(item=>item.kind==='tool'&&item.ref===name&&item.command);
@@ -71,7 +75,7 @@ export async function collectPortableGraph(root:System, options:{chatModel?:stri
       if(!content)throw new Error('Missing skill '+name);
       return {name,content};
     }));
-    return {model:agent.llm??settings.expensiveModel,instruction:agent.mainInstruction,tools,skills,maxTurns:8,library};
+    return {model:agent.llm??settings.expensiveModel,instruction:agent.mainInstruction,tools,skills,library};
   }
   async function pack(graph:System,ancestors:string[]):Promise<System>{
     if(ancestors.includes(graph.id)||ancestors.length>=8)throw new Error('Circular or deeply nested workflow');

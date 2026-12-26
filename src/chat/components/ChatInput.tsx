@@ -5,12 +5,15 @@ import { BUILD_SYSTEMS_CHANGED } from '../../build/storage';
 import {
   Mic,
   Paperclip,
+  Plus,
+  Slash,
+  Cloud,
+  Brain,
   ArrowUp, AtSign,
   Square,
   Blocks,
   Check,
   ChevronDown,
-  CircleUserRound,
   RefreshCw,
   Server,
   Monitor,
@@ -155,6 +158,7 @@ export type ChatInputProps = {
     onSelect: (server:boolean,live?:boolean)=>void | Promise<void>;
     onSend: (text:string,resources:ChatResources)=>Promise<void>;
     onOpenStatus: ()=>void;
+    onCancel?: ()=>Promise<void>;
   };
 };
 
@@ -355,6 +359,9 @@ export function ChatInput({
       : null;
 
   const [isResourceMenuOpen, setIsResourceMenuOpen] = useState(false);
+  const [quickPanel, setQuickPanel] = useState<'add' | 'destination' | null>(null);
+  const quickPanelRef = useRef<HTMLDivElement>(null);
+  const quickTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const [selectedItemIndex, setSelectedItemIndex] = useState(0);
   const [isLoadingSkills, setIsLoadingSkills] = useState(false);
@@ -375,6 +382,7 @@ export function ChatInput({
   const [mcpError, setMcpError] = useState<string | null>(null);
 
   const [sendError, setSendError] = useState<string | null>(null);
+  const [cancellingRemote, setCancellingRemote] = useState(false);
 
   const [askUserReply, setAskUserReply] = useState('');
 
@@ -420,7 +428,7 @@ export function ChatInput({
       agent: [
         ...availableAgents.map((agent) => agent.name),
         ...(selectedAgent ? [selectedAgent.name] : []),
-        ...(pinnedResources.agent ? [pinnedResources.agent.name] : []),
+        ...(pinnedResources.agents ?? (pinnedResources.agent ? [pinnedResources.agent] : [])).map(agent => agent.name),
       ],
       system: systems.map(item => item.name),
       mcp: [
@@ -462,7 +470,7 @@ export function ChatInput({
       : !isLoading && (safeValue.trim().length > 0 || (!remoteSelected&&imageAttachments.length > 0)));
   /*
    * Names/ids of the pinned resources, used by the toggle menu to mark
-   * which switches are on and by the chip row to render them.
+   * which switches are on.
    */
   const pinnedSkillNames = pinnedResources.skills.map(
     (skill) => skill.name,
@@ -473,13 +481,8 @@ export function ChatInput({
   const pinnedMcpServerIds = pinnedResources.mcpServers.map(
     (server) => server.id,
   );
-  const pinnedAgentName = pinnedResources.agent?.name ?? null;
+  const pinnedAgents = pinnedResources.agents ?? (pinnedResources.agent ? [pinnedResources.agent] : []);
 
-  const hasPinnedResources = pinnedSystems.length > 0 ||
-    pinnedResources.skills.length > 0 ||
-    pinnedResources.extensions.length > 0 ||
-    pinnedResources.mcpServers.length > 0 ||
-    pinnedResources.agent !== null;
 
   const persistPinnedResources = (
     next: typeof pinnedResources,
@@ -553,6 +556,15 @@ export function ChatInput({
     agent: AvailableAgent,
     nextActive: boolean,
   ) => {
+    if (normalizedProjectPath) {
+      const remaining = pinnedAgents.filter(item => item.name !== agent.name);
+      persistPinnedResources({
+        ...pinnedResources,
+        agent: null,
+        agents: nextActive ? [...remaining, { id: agent.id, name: agent.name, path: agent.path }] : remaining,
+      });
+      return;
+    }
     persistPinnedResources({
       ...pinnedResources,
       agent: nextActive
@@ -1220,6 +1232,32 @@ export function ChatInput({
     return () => document.removeEventListener('pointerdown', dismiss);
   }, [isResourceMenuOpen, isFileMentionMenuOpen, isCommandMenuOpen]);
 
+  useEffect(() => {
+    if (!quickPanel) return;
+    quickPanelRef.current?.querySelector<HTMLButtonElement>('.composer-popover button:not(:disabled)')?.focus();
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !quickPanelRef.current?.contains(event.target)) {
+        setQuickPanel(null);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setQuickPanel(null);
+      quickTriggerRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [quickPanel]);
+
+  useEffect(() => {
+    if (isLoading || interactionActive) setQuickPanel(null);
+  }, [isLoading, interactionActive]);
+
   const setTextareaCaret = (position: number) => {
     requestAnimationFrame(() => {
       const textarea = textareaRef.current;
@@ -1318,7 +1356,50 @@ export function ChatInput({
     );
   };
 
+  const activeTools = [
+    ...pinnedSystems.map(id => ({
+      key: `system-${id}`, title: systems.find(system => system.id === id)?.name ?? id,
+      description: 'System', onToggle: () => toggleSystem(id),
+    })),
+    ...pinnedAgents.map(agent => ({
+      key: `agent-${agent.id}`, title: agent.name, description: 'Agent',
+      onToggle: () => handleToggleAgent({ ...agent, description: '' }, false),
+    })),
+    ...pinnedResources.extensions.map(extension => ({
+      key: `extension-${extension.id}`, title: extension.name, description: 'Extension',
+      onToggle: () => handleToggleExtension({ ...extension, description: '', commands: [], showInSlashCommand: true }, false),
+    })),
+    ...pinnedResources.skills.map(skill => ({
+      key: `skill-${skill.name}`, title: skill.name, description: 'Skill',
+      onToggle: () => handleToggleSkill({ ...skill, id: skill.name, description: '' }, false),
+    })),
+    ...pinnedResources.mcpServers.map(server => ({
+      key: `mcp-${server.id}`, title: server.name, description: 'MCP server',
+      onToggle: () => handleToggleMcpServer({ ...server, description: '' }, false),
+    })),
+  ];
+  const destination = remoteExecution?.live ? 'backup' : remoteExecution?.selected ? 'server' : 'local';
+  const destinations = [
+    { id: 'local', label: 'This PC', Icon: Monitor, description: 'Run on this computer' },
+    { id: 'server', label: 'Server', Icon: Server, description: remoteExecution?.status },
+    ...(normalizedProjectPath ? [
+      { id: 'backup', label: 'PC + backup', Icon: Cloud, description: 'Let the server resume from saved progress' },
+    ] : []),
+  ];
+  const currentDestination = destinations.find(item => item.id === destination) ?? destinations[0];
+
+  const toggleQuickPanel = (panel: 'add' | 'destination', trigger: HTMLButtonElement) => {
+    quickTriggerRef.current = trigger;
+    closeCommandMenu();
+    closeFileMentionMenu();
+    setIsResourceMenuOpen(false);
+    setIsModelMenuOpen(false);
+    setIsEffortMenuOpen(false);
+    setQuickPanel(current => current === panel ? null : panel);
+  };
+
   const insertShortcut = (symbol: '/' | '@') => {
+    setQuickPanel(null);
     const field = textareaRef.current;
     if (!field || field.disabled || field.readOnly) return;
     const before = safeValue.slice(0, field.selectionStart);
@@ -1566,6 +1647,10 @@ export function ChatInput({
    * controls; failures are shown here and never block sending.
    */
   const handleToggleModelMenu = () => {
+    setQuickPanel(null);
+    setIsResourceMenuOpen(false);
+    closeCommandMenu();
+    closeFileMentionMenu();
     setIsEffortMenuOpen(false);
     setIsModelMenuOpen((open) => {
       if (
@@ -1723,20 +1808,27 @@ export function ChatInput({
     const mentionedAgents = resolveSlashMentions(
       message,
       'agent',
-      [...availableAgents, ...(selectedAgent ? [selectedAgent] : []), ...(pinnedResources.agent ? [pinnedResources.agent] : [])],
+      [...availableAgents, ...(selectedAgent ? [selectedAgent] : []), ...pinnedAgents],
       (agent) => [agent.name, agent.id],
     );
     const mentionedAgent = mentionedAgents[0];
     const agentToSend = mentionedAgent
       ? { id: mentionedAgent.id, name: mentionedAgent.name, path: mentionedAgent.path }
-      : selectedAgent ?? pinnedResources.agent;
+      : selectedAgent ?? pinnedAgents[0] ?? null;
+    const agentsToSend = normalizedProjectPath
+      ? [...new Set([
+          ...mentionedAgents.map(agent => agent.name),
+          ...(selectedAgent ? [selectedAgent.name] : []),
+          ...pinnedAgents.map(agent => agent.name),
+        ])]
+      : [...new Set(mentionedAgents.map(agent => agent.name))];
 
     const requested=Boolean(normalizedProjectPath&&!interactionActive&&serverIntent(message));
     const suggested=Boolean(normalizedProjectPath&&!interactionActive&&remoteExecution&&longTask(message));
     if(requested&&!remoteExecution){setSendError('Connect a personal server in Server first.');return;}
     if(remoteExecution&&(remoteSelected||requested||suggested&&await confirm('Run this long task on your personal server so it continues when this PC closes? Cancel keeps it on this PC.'))){
       if(!message)return;
-      if(attachmentsToSend.length||mcpServersToSend.length||mentionedAgents.length>1){
+      if(attachmentsToSend.length||mcpServersToSend.length||(mentionedAgents.length||(!selectedAgent&&pinnedAgents.length)||0)>1){
         setSendError('Server chat accepts one agent, skills, extensions and project files. Remove images, extra agents or MCP selections.');return;
       }
       if(!remoteSelected&&requested&&!await confirm('Send this conversation, selected resources and approved project files to your personal server?'))return;
@@ -1769,7 +1861,7 @@ export function ChatInput({
         selectedMcpServers: mcpServersToSend,
         selectedBuildSystems: systemSelection(message, systems, pinnedSystems),
         selectedAgent: agentToSend,
-        selectedAgentNames: [...new Set(mentionedAgents.map(item => item.name))],
+        selectedAgentNames: agentsToSend,
         selectedModel,
         selectedReasoningEffort,
         fileReferences: fileReferencesToSend,
@@ -1795,7 +1887,7 @@ export function ChatInput({
       );
       setImageAttachments(attachmentsToSend);
       setSelectedAgent(
-        agentToSend && agentToSend !== pinnedResources.agent
+        agentToSend && !pinnedAgents.includes(agentToSend)
           ? agentToSend
           : null,
       );
@@ -2127,6 +2219,7 @@ export function ChatInput({
           />
           {isResourceMenuOpen && (
             <ResourceToggleMenu
+              activeTools={activeTools}
               systems={systems} pinnedSystems={pinnedSystems}
               toggleSystem={toggleSystem}
               skills={availableSkills}
@@ -2135,7 +2228,7 @@ export function ChatInput({
               mcpServers={availableMcpServers}
               pinnedSkillNames={pinnedSkillNames}
               pinnedExtensionIds={pinnedExtensionIds}
-              pinnedAgentName={pinnedAgentName}
+              pinnedAgentNames={pinnedAgents.map(agent => agent.name)}
               pinnedMcpServerIds={pinnedMcpServerIds}
               onToggleSkill={handleToggleSkill}
               onToggleExtension={handleToggleExtension}
@@ -2157,127 +2250,6 @@ export function ChatInput({
             />
           )}
 
-          {hasPinnedResources && (
-            <div
-              className="resource-chips"
-              aria-label="Resources active for this chat"
-            >
-              {pinnedSystems.map(id => <span className="resource-chip" key={id}><span className="resource-chip-type">system</span>
-                {systems.find(item => item.id === id)?.name ?? 'Unavailable'}
-                <button type="button" className="resource-chip-remove" aria-label="Remove system" onClick={() => toggleSystem(id)}><X size={12}/></button>
-              </span>)}
-              {pinnedResources.skills.map((skill) => (
-                <span
-                  key={`skill-${skill.name}`}
-                  className="resource-chip"
-                >
-                  <span className="resource-chip-type">skill</span>
-                  {skill.name}
-                  <button
-                    type="button"
-                    className="resource-chip-remove"
-                    onClick={() =>
-                      handleToggleSkill(
-                        {
-                          id: skill.name,
-                          name: skill.name,
-                          description: '',
-                          source: skill.source,
-                          path: skill.path,
-                        },
-                        false,
-                      )
-                    }
-                    aria-label={`Deactivate skill ${skill.name}`}
-                  >
-                    ✕
-                  </button>
-                </span>
-              ))}
-
-              {pinnedResources.extensions.map((extension) => (
-                <span
-                  key={`extension-${extension.id}`}
-                  className="resource-chip"
-                >
-                  <span className="resource-chip-type">ext</span>
-                  {extension.name}
-                  <button
-                    type="button"
-                    className="resource-chip-remove"
-                    onClick={() =>
-                      handleToggleExtension(
-                        {
-                          id: extension.id,
-                          name: extension.name,
-                          description: '',
-                          path: extension.path,
-                          commands: [],
-                          showInSlashCommand: true,
-                        },
-                        false,
-                      )
-                    }
-                    aria-label={`Deactivate extension ${extension.name}`}
-                  >
-                    ✕
-                  </button>
-                </span>
-              ))}
-
-              {pinnedResources.agent && (
-                <span className="resource-chip">
-                  <span className="resource-chip-type">agent</span>
-                  {pinnedResources.agent.name}
-                  <button
-                    type="button"
-                    className="resource-chip-remove"
-                    onClick={() =>
-                      handleToggleAgent(
-                        {
-                          id: pinnedResources.agent!.id,
-                          name: pinnedResources.agent!.name,
-                          description: '',
-                          path: pinnedResources.agent!.path,
-                        },
-                        false,
-                      )
-                    }
-                    aria-label={`Deactivate agent ${pinnedResources.agent!.name}`}
-                  >
-                    ✕
-                  </button>
-                </span>
-              )}
-
-              {pinnedResources.mcpServers.map((server) => (
-                <span
-                  key={`mcp-${server.id}`}
-                  className="resource-chip"
-                >
-                  <span className="resource-chip-type">mcp</span>
-                  {server.name}
-                  <button
-                    type="button"
-                    className="resource-chip-remove"
-                    onClick={() =>
-                      handleToggleMcpServer(
-                        {
-                          id: server.id,
-                          name: server.name,
-                          description: '',
-                        },
-                        false,
-                      )
-                    }
-                    aria-label={`Deactivate MCP server ${server.name}`}
-                  >
-                    ✕
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
 
           {isFileMentionMenuOpen && (
             <FileMentionMenu
@@ -2328,14 +2300,6 @@ export function ChatInput({
               onHover={setSelectedItemIndex}
             />
           )}
-
-          {remoteExecution && !interactionActive && <div className="chat-composer-target-row">
-              <div className="composer-execution-target" role="group" aria-label="Where the message runs">
-                <button type="button" title="Run message on this computer" aria-pressed={!remoteSelected} disabled={isLoading} onClick={()=>{setSendError(null);void remoteExecution.onSelect(false);textareaRef.current?.focus();}}><Monitor size={14}/><span>This PC</span></button>
-                <button type="button" title={`Run text on the personal server · ${remoteExecution.status}`} aria-pressed={remoteExecution.selected} disabled={isLoading} onClick={()=>{setSendError(null);closeCommandMenu();closeFileMentionMenu();setIsResourceMenuOpen(false);setIsModelMenuOpen(false);setIsEffortMenuOpen(false);void remoteExecution.onSelect(true);textareaRef.current?.focus();}}><Server size={14}/><span>Server</span><i className={remoteExecution.online?'execution-dot execution-dot--online':'execution-dot'} aria-hidden="true"/></button>
-                {normalizedProjectPath&&<button type="button" aria-pressed={!!remoteExecution.live} title="Prefer this PC and let the server resume from saved progress" disabled={isLoading} onClick={()=>{setSendError(null);void remoteExecution.onSelect(false,true);}}>PC + backup</button>}
-              </div>
-          </div>}
 
           <div className="chat-input-editor">
             <div
@@ -2414,40 +2378,100 @@ export function ChatInput({
 
           <div className="chat-composer-footer">
             <div className="chat-composer-left-actions">
-              {remoteSelected ? <span className="composer-server-hint">Choose an agent with / or a project file with @</span> : <>
+              <div ref={quickPanelRef} className="composer-quick-actions">
+                <button
+                  type="button"
+                  className="composer-icon-button composer-add-button"
+                  aria-label="Add to message"
+                  aria-expanded={quickPanel === 'add'}
+                  title="Add to message"
+                  disabled={isLoading || interactionActive}
+                  onClick={event => toggleQuickPanel('add', event.currentTarget)}
+                >
+                  <Plus size={18} />
+                </button>
+                {remoteExecution && !interactionActive && (
+                  <button
+                    type="button"
+                    className="composer-menu-button composer-destination-button"
+                    aria-label={`Where the message runs: ${currentDestination.label}`}
+                    aria-expanded={quickPanel === 'destination'}
+                    title={`${currentDestination.label} · ${currentDestination.description}`}
+                    disabled={isLoading}
+                    onClick={event => toggleQuickPanel('destination', event.currentTarget)}
+                  >
+                    <currentDestination.Icon size={15} />
+                    <span className="composer-destination-label">{currentDestination.label}</span>
+                    {destination !== 'local' && <i className={remoteExecution.online ? 'execution-dot execution-dot--online' : 'execution-dot'} aria-hidden="true" />}
+                  </button>
+                )}
+                {quickPanel === 'add' && (
+                  <div className="composer-popover" role="group" aria-label="Add to message">
+                    <span className="composer-popover-title">Add to message</span>
+                    {!remoteSelected && (
+                      <button
+                        type="button"
+                        disabled={isPreparingImages || imageAttachments.length >= 3}
+                        title={isPreparingImages ? 'Preparing images…' : `Attach images (${imageAttachments.length}/3)`}
+                        onClick={() => { setQuickPanel(null); imageInputRef.current?.click(); }}
+                      >
+                        <Paperclip size={16} /> <span>Attach images</span>
+                      </button>
+                    )}
+                    {normalizedProjectPath && (
+                      <button type="button" onClick={() => insertShortcut('@')}>
+                        <AtSign size={16} /> <span>Project files</span> <kbd>@</kbd>
+                      </button>
+                    )}
+                    <button type="button" onClick={() => insertShortcut('/')}>
+                      <Slash size={16} /> <span>Commands</span> <kbd>/</kbd>
+                    </button>
+                    <p>Shift + Enter for a new line</p>
+                  </div>
+                )}
+                {quickPanel === 'destination' && remoteExecution && !interactionActive && (
+                  <div className="composer-popover" role="group" aria-label="Where the message runs">
+                    <span className="composer-popover-title">Run on</span>
+                    {destinations.map(({ id, label, Icon, description }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={id === destination}
+                        onClick={() => {
+                          setQuickPanel(null);
+                          setSendError(null);
+                          if (id === 'backup') void remoteExecution.onSelect(false, true);
+                          else void remoteExecution.onSelect(id === 'server');
+                          textareaRef.current?.focus();
+                        }}
+                      >
+                        <Icon size={16} />
+                        <span>{label}<small>{description}</small></span>
+                        {id === destination && <Check size={15} className="composer-option-check" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {!remoteSelected && <>
               <button
                 type="button"
-                className={`composer-icon-button chat-tools-button${
-                  hasPinnedResources || isResourceMenuOpen
-                    ? ' composer-icon-button--active'
-                    : ''
-                }`}
+                className="composer-menu-button chat-tools-button"
                 onClick={() => {
                   closeCommandMenu();
                   closeFileMentionMenu();
+                  setQuickPanel(null);
                   setIsModelMenuOpen(false);
                   setIsEffortMenuOpen(false);
                   setIsResourceMenuOpen(open => !open);
                 }}
-                aria-label="Choose resources active for this chat"
+                aria-label={`Chat tools${activeTools.length ? `, ${activeTools.length} active` : ''}`}
                 aria-expanded={isResourceMenuOpen}
-                title="Choose resources active for this chat"
+                title="Manage tools and agents for this chat"
               >
-                <Blocks size={16} /><span>Tools</span>
-              </button>
-              {normalizedProjectPath && <button type="button" className="composer-icon-button"
-                title="Reference a project file (@)" aria-label="Reference a project file"
-                disabled={isLoading || interactionActive} onClick={() => insertShortcut('@')}><AtSign size={17}/></button>}
-
-              <button
-                type="button"
-                className="composer-icon-button"
-                onClick={() => imageInputRef.current?.click()}
-                aria-label="Attach up to 3 images"
-                title={isPreparingImages ? 'Preparing images…' : `Attach images (${imageAttachments.length}/3)`}
-                disabled={isLoading || interactionActive || isPreparingImages || imageAttachments.length >= 3}
-              >
-                <Paperclip size={18} />
+                <Blocks size={15} />
+                <span className="composer-tools-label">Tools</span>
+                {activeTools.length > 0 && <span className="composer-tools-count">{activeTools.length}</span>}
               </button>
 
               <div
@@ -2462,16 +2486,10 @@ export function ChatInput({
                   onClick={handleToggleModelMenu}
                   aria-label={usesChatGpt ? `Choose a ChatGPT model, current model ${activeModelLabel}` : 'Choose the model for the main agents'}
                   aria-expanded={isModelMenuOpen}
-                  title={usesChatGpt ? activeModelLabel : 'Choose the model for the main agents'}
+                  title={`Choose model · ${activeModelLabel}`}
                 >
-                  {usesChatGpt && (
-                    <span className="model-selector-provider">
-                      <CircleUserRound size={14} aria-hidden="true" />
-                      <span>ChatGPT</span>
-                    </span>
-                  )}
                   <span className="model-selector-button-label">
-                    {usesChatGpt ? activeModelLabel : selectedModel ?? modelLabel}
+                    {activeModelLabel.slice(activeModelLabel.lastIndexOf('/') + 1)}
                   </span>
                   <ChevronDown
                     size={13}
@@ -2648,24 +2666,18 @@ export function ChatInput({
                         : ''
                     }`}
                     onClick={() => {
+                      setQuickPanel(null);
+                      setIsResourceMenuOpen(false);
+                      closeCommandMenu();
+                      closeFileMentionMenu();
                       setIsModelMenuOpen(false);
                       setIsEffortMenuOpen((open) => !open);
                     }}
                     aria-label="Choose the thinking level"
                     aria-expanded={isEffortMenuOpen}
-                    title="Choose the model's thinking level"
+                    title={`Thinking · ${selectedReasoningEffort ?? (usesChatGpt ? 'Default' : effortLabel)}`}
                   >
-                    {selectedReasoningEffort
-                      ? `Thinking · ${selectedReasoningEffort}`
-                      : usesChatGpt ? 'Thinking · Default' : effortLabel}
-                    <ChevronDown
-                      size={13}
-                      className={
-                        isEffortMenuOpen
-                          ? 'model-selector-chevron model-selector-chevron--open'
-                          : 'model-selector-chevron'
-                      }
-                    />
+                    <Brain size={16} />
                   </button>
 
                   {isEffortMenuOpen && (
@@ -2844,7 +2856,7 @@ export function ChatInput({
           </div>
         </div>
 
-        {remoteExecution&&(remoteSelected||remoteExecution.notice)&&<div className="composer-server-status" role="status"><span>{remoteExecution.notice||remoteExecution.status}</span><button type="button" onClick={remoteExecution.onOpenStatus}>Server status</button></div>}
+        {remoteExecution&&(remoteSelected||remoteExecution.notice)&&<div className="composer-server-status" role="status"><span>{remoteExecution.notice||remoteExecution.status}</span><div className="composer-server-actions">{remoteExecution.onCancel&&<button type="button" className="composer-server-cancel" disabled={cancellingRemote} onClick={()=>{setCancellingRemote(true);setSendError(null);void remoteExecution.onCancel!().catch(error=>setSendError(String(error))).finally(()=>setCancellingRemote(false));}}>{cancellingRemote?'Cancelling…':'Cancel server task'}</button>}<button type="button" onClick={remoteExecution.onOpenStatus}>Server status</button></div></div>}
 
         {sendError ? (
           <p className="chat-input-error" role="alert">
@@ -2852,11 +2864,6 @@ export function ChatInput({
           </p>
         ) : null}
 
-        <p className="chat-input-disclaimer">
-          <button type="button" disabled={isLoading || interactionActive} onClick={() => insertShortcut('/')}><kbd>/</kbd> Commands</button>
-          {normalizedProjectPath && <button type="button" disabled={isLoading || interactionActive} onClick={() => insertShortcut('@')}><kbd>@</kbd> Project files</button>}
-          <span>Shift + Enter for a new line</span>
-        </p>
       </div>
     </div>
   );

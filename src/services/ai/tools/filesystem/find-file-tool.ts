@@ -49,11 +49,17 @@ export type FindResult = {
 export const findFileInputSchema = z.object({
   root: z
     .string()
-    .trim()
     .min(1)
     .describe(
       "Absolute path of the directory to search in, e.g. 'E:\\\\project\\\\src'.",
     ),
+
+  literal: z.string().min(1).max(MAX_PATTERN_CHARS).optional()
+    .describe("Exact text to find on a line. Regex metacharacters are treated as plain text."),
+  caseSensitive: z.boolean().optional().describe("Match case exactly. Defaults to false."),
+  includeHidden: z.boolean().optional().describe("Search inside hidden directories."),
+  includeGenerated: z.boolean().optional().describe("Search inside generated and dependency directories."),
+  recursive: z.boolean().optional().describe("Set false to search only the root directory."),
 
   namePattern: z
     .string()
@@ -271,7 +277,7 @@ function truncateMatchText(text: string, index:number): string {
 
 export const findFileTool = tool(
   async (
-    { root, namePattern, patterns, contentPattern, extensions, query, threshold, batchSize },
+    { root, namePattern, patterns, contentPattern, literal, caseSensitive, includeHidden, includeGenerated, recursive, extensions, query, threshold, batchSize },
     config: RunnableConfig,
   ) => {
     const signal = config?.signal;
@@ -279,9 +285,9 @@ export const findFileTool = tool(
     try {
       throwIfAborted(signal);
 
-      if (!namePattern && !patterns?.length && !contentPattern && !query) {
+      if (!namePattern && !patterns?.length && !contentPattern && !literal && !query && !extensions?.length) {
         return [
-          "Error: Provide at least one of: query, namePattern, patterns, contentPattern.",
+          "Error: Provide at least one of: literal, query, namePattern, patterns, contentPattern, extensions.",
           "- For a natural-language content search, pass query with the user's full search goal; Jev uses it to judge candidate lines.",
           "- Add broad patterns for likely words/synonyms, or let the tool derive candidates from query.",
           "- For a direct literal/regex search, pass contentPattern; for file names, pass namePattern.",
@@ -294,8 +300,9 @@ export const findFileTool = tool(
         return `Error: Directory not found: ${rootPath}`;
       }
 
+      const flags = caseSensitive ? "" : "i";
       const nameRegex = namePattern
-        ? compilePattern(namePattern, "i", "namePattern")
+        ? compilePattern(namePattern, flags, "namePattern")
         : null;
 
       /*
@@ -321,7 +328,7 @@ export const findFileTool = tool(
         return `Error: Use at most ${MAX_CANDIDATE_PATTERNS} candidate patterns, one contentPattern, and the automatically derived query pattern.`;
       }
 
-      if (!namePattern && uniquePatterns.length === 0) {
+      if (query && !literal && uniquePatterns.length === 0) {
         return [
           "Error: query has no searchable keywords and no content pattern was provided.",
           "Add broad patterns for likely words/synonyms, or provide contentPattern for a direct literal/regex search.",
@@ -329,8 +336,9 @@ export const findFileTool = tool(
       }
 
       const contentRegexes = uniquePatterns.map((pattern) =>
-        compilePattern(pattern, "i", "pattern"),
+        compilePattern(pattern, flags, "pattern"),
       );
+      if (literal !== undefined) contentRegexes.unshift(new RegExp(escapeRegExp(literal), flags));
 
       const allowed = extensions?.length
         ? new Set(
@@ -343,7 +351,9 @@ export const findFileTool = tool(
       const results: FindResult[] = [];
 
       let skipped = 0;
-      for await (const file of walkFiles(rootPath, signal, () => { skipped++; })) {
+      for await (const file of walkFiles(rootPath, signal, () => { skipped++; }, {
+        includeHidden, includeGenerated, recursive,
+      })) {
         // Stop the scan the moment the user cancels the run.
         throwIfAborted(signal);
 
@@ -417,6 +427,7 @@ export const findFileTool = tool(
 
       throwIfAborted(signal);
       if (skipped) derivedNote += `\nPartial scan: skipped ${skipped} unreadable, binary or oversized files/directories.`;
+      if (results.length >= MAX_RESULTS) derivedNote += `\nCandidate limit reached (${MAX_RESULTS}); narrow the root or filters for more targeted results.`;
       if (results.length === 0) {
         return [
           `No matches found in ${rootPath}.`,
@@ -531,10 +542,10 @@ export const findFileTool = tool(
   {
     name: "find_file",
     description:
-      "Searches a directory for files and matching content. Always pass root (the absolute directory) and, for content searches, query (the user's full request describing the word, phrase, line, code behavior, or information to find). " +
+      "Searches an absolute directory. For code identifiers or exact text, pass literal or contentPattern without query for deterministic results. " +
       "For semantic searches, also provide patterns: up to 16 short plain JavaScript regex hints for candidate words, synonyms, or identifiers. These only gather candidate lines; Jev judges each line against query and returns relevant results with paths, line numbers, and scores. The tool also adds query-derived terms as a fallback. " +
       "Use contentPattern for a direct literal/regex search or namePattern for file names. Do not convert a whole natural-language request into a regex. " +
-      "Patterns are case-insensitive; inline flag groups like (?i) are stripped. Hidden folders and build folders (node_modules, target, dist, ...) are skipped. " +
+      "Matching is case-insensitive by default. Hidden and generated folders are skipped by default; opt in with includeHidden and includeGenerated. " +
       "In project chats, use the active project path as root unless the user specifies another location.",
     schema: findFileInputSchema,
   },
@@ -543,7 +554,7 @@ export const findFileTool = tool(
 function getFileExtension(name: string): string {
   const dot = name.lastIndexOf(".");
 
-  return dot <= 0 ? "" : name.slice(dot).toLowerCase();
+  return dot < 0 ? "" : name.slice(dot).toLowerCase();
 }
 
 export default findFileTool;

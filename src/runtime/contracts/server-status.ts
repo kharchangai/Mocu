@@ -8,10 +8,13 @@ export type ServerRunSummary = {
   updatedAt: number;
   latestEvent: string;
   completedSteps: number;
+  agentToolCalls?: number;
+  agentName?: string;
   step: string | null;
   waitingReasons: string[];
   error: string | null;
 };
+export const isActiveServerRun=(status:string)=>['queued','running','waiting_approval'].includes(status);
 export type ServerWorkerStatus = {
   id: string;
   kind: 'server' | 'desktop' | 'unknown';

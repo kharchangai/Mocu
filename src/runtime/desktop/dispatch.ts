@@ -1,5 +1,5 @@
 import type { System } from '../core/graph';
-import { builtinTool, portableAgentSchema } from '../contracts/portable';
+import { builtinTool, portableAgentSchema,uploadedModelCommand,uploadedModelRef } from '../contracts/portable';
 import type { ServerWorkerStatus } from '../contracts/server-status';
 import { validateRelativePath } from '../sync/project';
 
@@ -45,9 +45,12 @@ async function capability(prefix:string,value:string){
   const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)));
   return prefix+'.'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
 }
-export async function checkServer(bundle:{graph:System;dependencies:Record<string,System>},workers?:ServerWorkerStatus[],allowReduced?:(tools:string[])=>boolean | Promise<boolean>){
+export async function checkServer(bundle:{graph:System;dependencies:Record<string,System>},workers?:ServerWorkerStatus[]){
   const required=new Map<string,string>([['build.data.v1','Build']]);
-  const model=async (name:string)=>required.set(await capability('model',name),name);
+  const model=async (name:string)=>{
+    const ref=uploadedModelRef(name);
+    required.set(ref?await capability('tool',JSON.stringify(['extension',ref,uploadedModelCommand])):await capability('model',name),name);
+  };
   async function tool(kind:string,ref:string,command:string){
     if(['agent','system'].includes(kind)||kind==='tool'&&builtinTool(ref,command))return;
     required.set(await capability('tool',JSON.stringify([kind,ref,command])),ref+'/'+command);
@@ -67,23 +70,5 @@ export async function checkServer(bundle:{graph:System;dependencies:Record<strin
   const serverWorkers=workers.filter(w=>w.kind==='server'&&!['revoked','unregistered'].includes(w.state));
   const missing=serverWorkers
     .map(w=>[...required].filter(([key])=>!w.capabilities.includes(key)).map(([,label])=>label)).sort((a,b)=>a.length-b.length)[0];
-  if(allowReduced&&missing?.length&&serverWorkers.length){
-    const removed=new Set<string>();
-    for(const graph of [bundle.graph,...Object.values(bundle.dependencies)])for(const node of graph.nodes){
-      if(!node.portableAgent)continue;
-      for(const agent of [node.portableAgent,...Object.values(node.portableAgent.library??{})]){
-        agent.tools=agent.tools.filter(t=>{
-          if(t.kind!=='tool'||builtinTool(t.ref,t.command)||!missing.includes(t.ref+'/'+t.command))return true;
-          removed.add(t.ref);
-          return false;
-        });
-      }
-    }
-    if(removed.size){
-      await checkServer(bundle,workers);
-      if(!await allowReduced([...removed]))throw new Error('Cancelled. No job was submitted.');
-      return;
-    }
-  }
   if(!missing||missing.length)throw new Error('Server needs '+(missing??[...required.values()]).join(', ')+'. Check the connected worker in Server.');
 }

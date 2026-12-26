@@ -15,6 +15,7 @@ import {
   getDecisionEndpointForGateway, readSettings, saveSettings,
 } from "../store";
 import { DOCS_RETRIEVAL_DEFAULTS } from "../chat/docs/docs-retrieval-config";
+import { fetchGatewayModels, type GatewayModel } from "../services/ai/model-catalog";
 
 import "./Settings.css";
 
@@ -37,6 +38,30 @@ export const Settings: React.FC<SettingsProps> = ({
   const [apiKey, setApiKey] = useState("");
   const [gatewayProvider, setGatewayProvider] = useState<"openrouter" | "custom">("openrouter");
   const [gatewayBaseUrl, setGatewayBaseUrl] = useState(OPENROUTER_GATEWAY_URL);
+  const [agentModels, setAgentModels] = useState<GatewayModel[]>([]);
+  const [agentModelsError, setAgentModelsError] = useState(false);
+  const [isLoadingAgentModels, setIsLoadingAgentModels] = useState(false);
+  const agentModelsRequest = useRef(0);
+  useEffect(() => {
+    setAgentModels([]);
+    setAgentModelsError(false);
+    setIsLoadingAgentModels(false);
+    return () => { agentModelsRequest.current += 1; };
+  }, [gatewayBaseUrl, apiKey]);
+
+  const loadAgentModels = async () => {
+    const request = ++agentModelsRequest.current;
+    setIsLoadingAgentModels(true);
+    setAgentModelsError(false);
+    try {
+      const models = await fetchGatewayModels(gatewayBaseUrl, apiKey);
+      if (agentModelsRequest.current === request) setAgentModels(models);
+    } catch {
+      if (agentModelsRequest.current === request) setAgentModelsError(true);
+    } finally {
+      if (agentModelsRequest.current === request) setIsLoadingAgentModels(false);
+    }
+  };
   const [llmModel, setLlmModel] = useState(OPENROUTER_DEFAULT_LLM_MODEL);
   // Keep legacy dedicated keys until the user explicitly switches gateways.
   const [dedicatedKeys, setDedicatedKeys] = useState({ embedding: "", vision: "", perplexity: "" });
@@ -477,11 +502,38 @@ export const Settings: React.FC<SettingsProps> = ({
               </div>
             </div>
 
+          <div className="settings-card">
+            <div className="settings-field">
+              <label className="settings-label" htmlFor="settings-agent-model">Default Agent Model (API)</label>
+              <p className="settings-card-description">
+                Used by Build, Triggers, and agents without their own model when using the API gateway.
+                This also sets the Expensive LLM tier.
+              </p>
+              <input id="settings-agent-model" type="text" value={expensiveModel}
+                onChange={event => setExpensiveModel(event.target.value)}
+                disabled={isSaving} className="settings-input" />
+              <button type="button" className="settings-button-secondary"
+                disabled={isSaving || isLoadingAgentModels || !gatewayBaseUrl.trim()}
+                onClick={() => void loadAgentModels()}>
+                {isLoadingAgentModels ? "Loading models…" : "Load gateway models"}
+              </button>
+              {agentModels.length > 0 && <select aria-label="Select a gateway model"
+                className="settings-input" disabled={isSaving}
+                value={agentModels.some(model => model.id === expensiveModel) ? expensiveModel : ""}
+                onChange={event => setExpensiveModel(event.target.value)}>
+                <option value="" disabled>Choose a model</option>
+                {agentModels.map(model => <option key={model.id} value={model.id}>{model.id}</option>)}
+              </select>}
+              {agentModelsError && <p role="status" className="settings-card-description">
+                Could not load gateway models. Check the gateway URL and API key, or enter a model ID above.
+              </p>}
+            </div>
+          </div>
+
           <details className="settings-advanced"><summary>Customize models</summary>
             <div className="settings-card"><label className="settings-label">Main Chat Model</label><input type="text" value={llmModel} disabled={isSaving} onChange={(event) => setLlmModel(event.target.value)} className="settings-input" /></div>
             <LlmTierCard title="Cheap LLM" description="Fast, low-cost tasks." model={cheapModel} disabled={isSaving} onModelChange={setCheapModel} />
             <LlmTierCard title="Medium LLM" description="Balanced daily use." model={mediumModel} disabled={isSaving} onModelChange={setMediumModel} />
-            <LlmTierCard title="Expensive LLM" description="Complex requests." model={expensiveModel} disabled={isSaving} onModelChange={setExpensiveModel} />
             <LlmTierCard title="Summarize LLM" description="Model for summarizing text." model={summarizeModel} disabled={isSaving} onModelChange={setSummarizeModel} />
             <LlmTierCard title="Extract LLM" description="Model for extracting named entities from text." model={extractModel} disabled={isSaving} onModelChange={setExtractModel} />
             <LlmTierCard title="Clairic Typed Extraction" description="Typed extraction, computation, estimates and forecasts through OpenRouter's Extractions API." model={clairicModel} disabled={isSaving} onModelChange={setClairicModel} />
@@ -497,7 +549,7 @@ export const Settings: React.FC<SettingsProps> = ({
           </div>
 
           <div className="settings-card settings-model-summary">
-            <p className="settings-card-description">Preconfigured models — change any model below if needed. A custom gateway must support the selected models and APIs.</p>
+            <p className="settings-card-description">Current model configuration. A custom gateway must support the selected models and APIs.</p>
             <div className="settings-model-list">
               {[ ["Main chat", llmModel], ["Cheap", cheapModel], ["Medium", mediumModel], ["Expensive", expensiveModel], ["Summarize", summarizeModel], ["Extract", extractModel], ["Clairic extraction", clairicModel], ["STT", sttModel], ["TTS", ttsModel], ["Vision", visionModel], ["Image generation", imageModel], ["Video generation", videoModel], ["Embedding", embeddingModel], ["Perplexity", perplexityModel], ["Decision", decisionModel] ].map(([name, model]) => <div className="settings-model-row" key={name}><span className="settings-model-tier">{name}</span><span className="settings-model-id">{model}</span></div>)}
             </div>

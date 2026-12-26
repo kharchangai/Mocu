@@ -23,29 +23,42 @@ install_browser_extension() {
 
 }
 
+gui_architecture() {
+  case $(uname -m) in
+    x86_64) printf 'amd64\n' ;;
+    aarch64|arm64) printf 'arm64\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+# Finish package operations before replacing the live Mocu bundle and units.
+prepare_gui_packages() {
+  command -v apt-get >/dev/null || return 0
+  local arch
+  arch=$(gui_architecture) || return 0
+  mocu_apt update
+  mocu_apt install -y --no-install-recommends xvfb openbox xdotool wmctrl xauth x11-utils xclip dbus-x11 libgtk-3-bin xdg-utils imagemagick fonts-liberation fonts-dejavu-core fonts-noto-color-emoji curl ca-certificates
+  if dpkg-query -W -f='${Status}' google-chrome-stable 2>/dev/null | grep -q '^install ok installed$'; then
+    mocu_apt install -y --only-upgrade google-chrome-stable
+  else
+    curl -fsSL --proto '=https' --retry 2 --connect-timeout 15 "https://dl.google.com/linux/direct/google-chrome-stable_current_${arch}.deb" -o "$stage/google-chrome-stable.deb"
+    [ "$(dpkg-deb -f "$stage/google-chrome-stable.deb" Package)" = google-chrome-stable ]
+    [ "$(dpkg-deb -f "$stage/google-chrome-stable.deb" Architecture)" = "$arch" ]
+    mocu_apt install -y "$stage/google-chrome-stable.deb"
+  fi
+  /usr/bin/google-chrome-stable --version
+}
+
 install_gui() {
   gui_grants='{"required":[],"optional":[]}'
   if ! command -v apt-get >/dev/null; then
     echo 'Graphical support requires Ubuntu or Debian with an apt browser package.' >&2; return 0
   fi
-  local arch
-  case $(uname -m) in
-    x86_64) arch=amd64 ;;
-    aarch64|arm64) arch=arm64 ;;
-    *) echo 'Google Chrome requires a supported 64-bit VPS CPU.' >&2; return 0 ;;
-  esac
-  gui_grants=$("$node_bin" /opt/mocu/mocu.mjs gui capabilities)
-  apt-get update
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xvfb openbox xdotool wmctrl xauth x11-utils xclip dbus-x11 libgtk-3-bin xdg-utils imagemagick fonts-liberation fonts-dejavu-core fonts-noto-color-emoji curl ca-certificates
-  local browser=/usr/bin/google-chrome-stable
-  if dpkg-query -W -f='${Status}' google-chrome-stable 2>/dev/null | grep -q '^install ok installed$'; then
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --only-upgrade google-chrome-stable
-  else
-    curl -fsSL --proto '=https' --retry 2 --connect-timeout 15 "https://dl.google.com/linux/direct/google-chrome-stable_current_${arch}.deb" -o "$stage/google-chrome-stable.deb"
-    [ "$(dpkg-deb -f "$stage/google-chrome-stable.deb" Package)" = google-chrome-stable ]
-    [ "$(dpkg-deb -f "$stage/google-chrome-stable.deb" Architecture)" = "$arch" ]
-    DEBIAN_FRONTEND=noninteractive apt-get install -y "$stage/google-chrome-stable.deb"
+  if ! gui_architecture >/dev/null; then
+    echo 'Google Chrome requires a supported 64-bit VPS CPU.' >&2; return 0
   fi
+  gui_grants=$("$node_bin" /opt/mocu/mocu.mjs gui capabilities)
+  local browser=/usr/bin/google-chrome-stable
   "$browser" --version
   install -d -m 0755 /usr/share/applications
   cat > /usr/share/applications/mocu-chrome.desktop <<DESKTOP
@@ -83,7 +96,7 @@ Restart=always
 RestartSec=3
 TimeoutStopSec=10
 UMask=0077
-TasksMax=256
+TasksMax=1024
 [Install]
 WantedBy=multi-user.target
 UNIT

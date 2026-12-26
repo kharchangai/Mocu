@@ -181,6 +181,8 @@ import {
 
 import { buildGlobalDirectoryPrompt } from "./global-directory-prompt";
 const MAX_TOOL_STEPS = 5;
+const MAX_FILE_TOOL_STEPS = 20;
+const CODE_FILE_TOOLS = new Set<string>([readFileTool.name, writeFileTool.name, editFileTool.name, findFileTool.name]);
 const CHAT_MODEL_TIMEOUT_MS = 45_000;
 const MAX_CHAT_MODEL_ATTEMPTS = 2;
 
@@ -1749,18 +1751,18 @@ export const callChatAgent =
 
     let stepCount =
       0;
+    let toolStepLimit = MAX_TOOL_STEPS;
 
     const team = new Delegations(new Set(agentTools.tools.map(item => item.name)), signal);
     try {
-      while (
-        response.tool_calls
-          ?.length &&
-        stepCount <
-          MAX_TOOL_STEPS
-      ) {
+      while (response.tool_calls?.length) {
         throwIfAborted(
           signal,
         );
+        if (response.tool_calls.some(call => CODE_FILE_TOOLS.has(call.name))) {
+          toolStepLimit = MAX_FILE_TOOL_STEPS;
+        }
+        if (stepCount >= toolStepLimit) break;
 
         const currentStepNumber =
           stepCount + 1;
@@ -1866,7 +1868,7 @@ export const callChatAgent =
       response.tool_calls
         ?.length &&
       stepCount >=
-        MAX_TOOL_STEPS
+        toolStepLimit
     ) {
       const toolLimitPrompt =
         buildChatToolLimitPrompt({

@@ -810,3 +810,16 @@
 .remote-desktop-activity ul { list-style:none; padding:0; margin:10px 0 0; }
 .remote-desktop-activity li { display:grid; grid-template-columns:90px minmax(100px,1fr) 100px 90px; gap:8px; padding:7px 0; color:var(--server-muted); border-top:1px solid var(--server-line); }
 .remote-desktop-activity li strong { color:var(--server-ink); font-weight:500; }
+
+.server-share-panel { display: grid; gap: 16px; padding: 17px; }
+.server-share { border-bottom: 1px solid var(--server-line); padding: 0 0 16px; display: grid; gap: 10px; }
+.server-share > div:first-child { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.server-share dl { display: grid; grid-template-columns: 72px 1fr; gap: 5px 12px; margin: 0; font-size: 13px; }
+.server-share dt { color: var(--server-muted); }
+.server-share dd { margin: 0; overflow-wrap: anywhere; }
+.server-share-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.server-share-form label { display: grid; gap: 6px; font-size: 12px; font-weight: 600; }
+.server-share-form label:nth-child(2) { flex: 1 1 250px; }
+.server-share-form label span { display: flex; gap: 6px; }
+.server-share-form input { min-width: 0; flex: 1; }
+.server-share-form input, .server-share-panel select { color: var(--server-ink); background: white; border: 1px solid var(--server-line); border-radius: 7px; padding: 8px; font: inherit; min-height: 36px; }

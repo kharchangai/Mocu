@@ -1,20 +1,21 @@
 import { encodeBase64 } from '../sync/project';
-import { Client } from '../contracts/client';
+import { Client,ServerResponseError } from '../contracts/client';
 import type { System } from './graph';
 import type { BuildRunStep } from './graph-trace';
 import type { ModelHost,ToolHost } from './portable-execution-types';
 import { executeRelease } from './portable-execution';
 
 
-export type Progress={nodeId:string;position:number;kind:'model'|'tool';value:unknown};
+export type Progress={nodeId:string;position:number;kind:'model'|'tool'|'read';value:unknown};
 export function agentJournal(progress:Progress[],save:(entry:Omit<Progress,'kind'>&{kind:Progress['kind']|'begin'})=>Promise<void>){
   const positions=new Map<string,number>();
+  const saved=new Map(progress.map(entry=>[`${entry.nodeId}:${entry.position}`,entry]));
   return async <T>(nodeId:string,kind:Progress['kind'],execute:()=>Promise<T>):Promise<T>=>{
     const position=positions.get(nodeId)??0;
     positions.set(nodeId,position+1);
-    const previous=progress.find(p=>p.nodeId===nodeId&&p.position===position);
+    const previous=saved.get(`${nodeId}:${position}`);
     if(previous){
-      if(previous.kind!==kind)throw new Error('Agent checkpoint mismatch');
+      if(previous.kind!==kind&&!(previous.kind==='tool'&&kind==='read'))throw new Error('Agent checkpoint mismatch');
       return previous.value as T;
     }
     if(kind==='tool')await save({nodeId,position,kind:'begin',value:null});
@@ -47,16 +48,34 @@ export async function runWorkerLoop(client:Client,stop:AbortSignal,capabilities:
         if (Date.now()>=deadline) continue;
         let completed=false;
         lifecycle?.begin(job.id+':'+job.epoch);
+        let renewing=false;
+        let nextRenew=Date.now()+3000;
         const renew = setInterval(async () => {
+          if(renewing||signal.aborted||Date.now()<nextRenew)return;
+          renewing=true;
           try {
             const start = Date.now();
-            await client.call('POST','/v1/leases/renew',{id:job.id,epoch:job.epoch},signal);
+            await client.call('POST','/v1/leases/renew',{id:job.id,epoch:job.epoch},AbortSignal.any([signal,AbortSignal.timeout(5000)]));
             deadline = Math.max(deadline,start+job.leaseMs-5000);
+            nextRenew=Date.now()+3000;
             await lifecycle?.renew().catch(()=>{});
-          } catch { abort.abort(); }
-        },10_000);
+          } catch(error) {
+            if(error instanceof ServerResponseError&&error.status>=400&&error.status<500&&error.status!==429)abort.abort();
+            nextRenew=Date.now()+1000;
+          }finally{renewing=false;}
+        },1000);
         const guard = setInterval(()=>{if (Date.now()>=deadline) abort.abort();},500);
         try {
+          const saveProgress=async(path:string,body:unknown)=>{
+            for(let attempt=0;;attempt++){
+              try{return await client.call('POST',path,body,AbortSignal.any([signal,AbortSignal.timeout(5000)]));}
+              catch(error){
+                signal.throwIfAborted();
+                if(attempt>=2||Date.now()+1000>=deadline||error instanceof ServerResponseError&&error.status>=400&&error.status<500&&error.status!==429)throw error;
+                await wait(1000,signal);
+              }
+            }
+          };
           const scopedHost:ToolHost={capabilities:tools?.capabilities??[],async invoke(kind,ref,command,input,toolSignal,nodePath){
             if(kind==='tool'&&ref==='schedule_action'&&command==='schedule_action')return client.call('POST','/v1/workers/schedules',{id:job.id,epoch:job.epoch,nodeId:nodePath,input},toolSignal);
             if(kind==='tool'&&ref==='execution_policy'&&command==='explain')return client.call('POST','/v1/workers/policy',{id:job.id,epoch:job.epoch},toolSignal);
@@ -85,7 +104,7 @@ export async function runWorkerLoop(client:Client,stop:AbortSignal,capabilities:
             result = await executeRelease(job.graph,job.input,signal,job.id,undefined,{
               journal:job.progress?agentJournal(job.progress,async entry=>{
                 try{
-                  await client.call('POST','/v1/steps/progress',{id:job.id,epoch:job.epoch,...entry},signal);
+                  await saveProgress('/v1/steps/progress',{id:job.id,epoch:job.epoch,...entry});
                 }catch(error){abort.abort();throw error;}
               }):undefined,
               restore: nodeId => {
@@ -95,7 +114,7 @@ export async function runWorkerLoop(client:Client,stop:AbortSignal,capabilities:
               checkpoint: async (nodeId,step,value) => {
                 if (new TextEncoder().encode(JSON.stringify(value??null)).length>512*1024) throw new Error('step_output_too_large');
                 try {
-                  await client.call('POST','/v1/steps/checkpoint',{id:job.id,epoch:job.epoch,nodeId,payload:{step,hasValue:value!==undefined,value:value??null}},signal);
+                  await saveProgress('/v1/steps/checkpoint',{id:job.id,epoch:job.epoch,nodeId,payload:{step,hasValue:value!==undefined,value:value??null}});
                 } catch (error) { abort.abort(); throw error; }
               },
             },model,async (nodeId,parameters)=>{
@@ -107,8 +126,8 @@ export async function runWorkerLoop(client:Client,stop:AbortSignal,capabilities:
           catch (err) { error = (err instanceof Error ? err.message : String(err)).slice(0,8000); }
           if (new TextEncoder().encode(JSON.stringify(result)).length>800*1024) { result=null;error='output_too_large'; }
           if (!signal.aborted && Date.now()<deadline){
-            await client.call('POST','/v1/steps/finish',{id:job.id,epoch:job.epoch,result,error},signal);
-            completed=true;
+            const finished=await client.call<{status:string}>('POST','/v1/steps/finish',{id:job.id,epoch:job.epoch,result,error},signal);
+            completed=finished.status==='succeeded'||finished.status==='failed';
           }
         } finally { clearInterval(renew); clearInterval(guard); await lifecycle?.end(completed).catch(()=>{}); }
       }

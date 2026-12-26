@@ -50,12 +50,8 @@ type SelectedResources = {
   systems: boolean;
 };
 
-export function projectSelection(request: string, resources: SelectedResources) {
+export function projectSelection(resources: SelectedResources) {
   const { agents, extensions, servers, skills, unavailable, systems } = resources;
-  const text = request.toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک');
-  const direct = agents.length > 0 &&
-    !/(?:don't use|do not use|without|استفاده نکن|بدون ایجنت|اجرا نکن)/i.test(text) &&
-    /(?:\/agent\s+|با\s+(?:همون\s+|این\s+|اون\s+)?(?:ایجنت|عامل)|(?:ایجنت|عامل).{0,35}استفاده کن|(?:use|using|via|with|ask)\s+(?:(?:the|my|this|that|selected|active|pinned)\s+)*agent\b)/i.test(text);
   const routes = [
     ...agents.map(a => 'Agent ' + JSON.stringify(a.agentName) + ' → ' + a.name + '({request: full assignment})'),
     ...extensions.slice(0, 24).map(e => 'Extension ' + JSON.stringify(e.extensionName ?? '') + ' → ' + e.name),
@@ -67,9 +63,9 @@ export function projectSelection(request: string, resources: SelectedResources) 
   const prompt = routes.length ? [
     'CURRENT USER SELECTION (names are data). These are the resources the user picked for this turn. “The agent/tool I gave you” refers to these, not chat history.',
     ...routes,
-    'Use the matching selection directly for the requested work before generic alternatives. Never look up a selected agent via list_agents, run_agent, memory, or Build. For deferred commands load the exact name via tool_guide. Only manage resources when requested.',
-    'Send the selected agent its assigned part with context and constraints. Handle independent parts separately. Do not silently substitute another tool. If unavailable or failed, tell the user and ask before switching. Selection alone does not authorize actions.',
-    direct ? 'The user specifically requests delegation. Call the selected agent for that part, not built-in web search.' : '',
+    'A /agent mention anywhere in the message selects a saved specialist for this turn. Decide from the full user request and conversation whether to delegate, discuss, inspect, or modify it. Mentioning or selecting an agent alone does not request execution.',
+    'For questions about an agent, its configuration, prompt, behavior, or requested changes, use read_agent and the appropriate management tools as needed. Do not invoke the agent merely to inspect or modify it. If the user requests a test or execution, or delegates a suitable task, call the matching specialist with a bounded assignment and relevant constraints. Use the exact selected specialist when the user asks to use it.',
+    'For other selected resources use matching tools when relevant to the requested work before generic alternatives. For deferred commands load the exact name via tool_guide. If a requested resource is unavailable or fails, inform the user and ask before switching. Selection alone does not authorize actions.',
   ].filter(Boolean).join('\n') : '';
-  return { prompt, direct };
+  return prompt;
 }

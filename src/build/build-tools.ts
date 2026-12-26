@@ -1,3 +1,4 @@
+import { extensionHostGuide, newExtensionGuide } from './extension-authoring';
 import { REASONING_EFFORTS } from "../services/ai/reasoning";
 import { selectionFields, selectionGuide, selectCapabilities } from './agent-capabilities';
 import { tool } from '@langchain/core/tools';
@@ -21,7 +22,7 @@ export const createBuildResource = tool(async ({ kind, name, description, conten
   return JSON.stringify({ kind, ref, commands });
 }, {
   name: 'install_build_resource',
-  description: 'Install a complete new resource for a requested workflow. Agent content is its full system prompt. Skill content is its Markdown procedure without front matter. Extension content is Node JavaScript declaring const handlers with one async function per command ID. Each receives (input, {config, context}) and returns JSON-serializable data. Mocu supplies the JSON-RPC runtime. Use built-in Node modules and no extra permissions. Call build_system resources before selecting agent capabilities. ' + selectionGuide,
+  description: 'Install a complete new resource for a requested workflow. Agent content is its full system prompt. Skill content is its Markdown procedure without front matter. Call build_system resources before selecting agent capabilities. ' + newExtensionGuide + ' ' + extensionHostGuide + ' ' + selectionGuide,
   schema: z.object({
     kind: z.enum(['agent', 'skill', 'extension']),
     name: z.string().trim().min(1).max(100),
@@ -84,7 +85,7 @@ export const editResource = tool(async ({ kind, ref, content, ...selection }) =>
   return JSON.stringify({ saved: ref });
 }, {
   name: 'edit_build_resource',
-  description: 'Inspect an installed resource by exact kind and ref, then replace its full source or instructions by supplying content if the user requests a repair. An installed resource may be shared across workflows. Preserve its identity, commands and host interfaces. For agents you may update capability lists independently. ' + selectionGuide,
+  description: 'Inspect an installed resource by exact kind and ref, then replace its full source or instructions by supplying content if the user requests a repair. An installed resource may be shared across workflows. Preserve its identity, commands and host interfaces. For agents you may update capability lists independently. ' + extensionHostGuide + ' ' + selectionGuide,
   schema: z.object({ ...selectionFields, ...agentModelFields, kind: z.enum(['agent', 'skill', 'extension']), ref: z.string(), content: z.string().trim().min(1).optional() }),
 });
 

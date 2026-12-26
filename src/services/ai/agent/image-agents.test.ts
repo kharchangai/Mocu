@@ -75,6 +75,7 @@ import type { ProjectAgentResumeSnapshot } from '../projectAgentResume';
 import { buildHumanMessageFromRequest, buildHumanMessageWithImages, hasImageInput } from './image-content';
 
 beforeEach(() => {
+  mocks.delegate.mockReset().mockResolvedValue('ok');
   mocks.stream.mockReset().mockResolvedValue(new AIMessage('I can see the images.'));
   mocks.llm.mockReset().mockResolvedValue({ model: 'custom-vision', clientConfig: { baseURL: 'https://gateway.example/v1' }, bindTools: vi.fn(() => ({})) });
   mocks.retrieveProjectMemory.mockReset().mockResolvedValue(emptyProjectMemory);
@@ -96,15 +97,43 @@ const emptyProjectMemory = {
 };
 
 describe('project agent post-response memory diagnostics', () => {
-  it('routes Persian requests to the pinned browser agent instead of discovery or generic search', async () => {
+  it('does not bind or run a specialist named in project chat without a selection', async () => {
+    mocks.stream.mockResolvedValueOnce(new AIMessage({ content: '', tool_calls: [
+      { id: 'unselected', name: 'agent_browser_use', args: { request: 'Search the internet.' } },
+    ] }));
+    await callProjectAgent({ messages: [new HumanMessage('Can Browser Use help here?')], memoryContext: '' },
+      'E:\\demo', { configurable: { suppressMemorySave: true } });
+
+    const model = await mocks.llm.mock.results[0].value;
+    const names = model.bindTools.mock.calls[0][0].map((item: {function: {name: string}}) => item.function.name);
+    expect(names).not.toContain('agent_browser_use');
+    expect(mocks.delegate).not.toHaveBeenCalled();
+  });
+  it('lets the project model delegate an explicit Persian request to the selected agent', async () => {
+    mocks.stream.mockResolvedValueOnce(new AIMessage({ content: '', tool_calls: [
+      { id: 'search', name: 'agent_browser_use', args: { request: 'Search the internet.' } },
+    ] }));
     await callProjectAgent({ messages: [new HumanMessage('با ایجنتی که دادم یک سرچ اینترنتی بکن')], memoryContext: '' },
       'E:\\demo', { configurable: { suppressMemorySave: true, selectedAgent: 'Browser Use' } });
     const model = await mocks.llm.mock.results[0].value;
     const names = model.bindTools.mock.calls[0][0].map((t: {function: {name: string}}) => t.function.name);
     expect(names).toContain('agent_browser_use');
-    expect(names).not.toContain('list_agents');
-    expect(names).not.toContain('perplexity_search');
+    expect(names).toContain('list_agents');
+    expect(names).toContain('perplexity_search');
     expect(mocks.stream.mock.calls[0][0].messages[0].content).toContain('Browser Use" → agent_browser_use');
+    expect(mocks.delegate).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps inspection and management available when a slash mention refers to an agent', async () => {
+    await callProjectAgent({ messages: [new HumanMessage('میخوام درباره پرامپت /agent Browser Use صحبت کنیم')], memoryContext: '' },
+      'E:\\demo', { configurable: { suppressMemorySave: true, selectedAgent: 'Browser Use' } });
+    const model = await mocks.llm.mock.results[0].value;
+    const names = model.bindTools.mock.calls[0][0].map((t: {function: {name: string}}) => t.function.name);
+    expect(names).toEqual(expect.arrayContaining(['agent_browser_use', 'read_agent', 'update_agent']));
+    const prompt = mocks.stream.mock.calls[0][0].messages[0].content;
+    expect(prompt).toContain('Mentioning or selecting an agent alone does not request execution.');
+    expect(prompt).not.toContain('The user specifically requests delegation.');
+    expect(mocks.delegate).not.toHaveBeenCalled();
   });
 
   it('continues local work with four outstanding assignments and joins before answering', async () => {

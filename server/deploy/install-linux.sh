@@ -12,6 +12,8 @@ trap 'echo "Mocu installation failed at line $LINENO" >&2' ERR
 command -v flock >/dev/null
 exec 9>/run/lock/mocu-install.lock
 flock -w 30 9
+source "$stage/apt-linux.sh"
+source "$stage/gui-linux.sh"
 install -d -m 0755 /opt/mocu
 install -d -m 0700 /etc/mocu
 
@@ -25,8 +27,8 @@ if ! valid_node "$node_bin"; then node_bin=/opt/mocu/node/bin/node; fi
 if ! valid_node "$node_bin"; then
   if ! command -v curl >/dev/null || ! command -v xz >/dev/null; then
     command -v apt-get >/dev/null || { echo 'curl and xz are required on this distribution.'; exit 1; }
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl xz-utils
+    mocu_apt update
+    mocu_apt install -y ca-certificates curl xz-utils
   fi
   case $(uname -m) in
     x86_64) arch=x64 ;;
@@ -49,18 +51,19 @@ fi
 # Headless extension dependency managers are installed once with the worker.
 if command -v apt-get >/dev/null; then
   if ! command -v python3 >/dev/null || ! python3 -c 'import ensurepip' >/dev/null 2>&1; then
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv
+    mocu_apt update
+    mocu_apt install -y python3 python3-venv
   fi
   if [ ! -x "$(dirname "$node_bin")/npm" ] && ! command -v npm >/dev/null; then
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y npm
+    mocu_apt update
+    mocu_apt install -y npm
   fi
   if ! command -v make >/dev/null || ! command -v g++ >/dev/null || ! command -v python3-config >/dev/null; then
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential python3-dev
+    mocu_apt update
+    mocu_apt install -y build-essential python3-dev
   fi
 fi
+prepare_gui_packages
 for account in mocu-coordinator mocu-worker; do
   if ! id "$account" >/dev/null 2>&1; then useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$account"; fi
 done
@@ -142,7 +145,6 @@ if [ -s "$stage/extensions.json" ]; then
 fi
 source "$stage/terminal-linux.sh"
 install_terminal
-source "$stage/gui-linux.sh"
 install_gui
 systemctl daemon-reload
 systemctl restart mocu-coordinator

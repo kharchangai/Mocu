@@ -1,6 +1,9 @@
-import { describe,it,expect } from 'vitest';
+import { describe,it,expect,vi } from 'vitest';
 import { executeRelease } from './portable-execution';
 import type { ModelHost } from './portable-execution-types';
+import {uploadedModelName} from '../contracts/portable';
+import {releaseCapabilities,toolCapability} from '../../../server/worker/model';
+import type {System} from './graph';
 
 describe('portable nested agent',()=>{
   it('uses the pinned child model and returns its result to the parent',async()=>{
@@ -22,4 +25,17 @@ describe('portable nested agent',()=>{
     expect(result.output).toBe('Parent got "child answer"');
     expect(parentCalls).toBe(2);expect(childCalls).toBe(1);
   });
+});
+
+it('runs an agent with its uploaded model package and grants the exact deployment capability',async()=>{
+  const ref='ext-'+'b'.repeat(64);
+  const graph:System={id:'uploaded-model',name:'Agent',projectPath:'',nodes:[
+    {id:'in',kind:'input',ref:'',title:'Input',x:0,y:0},
+    {id:'a',kind:'agent',ref:'saved',title:'Saved',x:1,y:0,portableAgent:{model:uploadedModelName(ref),instruction:'Answer',skills:[],tools:[],maxTurns:4}},
+  ],edges:[{from:'in',to:'a',kind:'flow'}]};
+  expect(releaseCapabilities(graph)).toEqual(['build.data.v1',toolCapability('extension',ref,'model_chat')]);
+  const invoke=vi.fn(async()=>({content:'Uploaded model answer'}));
+  const result=await executeRelease(graph,'Question',new AbortController().signal,'run',undefined,undefined,undefined,undefined,{},[],{capabilities:[],invoke});
+  expect(result.output).toBe('Uploaded model answer');
+  expect(invoke).toHaveBeenCalledWith('extension',ref,'model_chat',expect.objectContaining({messages:expect.arrayContaining([expect.objectContaining({role:'user',content:'Question'})]),tools:[]}),expect.anything());
 });

@@ -29,6 +29,7 @@ const json = (value: unknown) => JSON.stringify(value, (_, entry: unknown) =>
 type Row = Record<string, string | number | null>;
 const leaseMs = 45_000;
 const presenceMs = 30_000;
+const journalEnabled=(request:RunRequest)=>request.placement.strategy==='once'&&(request.live||request.placement.mode==='server_only');
 
 export type ClientGrant = {id:string; scope:string; capabilities:string[]; devices:string[]};
 export type PairingGrant = {id:string; role:'worker'|'client'; kind:Worker['kind']; scope:string; capabilities:string[]; devices:string[]};
@@ -538,13 +539,16 @@ export class Queue {
       const latest=this.one('SELECT kind,time,payload FROM events WHERE run_id=? ORDER BY seq DESC LIMIT 1',id);
       const payload=latest?JSON.parse(String(latest.payload)):null;
       const nodeId=typeof payload?.nodeId==='string'?payload.nodeId:null;
-      const step=nodeId?this.findNode(id,nodeId)?.title??nodeId:null;
+      const activeNode=nodeId?this.findNode(id,nodeId):undefined;
+      const step=nodeId?activeNode?.title??nodeId:null;
+      const agentName=activeNode?.kind==='agent'?activeNode.title:typeof row.agentName==='string'?row.agentName:undefined;
+      const agentToolCalls=Number(this.one("SELECT COUNT(*) AS count FROM agent_progress WHERE run_id=? AND kind IN ('tool','read')",id)?.count??0);
       const waitingReasons=row.status==='queued'?[...new Set(this.plan(requestSchema.parse(JSON.parse(String(row.request)))).candidates.map(candidate=>candidate.reason))]:[];
       return {id,title:String(row.title??'Workflow'),status:String(row.status),worker:row.worker===null?null:String(row.worker),
         created:Number(row.created),updatedAt:Number(latest?.time??row.created),latestEvent:String(latest?.kind??row.status),step,waitingReasons,
-        completedSteps:Number(this.one('SELECT COUNT(*) AS count FROM checkpoints WHERE run_id=?',id)?.count??0),error:row.error===null?null:String(row.error)};
+        completedSteps:Number(this.one('SELECT COUNT(*) AS count FROM checkpoints WHERE run_id=?',id)?.count??0),agentName,agentToolCalls,error:row.error===null?null:String(row.error)};
     };
-    const runFields="runs.id,runs.status,runs.worker,runs.created,runs.error,runs.request,json_extract(releases.graph,'$.name') AS title";
+    const runFields="runs.id,runs.status,runs.worker,runs.created,runs.error,runs.request,json_extract(releases.graph,'$.name') AS title,(SELECT json_extract(value,'$.title') FROM json_each(releases.graph,'$.nodes') WHERE json_extract(value,'$.kind')='agent' LIMIT 1) AS agentName";
     const granted=new Set([...client.capabilities,...this.deploymentCapabilities(client.scope)]);
     const workers:ServerWorkerStatus[]=client.devices.map(id=>{
       const device=this.one('SELECT id,kind,seen,capabilities,revoked FROM devices WHERE id=?',id);
@@ -556,7 +560,8 @@ export class Queue {
       return {id,kind:device.kind as Worker['kind'],state,lastSeen:seen||null,
         capabilities:(JSON.parse(String(device.capabilities)) as string[]).filter(capability=>granted.has(capability)),activeRun:visible?summary(visible):null};
     });
-    const runs=this.all(`SELECT ${runFields} FROM runs JOIN releases ON releases.id=runs.release_id JOIN scope_runs ON runs.id=scope_runs.run_id WHERE scope=? ORDER BY CASE WHEN runs.status IN ('running','waiting_approval','queued','needs_review') THEN 0 ELSE 1 END,runs.created DESC LIMIT 50`,client.scope).map(summary);
+    const runRows=`SELECT ${runFields} FROM runs JOIN releases ON releases.id=runs.release_id JOIN scope_runs ON runs.id=scope_runs.run_id WHERE scope=?`;
+    const runs=[...this.all(`${runRows} AND runs.status IN ('running','waiting_approval','queued','needs_review') ORDER BY runs.created DESC`,client.scope),...this.all(`${runRows} AND runs.status NOT IN ('running','waiting_approval','queued','needs_review') ORDER BY runs.created DESC LIMIT 50`,client.scope)].map(summary);
     const counts=Object.fromEntries(this.all('SELECT status,COUNT(*) AS count FROM runs JOIN scope_runs ON scope_runs.run_id=runs.id WHERE scope=? GROUP BY status',client.scope).map(row=>[String(row.status),Number(row.count)]));
     const extensions=this.all('SELECT ref,name,worker,status,error FROM extension_deployments WHERE scope=? ORDER BY rowid DESC LIMIT 100',client.scope)
       .filter(row=>client.devices.includes(String(row.worker))).map(row=>({ref:String(row.ref),name:String(row.name||row.ref),worker:String(row.worker),status:row.status as ExtensionDeployment['status'],...(row.error?{error:String(row.error)}:{})}));
@@ -695,7 +700,7 @@ export class Queue {
         const workspaceManifest=large?this.snapshotManifest(request.snapshotId!).map(file=>({...file,size:Number(this.one('SELECT size FROM blob_sizes WHERE hash=?',file.hash)!.size)})):undefined;
         const workspaceInput=request.snapshotId&&!large?{input:request.input,files:this.snapshot(request.snapshotId).files}:request.input;
         const input=request.snapshotMode==='workspace'?request.input:workspaceInput;
-        const progress=request.live?this.all('SELECT * FROM agent_progress WHERE run_id=? ORDER BY position',id).map(row=>({nodeId:String(row.node_id),position:Number(row.position),kind:String(row.kind),value:JSON.parse(String(row.payload))})):undefined;
+        const progress=journalEnabled(request)?this.all('SELECT * FROM agent_progress WHERE run_id=? ORDER BY position',id).map(row=>({nodeId:String(row.node_id),position:Number(row.position),kind:String(row.kind),value:JSON.parse(String(row.payload))})):undefined;
         return {id,epoch,leaseMs,graph,input,progress,workspaceInput,workspaceManifest,approval:request.approval,checkpoints,dependencies:this.dependencies(graph)};
       }
       return null;
@@ -722,7 +727,7 @@ export class Queue {
       const node=this.findNode(id,nodeId);
       if(!node||!effectful(node))throw new ApiError(400,'unknown_effect');
       const run=this.get(id);
-      const resumable=journal&&run.request.live&&node.kind==='agent'&&run.request.placement.strategy==='once';
+      const resumable=journal&&journalEnabled(run.request)&&node.kind==='agent';
       if(resumable&&this.one("SELECT 1 FROM effects WHERE run_id=? AND node_id=? AND state='resumable'",id,nodeId))return {approved:true};
       const root=String(this.one('SELECT parent FROM run_links WHERE child=?',id)?.parent??id);
       const daily=Number(this.one("SELECT COUNT(*) AS count FROM events WHERE kind='effect_intent' AND time>=?",this.now()-86400000)!.count);
@@ -751,20 +756,23 @@ export class Queue {
       return {approved:true};
     });
   }
-  agentProgress(id:string,worker:Worker,epoch:number,nodeId:string,position:number,kind:'model'|'begin'|'tool',value:unknown){
+  agentProgress(id:string,worker:Worker,epoch:number,nodeId:string,position:number,kind:'model'|'begin'|'tool'|'read',value:unknown){
     return this.tx(()=>{
       this.lease(id,worker,epoch);
       const state=this.one('SELECT state FROM effects WHERE run_id=? AND node_id=?',id,nodeId)?.state;
-      if(!this.get(id).request.live||this.findNode(id,nodeId)?.kind!=='agent'||state!==(kind==='tool'?'pending':'resumable'))throw new ApiError(409,'invalid_progress_state');
-      const count=this.one('SELECT COUNT(*) AS n FROM agent_progress WHERE run_id=? AND node_id=?',id,nodeId);
-      if(Number(count?.n)!==position)throw new ApiError(409,'invalid_progress_position');
+      if(!journalEnabled(this.get(id).request)||this.findNode(id,nodeId)?.kind!=='agent')throw new ApiError(409,'invalid_progress_state');
+      const payload=json(value??null);
+      const existing=this.one('SELECT kind,payload FROM agent_progress WHERE run_id=? AND node_id=? AND position=?',id,nodeId,position);
+      if(existing){if(existing.kind===kind&&existing.payload===payload)return;throw new ApiError(409,'progress_conflict');}
+      const last=this.one('SELECT MAX(position) AS position FROM agent_progress WHERE run_id=? AND node_id=?',id,nodeId);
+      if(Number(last?.position??-1)+1!==position)throw new ApiError(409,'invalid_progress_position');
+      if(kind==='begin'&&state==='pending')return;
+      if(state!==(kind==='tool'?'pending':'resumable'))throw new ApiError(409,'invalid_progress_state');
       if(kind==='begin'){
         this.exec("UPDATE effects SET state='pending' WHERE run_id=? AND node_id=?",id,nodeId);
         return;
       }
-      const payload=json(value??null);
-      const bytes=Number(this.one('SELECT COALESCE(SUM(length(CAST(payload AS BLOB))),0) AS size FROM agent_progress WHERE run_id=?',id)?.size);
-      if(Buffer.byteLength(payload)>512*1024||bytes+Buffer.byteLength(payload)>4*1024*1024)throw new ApiError(413,'progress_budget');
+      if(Buffer.byteLength(payload)>512*1024)throw new ApiError(413,'progress_entry_too_large');
       this.exec('INSERT INTO agent_progress VALUES(?,?,?,?,?)',id,nodeId,position,kind,payload);
       this.exec("UPDATE effects SET state='resumable' WHERE run_id=? AND node_id=?",id,nodeId);
       this.event(id,'agent_progress',{nodeId,position,kind});
@@ -819,7 +827,7 @@ export class Queue {
   finish(id: string, worker: Worker, epoch: number, result: unknown, error?: string) {
     return this.tx(() => {
       this.lease(id,worker,epoch);
-      if (this.pendingEffect(id)) { this.releaseLease(id,'needs_review','needs_review'); return this.get(id); }
+      if (this.pendingEffect(id)) { this.releaseLease(id,'needs_review','needs_review'); if(error)this.exec('UPDATE runs SET error=? WHERE id=?','ambiguous_effect — '+error.slice(0,2000),id); return this.get(id); }
       const status = error === undefined ? 'succeeded' : 'failed';
       this.exec('UPDATE runs SET status=?,result=?,error=?,expires=NULL WHERE id=?',status,json(result ?? null),error ?? null,id);
       this.event(id,status);

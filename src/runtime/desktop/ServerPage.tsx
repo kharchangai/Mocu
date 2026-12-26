@@ -1,3 +1,4 @@
+import { LiveSharesPanel } from './LiveSharesPanel';
 import {RemoteDesktop} from './RemoteDesktop';
 import { serverHostCapability, serverHostTools } from '../contracts/server-tools';
 import { usePendingRemote } from './remote-outbox';
@@ -14,12 +15,13 @@ import './server-page.css';
 
 const workerLabels:Record<WorkerState,string>={ready:'Ready',busy:'Working',offline:'Offline',never_seen:'Waiting for first heartbeat',revoked:'Access revoked',unregistered:'Not paired'};
 const runLabels:Record<string,string>={queued:'Queued',running:'Running',waiting_approval:'Awaiting approval',succeeded:'Completed',failed:'Failed',cancelled:'Cancelled',expired:'Expired',needs_review:'Needs review',partial:'Partially completed'};
-const events:Record<string,string>={queued:'Waiting for a worker',leased:'Worker accepted the job',checkpoint:'Progress saved',effect_intent:'Executing an external action',waiting_approval:'Waiting for your approval',approval_granted:'Approval granted, waiting to resume',distributed_started:'Distributed execution started',schedule_created:'Schedule created',succeeded:'Completed',failed:'Failed',cancelled:'Cancelled',needs_review:'An external effect needs review',lease_expired:'Worker lease ended',lease_revoked:'Worker access revoked',effect_abandoned:'Review closed'};
+const events:Record<string,string>={queued:'Waiting for a worker',leased:'Worker accepted the job',checkpoint:'Progress saved',agent_progress:'Agent working',effect_intent:'Executing an external action',waiting_approval:'Waiting for your approval',approval_granted:'Approval granted, waiting to resume',distributed_started:'Distributed execution started',schedule_created:'Schedule created',succeeded:'Completed',failed:'Failed',cancelled:'Cancelled',needs_review:'An external effect needs review',lease_expired:'Worker lease ended',lease_revoked:'Worker access revoked',effect_abandoned:'Review closed'};
 const waitLabels:Record<string,string>={ready:'Waiting for a worker to accept the job',offline:'Matching worker is offline',busy:'Worker is busy',missing_capability:'Required model or tool unavailable',policy_conflict:'Execution policy excludes worker'};
 function describeRun(run:ServerRunSummary) {
   if(run.status==='queued'&&run.waitingReasons?.length)return run.waitingReasons.includes('ready')?waitLabels.ready:run.waitingReasons.map(reason=>waitLabels[reason]??reason).join(' · ');
   const event=events[run.latestEvent]??run.latestEvent.replace(/_/g,' ');
-  return run.step?`${event} · ${run.step}`:event;
+  const agent=run.step??run.agentName;
+  return [event,agent,run.agentToolCalls?`${run.agentToolCalls} completed tool calls`:undefined].filter(Boolean).join(' · ');
 }
 const labelRun=(status:string)=>runLabels[status]??status.replace(/_/g,' ');
 const ago=(time:number|null,now:number)=>{
@@ -156,7 +158,8 @@ export function ServerPage({onOpenBuild}:{onOpenBuild:()=>void}) {
           {workers.length>0?<div className="server-worker-grid">{workers.map(worker=><WorkerCard key={worker.id} worker={worker} now={status!.serverTime} live={isLive} modelNames={modelNames} hostToolNames={hostToolNames}/>)}</div>:live.legacyDevices?.length?<div className="server-worker-grid">{live.legacyDevices.map(id=><article className="server-worker-card" key={id}><div className="server-worker-header"><div className="server-worker-identity"><span className="server-worker-icon"><Server size={20}/></span><div><h3>Paired device</h3><span className="server-worker-id">{id}</span></div></div><StateBadge color="muted" text="Status unavailable"/></div></article>)}</div>:<div className="server-empty">{connection==='connecting'?'Checking the server…':'No worker status available.'}</div>}
         </section>
         {!!status?.approvals.length&&<section className="server-section"><div className="server-section-heading"><div><h2>Approvals</h2><p>Review the exact requested action before allowing it to run.</p></div></div><div className="server-panel">{status.approvals.map(approval=><div className="server-approval" key={approval.id}><div><strong>{approval.nodeId}</strong><small>Waiting for approval · {ago(approval.created,status.serverTime)}</small></div><button className="server-action" disabled={!isLive||busy} onClick={()=>void act(async()=>{const items=await desktopClient(profile).call<ApprovalDetail[]>('GET','/v1/client/approvals');const item=items.find(item=>item.id===approval.id);if(!item)throw new Error('This approval is no longer pending.');setReview(item);})}>Review action</button></div>)}{review&&<div className="server-review"><strong>Requested parameters · {review.node_id}</strong><pre>{JSON.stringify(review.parameters,null,2)}</pre><div className="server-actions">{(['approve','deny'] as const).map(decision=><button key={decision} className={decision==='approve'?'server-primary':'server-action'} disabled={busy||!isLive} onClick={()=>void act(async()=>{await desktopClient(profile).call('POST','/v1/client/approvals/resolve',{id:review.id,decision});setReview(undefined);})}>{decision==='approve'?'Approve':'Deny'}</button>)}<button className="server-action" onClick={()=>setReview(undefined)}>Close</button></div></div>}</div></section>}
-        {profile.managed&&<RemoteDesktop key={profile.id+profile.url} profile={profile} live={isLive} busy={workers.some(worker=>worker.kind==='server'&&worker.state==='busy')}/>}
+        <LiveSharesPanel key={`shares:${profile.id}:${profile.url}`} profile={profile}/>
+        {profile.managed&&<RemoteDesktop key={`desktop:${profile.id}:${profile.url}`} profile={profile} live={isLive} busy={workers.some(worker=>worker.kind==='server'&&worker.state==='busy')}/>}
         {!!status?.extensions?.length&&<section className="server-section">
           <div className="server-section-heading"><div><h2>Extensions</h2><p>Packages prepared automatically for server tasks.</p></div></div>
           <div className="server-panel">{status.extensions.map(extension=><div className="server-approval" key={extension.ref+extension.worker}>
@@ -172,7 +175,7 @@ export function ServerPage({onOpenBuild}:{onOpenBuild:()=>void}) {
           {detail&&<div className="server-panel server-run-detail" ref={detailRef}><div className="server-section-heading"><div><h2>{runs.find(run=>run.id===detail.id)?.title??'Run details'}</h2><p title={detail.id}>{detail.id}</p></div><div className="server-actions"><button className="server-action" disabled={busy||!isLive} onClick={()=>void loadRun(detail.id)}>Refresh details</button><button className="server-action" onClick={()=>setDetail(undefined)}>Close</button></div></div><StateBadge text={labelRun(detail.status)} color={tone(detail.status)}/>{detail.error&&<p className="server-error-text">{detail.error}</p>}<h3>Output</h3>{detail.result!==null&&detail.result!==undefined?<pre>{JSON.stringify(resultOutput(detail.result),null,2)}</pre>:<p className="server-muted">No result has been stored yet.</p>}</div>}
           {status&&<p className="server-muted server-scheduled">{status.scheduled} active remote {status.scheduled===1?'schedule':'schedules'}</p>}</section>
         {connection==='update-required'?<section className="server-management"><PersonalServerSettings updateRequired/></section>:<details className="server-management"><summary>Connection management</summary><PersonalServerSettings/></details>}
-      </>:<section className="server-management server-onboarding"><PersonalServerSettings/></section>}
+      </>:<><section className="server-management server-onboarding"><PersonalServerSettings/></section><LiveSharesPanel/></>}
     </div>
   </div>;
 }

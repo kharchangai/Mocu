@@ -57,7 +57,7 @@ const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
  * system can be included in the tool description and schema that the
  * main agent sees during tool selection.
  */
-function detectOperatingSystem(): OperatingSystemInfo {
+export function detectOperatingSystem(): OperatingSystemInfo {
   if (typeof navigator === "undefined") {
     return {
       name: "unknown",

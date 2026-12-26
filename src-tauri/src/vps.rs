@@ -487,8 +487,10 @@ fn stage_extensions(script: &mut String, profile: &Option<serde_json::Value>) ->
     Ok(())
 }
 
-fn stage_gui(script: &mut String, vision: Option<&ModelCredentials>) -> Result<(), String> {
+fn stage_linux_support(script: &mut String, vision: Option<&ModelCredentials>) -> Result<(), String> {
     for (name, source) in [
+        ("apt-linux.sh", include_str!("../../server/deploy/apt-linux.sh")),
+        ("terminal-linux.sh", include_str!("../../server/deploy/terminal-linux.sh")),
         ("gui-linux.sh", include_str!("../../server/deploy/gui-linux.sh")),
         ("gui-session.sh", include_str!("../../server/deploy/gui-session.sh")),
         ("gui-manifest.json", include_str!("../../server/gui-extension/manifest.json")),
@@ -547,14 +549,7 @@ fn bootstrap(
             .replace("\r\n", "\n")
             .as_bytes(),
     );
-    data_file(
-        &mut script,
-        "terminal-linux.sh",
-        include_str!("../../server/deploy/terminal-linux.sh")
-            .replace("\r\n", "\n")
-            .as_bytes(),
-    );
-    stage_gui(&mut script, request.vision.as_ref())?;
+    stage_linux_support(&mut script, request.vision.as_ref())?;
     stage_extensions(&mut script, &request.extension_profile)?;
     if !request.models.is_empty() {
         data_file(
@@ -921,14 +916,7 @@ pub async fn vps_update_server(
             "set -eu\numask 077\nstage=$(mktemp -d)\ntrap 'rm -rf -- \"$stage\"' EXIT\n",
         );
         data_file(&mut script, "mocu.mjs", &bundle);
-        data_file(
-            &mut script,
-            "terminal-linux.sh",
-            include_str!("../../server/deploy/terminal-linux.sh")
-                .replace("\r\n", "\n")
-                .as_bytes(),
-        );
-        stage_gui(&mut script, request.vision.as_ref())?;
+        stage_linux_support(&mut script, request.vision.as_ref())?;
         stage_extensions(&mut script, &request.extension_profile)?;
         if let Some(id) = &request.client_id { data_file(&mut script, "extension-client.json", &serde_json::to_vec(id).map_err(|e| e.to_string())?); }
         data_file(

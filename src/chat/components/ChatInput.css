@@ -16,20 +16,23 @@
 
 .chat-composer {
   position: relative;
-  padding: 12px 12px 9px;
+  padding: 12px 14px 10px;
   background: #ffffff;
-  border: 1px solid #dfe3e8;
-  border-radius: 18px;
+  border: 1px solid #e6e8e5;
+  border-radius: 20px;
   box-shadow:
-    0 8px 28px rgba(15, 23, 42, 0.07),
-    0 1px 3px rgba(15, 23, 42, 0.04);
+    0 6px 20px rgba(15, 23, 42, 0.05),
+    0 1px 2px rgba(15, 23, 42, 0.03);
   transition:
     border-color 150ms ease,
     box-shadow 150ms ease;
 }
 
 .chat-composer:focus-within {
-  border-color: #b9bfba;
+  border-color: #cfd4cf;
+  box-shadow:
+    0 8px 24px rgba(15, 23, 42, 0.06),
+    0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
 .chat-input-editor {
@@ -211,66 +214,71 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  min-height: 34px;
+  gap: 8px;
+  min-height: 32px;
+  margin-top: 2px;
 }
 
 .chat-composer-left-actions,
 .chat-composer-right-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  min-width: 0;
 }
 
 .composer-icon-button {
   display: grid;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
   padding: 0;
-  color: #6b7280;
+  color: #8a8f8a;
   background: transparent;
   border: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   place-items: center;
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .composer-icon-button:hover {
-  color: #111827;
-  background: #f3f4f6;
+  color: #1f2937;
+  background: #f2f3f1;
 }
 
 /* Highlights the resources button while the toggle menu is open or at
    least one resource is pinned to the conversation. */
 .composer-icon-button--active {
   color: #2f8f5b;
-  background: rgba(76, 167, 114, 0.12);
+  background: rgba(76, 167, 114, 0.1);
 }
 
 .composer-menu-button {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 8px;
-  color: #6b7280;
+  gap: 4px;
+  height: 28px;
+  padding: 0 7px;
+  color: #7b817c;
   background: transparent;
   border: 0;
   border-radius: 8px;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .composer-menu-button:hover {
-  color: #111827;
-  background: #f3f4f6;
+  color: #1f2937;
+  background: #f2f3f1;
 }
 
 /* Marks the model button when a model override is active. */
 .composer-menu-button--active {
-  color: #2f8f5b;
-  background: rgba(76, 167, 114, 0.12);
+  color: #2f7f55;
+  background: rgba(76, 167, 114, 0.1);
 }
 
 /*
@@ -630,13 +638,14 @@
 
 .send-button {
   display: grid;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
   padding: 0;
   color: #ffffff;
-  background: #111827;
+  background: #1f2421;
   border: 0;
-  border-radius: 11px;
+  border-radius: 50%;
   place-items: center;
   cursor: pointer;
   transition:
@@ -646,7 +655,7 @@
 }
 
 .send-button:hover:not(:disabled) {
-  background: #1f2937;
+  background: #2f3632;
   transform: translateY(-1px);
 }
 
@@ -672,10 +681,44 @@
 }
 
 .chat-input-disclaimer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
   margin: 8px 0 0;
+  color: #b0b3af;
+  font-size: 10.5px;
+}
+
+.chat-input-disclaimer button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.chat-input-disclaimer button:hover:not(:disabled) {
+  color: #6b7280;
+}
+
+.chat-input-disclaimer kbd {
+  display: inline-grid;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border: 1px solid #e6e8e5;
+  border-radius: 4px;
+  background: #fafaf9;
   color: #9ca3af;
-  font-size: 10px;
-  text-align: center;
+  font: inherit;
+  font-size: 9.5px;
+  place-items: center;
 }
 
 /* Command menu */
@@ -1438,20 +1481,20 @@
 
 .model-selector-button--chatgpt {
   max-width: min(250px, 42vw);
-  gap: 7px;
-  padding-inline: 8px;
-  color: #1d4936;
-  background: #edf7f1;
-  border: 1px solid #d5ebdf;
-  border-radius: 999px;
-  font-weight: 550;
+  gap: 6px;
+  padding-inline: 7px;
+  color: #4b5563;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  font-weight: 500;
 }
 
 .model-selector-button--chatgpt:hover,
 .model-selector-button--chatgpt[aria-expanded='true'] {
-  color: #153c2c;
-  background: #e2f2e8;
-  border-color: #b7dac6;
+  color: #1f2937;
+  background: #f2f3f1;
+  border-color: transparent;
 }
 
 .model-selector-button--chatgpt:focus-visible {
@@ -1464,14 +1507,41 @@
   flex: 0 0 auto;
   align-items: center;
   gap: 4px;
-  padding-inline-end: 7px;
-  color: #246746;
-  border-inline-end: 1px solid #c6e1d1;
-  font-weight: 700;
+  padding-inline-end: 6px;
+  color: #6b7280;
+  border-inline-end: 1px solid #e6e8e5;
+  font-weight: 600;
 }
 
 .model-selector-button--chatgpt .model-selector-chevron {
-  color: #478366;
+  color: #9ca3af;
+}
+
+/* Resource chips inside the composer stay neutral and compact. */
+.chat-composer .resource-chips {
+  gap: 5px;
+  padding: 0 2px 8px;
+}
+
+.chat-composer .resource-chip {
+  gap: 4px;
+  padding: 3px 5px 3px 8px;
+  color: #4b5563;
+  background: #f6f7f6;
+  border: 1px solid #e8eae7;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.chat-composer .resource-chip-type {
+  color: #a0a5a0;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.chat-composer .resource-chip-remove {
+  color: #9ca3af;
 }
 
 @media (max-width: 460px) {

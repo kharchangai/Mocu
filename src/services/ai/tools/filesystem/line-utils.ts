@@ -208,16 +208,18 @@ export function applyLineEdit(
  * numbers the agent saw in read_file) and must not overlap. They are
  * applied in ascending order while copying untouched lines once.
  */
-export function applyLineEdits(
-  lines: string[],
+export function applyLineEdits<T = string>(
+  lines: T[],
   edits: LineEdit[],
-): string[] {
+  makeReplacement: (text: string, index: number, edit: LineEdit) => T =
+    (text) => text as T,
+): T[] {
   for (const edit of edits) {
     validateLineEdit(edit, lines.length);
   }
 
   const sorted = [...edits].sort((a,b) => a.startLine - b.startLine);
-  const result: string[] = [];
+  const result: T[] = [];
   let cursor = 0;
   let previous: LineEdit | undefined;
   for (const edit of sorted) {
@@ -225,10 +227,27 @@ export function applyLineEdits(
       throw new Error("Overlapping edits: line ranges starting at " + previous.startLine + " and " + edit.startLine + " overlap.");
     }
     while (cursor < edit.startLine - 1) result.push(lines[cursor++]);
-    for (const line of replacementLines(edit.text)) result.push(line);
+    replacementLines(edit.text).forEach((line, index) => {
+      result.push(makeReplacement(line, index, edit));
+    });
     cursor = edit.endLine;
     previous = edit;
   }
   while (cursor < lines.length) result.push(lines[cursor++]);
   return result;
+}
+
+export function editTextLines(content: string, edits: LineEdit[]): string {
+  const endings = content.match(/\r\n|\r|\n/g) ?? [];
+  const fallback = detectLineEnding(content);
+  const original = splitLines(content).map((line, index) => ({ line, ending: endings[index] }));
+  const updated = applyLineEdits(original, edits, (line, index, edit) => ({
+    line,
+    ending: isReplacementRange(edit)
+      ? endings[Math.min(edit.startLine - 1 + index, edit.endLine - 1)]
+      : endings[edit.startLine - 2] ?? endings[edit.startLine - 1],
+  }));
+  return updated.map(({ line, ending }, index) =>
+    index === updated.length - 1 ? line : line + (ending ?? fallback),
+  ).join("");
 }

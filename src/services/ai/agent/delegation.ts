@@ -5,7 +5,7 @@ type Result = { toolMessage: ToolMessage; summary: string };
 type Job = { done: Promise<Result>; result?: Result };
 
 export const delegationInstructions =
-  "Delegate independent work early. Issue multiple agent calls together, before your own tools. Agents run in the background across rounds. Continue your own independent work immediately (e.g. read local files during browser research). Never duplicate a pending assignment. For dependent steps, shared writes or shared browser sessions, wait for the relevant result first. When blocked or ready to finish with assignments pending, respond without tool calls. The coordinator will wait and return actual results before you continue. Do not poll.";
+  "Determine from the full user request whether delegation is appropriate. An agent mention or selection is a reference and does not by itself request execution. Discuss, inspect or manage an agent directly when that is what the user asks. When delegation is appropriate, delegate independent work early. Issue multiple independent agent calls together, before your own tools. Agents run in the background across rounds. Continue your own independent work immediately (e.g. read local files during browser research). Never duplicate a pending assignment. For dependent steps, shared writes or shared browser sessions, wait for the relevant result first. When blocked or ready to finish with assignments pending, respond without tool calls. The coordinator will wait and return actual results before you continue. Do not poll.";
 
 // One coordinator per invocation. Keep each result in its original tool-call slot
 // so parallel completion order cannot break the model's message protocol.

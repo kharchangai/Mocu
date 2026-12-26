@@ -43,14 +43,16 @@ The resource commands work as follows:
 | `/skill` | Opens your saved skills. Selecting one attaches it to the message so Mocu follows its instructions. |
 | `/extension` | Opens your installed extensions. Selecting one exposes that extension’s tools for the request. |
 | `/system` | Choose a saved Build system for this message. Ask Mocu to run it and supply any input. |
-| `/agent` | Opens your saved specialist agents. Selecting one delegates the request to that agent. |
+| `/agent` | References a saved specialist agent. Mocu decides whether to use it based on your request. |
 | `/mcp` | Opens your connected MCP servers. Selecting one exposes that server’s tools for the request. |
 
-Use **Tools** to search and pin resources for this chat. Remove a chip to unpin it. Selecting a system does not run it automatically.
+Use **Tools** to search and pin resources for this chat. The number beside **Tools** shows how many are active. Open **Tools → Active** to review or turn them off, including resources that are no longer installed. Selecting a system does not run it automatically.
+
+Use **+** to open Commands, reference project files, or attach images when available. You can also type `/` or `@` directly in the message box.
 
 In a project, type `@` to browse files or type part of a filename to search subfolders. Use the arrow keys to navigate, Enter to insert a reference and Escape to dismiss the list.
 
-Select multiple agents with separate `/agent` mentions. Agents can work in the background while Mocu continues independent steps. Mocu waits for results before dependent work or the final answer.
+Use separate `/agent` mentions to select one or more saved agents for the current message, even if they aren't pinned. In project chat, **Tools → Agents** also lets you keep specialists available across messages. The project assistant loads these selections and decides from your request whether to delegate, inspect, or discuss an agent. Agents can work in the background while Mocu continues independent steps. Mocu waits for results before dependent work or the final answer.
 
 Main tool calls appear in the conversation. Expand a row to inspect the input and output. The Agents panel shows delegated work. Select an agent to inspect its assignment, updates, tool calls and result. On smaller screens, open a run from its agent chip in the conversation.
 

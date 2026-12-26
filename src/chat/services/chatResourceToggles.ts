@@ -37,6 +37,7 @@ export type ChatResourceSelection = {
   systems?: string[];
   mcpServers: SelectedMcpServer[];
   agent: SelectedAgent | null;
+  agents?: SelectedAgent[];
   /*
    * Main-agent model override chosen in the composer model picker. It
    * belongs to THIS conversation only: null means the chat uses the
@@ -80,6 +81,8 @@ function isSelection(value: unknown): value is ChatResourceSelection {
     (candidate.systems === undefined || (Array.isArray(candidate.systems) && candidate.systems.every(id => typeof id === 'string'))) &&
     Array.isArray(candidate.mcpServers) &&
     (candidate.agent === null || typeof candidate.agent === 'object') &&
+    (candidate.agents === undefined || (Array.isArray(candidate.agents) && candidate.agents.every(agent =>
+      agent && typeof agent.id === 'string' && typeof agent.name === 'string' && typeof agent.path === 'string'))) &&
     /*
      * model is optional so selections persisted before the model picker
      * existed still validate; a missing model means the default model.
@@ -175,6 +178,7 @@ export function setChatResourceSelection(
     selection.extensions.length === 0 &&
     selection.mcpServers.length === 0 &&
     selection.agent === null &&
+    !selection.agents?.length &&
     !selection.model &&
     !selection.chatGptModel &&
     !selection.reasoningEffort;
@@ -188,6 +192,7 @@ export function setChatResourceSelection(
       extensions: [...selection.extensions],
       mcpServers: [...selection.mcpServers],
       agent: selection.agent,
+      ...(selection.agents ? { agents: [...selection.agents] } : {}),
       model: selection.model?.trim() || null,
       ...(selection.chatGptModel ? { chatGptModel: selection.chatGptModel.trim() } : {}),
       reasoningEffort: selection.reasoningEffort ?? null,

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { ServerStatus } from '../contracts/server-status';
 import type { Connection } from '../sync/connection';
-import { desktopClient, pairedConnection } from './remote-sync';
+import { desktopClient, pairedConnection,syncRemote } from './remote-sync';
 
 export type LiveServerState = {
   profile?: Connection;
@@ -56,6 +56,13 @@ export function refreshServerStatus(): Promise<void> {
   inFlight = request;
   void request.finally(() => { if (inFlight === request) inFlight = undefined; });
   return request;
+}
+
+export async function cancelServerRun(profile:Connection,runId:string){
+  if(keyOf(pairedConnection())!==keyOf(profile))throw new Error('The personal server connection changed.');
+  await desktopClient(profile).call('POST',`/v1/client/runs/${encodeURIComponent(runId)}/cancel`);
+  await refreshServerStatus();
+  void syncRemote().catch(()=>{});
 }
 
 function subscribe(listener: () => void) {

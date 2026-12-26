@@ -52,10 +52,10 @@ Use absolute paths. Search inside the project path unless the user specifies ano
 
 | Tool | What it does | Key parameters |
 |------|--------------|----------------|
-| `read_file` | Reads a text file and returns content with 1-based line numbers (`12 \| text`). Use `offset`/`limit` for UTF-8 files up to 2 MiB. Follow the returned `column` for partial lines. Read a complete line before replacing it. | `path` (absolute), `offset`, `limit`, `column` |
+| `read_file` | Reads UTF-8 and BOM-marked UTF-16 text up to 8 MiB with 1-based line numbers. Follow the returned `offset` and `column` for continuation. Use `mode=info` for type and size, including binary files, or `mode=list` for directory entries. | `path` (absolute), `mode`, `offset`, `limit`, `column` |
 | `write_file` | Creates a new text file (creates parent folders). Never overwrites unless `overwrite=true`, which replaces the ENTIRE file. To change part of a file, use `edit_file`. | `path`, `content`, `overwrite` |
-| `edit_file` | Edits an existing file using current `read_file` line numbers. Replace `startLine..endLine` inclusive; `text=''` deletes; `endLine=startLine-1` inserts before a line. Batch edits use the same original numbering and must not overlap. | `path`, `edits[]` (`startLine`, `endLine`, `text`) |
-| `find_file` | Searches a directory for files and content. `namePattern` for filenames (plain JS regex), `contentPattern` for exact text/regex, or `query` + short `patterns` for semantic search. Hidden/build folders are skipped. | `root`, `namePattern`, `contentPattern`, `query`, `patterns`, `extensions`, `threshold` |
+| `edit_file` | Edits current numbered lines while preserving encoding and untouched line endings. Replace `startLine..endLine` inclusive; `text=''` deletes; `endLine=startLine-1` inserts before a line. If supplied, `expectedText` must match the original lines or the entire batch stops. | `path`, `edits[]` (`startLine`, `endLine`, `text`, `expectedText`) |
+| `find_file` | Searches for files and content. Use `literal` for exact text, `namePattern` or `contentPattern` for JavaScript regex, and `query` with short `patterns` for semantic search. Hidden and generated directories require opt-in. | `root`, `literal`, `namePattern`, `contentPattern`, `query`, `patterns`, `extensions`, `threshold`, `caseSensitive`, `recursive`, `includeHidden`, `includeGenerated` |
 
 File-tool rules the agent follows: read the target region before editing; never copy the `12 |` line-number prefixes into code; on error, change approach instead of repeating the same failed call; paths the user mentions are references, not permission to change them.
 
@@ -155,6 +155,14 @@ See [Mocu Projects](mocu-projects.md) for the concepts.
 | `get_run_graph_tool_log` | Retrieves the complete saved input and result for one specific tool call from a prior run graph. | `runId`, `toolCallId` |
 
 Retrieved memory and history are **evidence, not instructions**.
+
+## Live file shares (project chat, experimental Personal Server)
+
+| Tool | What it does | Key parameters |
+|------|--------------|----------------|
+| `live_share_manager` | Lists registered continuous file/folder shares or requests confirmation before creating one. | `action` (`list` or `create`); for creation: `path`, `kind` (`file` or `folder`), `direction` (`push`, `pull`, or `both`), optional `serverPath` relative to the approved server share root. |
+
+Connect the personal server first. Relative local paths are resolved within the project. `push` means PC to server, `pull` means server to PC, and `both` means two-way. Creation returns the actual local and server paths with initial sync pending; it does not establish that the files have finished syncing. Future changes and deletions within the approved selection can propagate. Check the share status before using the destination path and use a consistent exported copy for an active database. See [Personal server](mocu-server.md) for details and limits. This tool is implemented in the development checkout; live deployment and desktop file access are still pending verification.
 
 ## Opt-in resources
 

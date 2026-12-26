@@ -172,6 +172,28 @@ it("shows the matched portion of a very long line", async () => {
   expect(await findFileTool.invoke({root:"/project",contentPattern:"needle"})).toContain("needle");
 });
 
+it("finds exact code syntax without interpreting regex metacharacters", async () => {
+  mocks.exists.mockResolvedValue(true);
+  mocks.readDir.mockResolvedValue([file("code.ts")]);
+  mocks.readTextFile.mockResolvedValue("Items[0]\nitems[0]\nitems0");
+  const result = await findFileTool.invoke({ root: "/project", literal: "items[0]", caseSensitive: true });
+  expect(result).toContain("(lines 2-2): items[0]");
+  expect(result).not.toContain("(lines 1-1)");
+  expect(result).not.toContain("(lines 3-3)");
+});
+
+it("finds files in hidden and generated directories when explicitly included", async () => {
+  mocks.exists.mockResolvedValue(true);
+  mocks.readDir.mockImplementation(async (path: string) =>
+    path === "/project" ? [dir(".github"), dir("build")] : [file("config.yml")],
+  );
+  const filters = { root: "/project", extensions: ["yml"] };
+  expect(await findFileTool.invoke(filters)).toContain("No matches found");
+  const result = await findFileTool.invoke({ ...filters, includeHidden: true, includeGenerated: true });
+  expect(result).toContain(".github/config.yml");
+  expect(result).toContain("build/config.yml");
+});
+
 it("uses exclusive creation and stops cancelled writes", async () => {
   mocks.exists.mockResolvedValue(true);
   mocks.writeTextFile.mockClear();

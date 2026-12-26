@@ -22,19 +22,18 @@ import { z } from "zod";
 import { isAbortError, throwIfAborted } from "../../agent/abort";
 
 import {
-  applyLineEdits,
-  detectLineEnding,
+  editTextLines,
   editLineDelta,
   formatNumberedLines,
   isReplacementRange,
-  joinLines,
+  normalizeContent,
   replacementLines,
   splitLines,
   type LineEdit,
 } from "./line-utils";
 import {
   fileExists,
-  readText,
+  readTextSnapshot,
   resolveAbsolutePath,
   writeText,
 } from "./fs-adapter";
@@ -45,6 +44,9 @@ import {
 const CONTEXT_LINES = 3;
 
 export const lineEditInputSchema = z.object({
+  expectedText: z.string().optional().describe(
+    "Exact original lines without line-number prefixes. If supplied, a mismatch stops the entire batch. For insertion, use the text of the line before which you insert.",
+  ),
   startLine: z
     .number()
     .int()
@@ -75,7 +77,6 @@ export const lineEditInputSchema = z.object({
 export const editFileInputSchema = z.object({
   path: z
     .string()
-    .trim()
     .min(1)
     .describe(
       "Absolute path of the file to edit, e.g. 'E:\\\\project\\\\src\\\\index.ts'.",
@@ -159,21 +160,21 @@ export const editFileTool = tool(
         return `Error: File not found: ${filePath}`;
       }
 
-      const original = await readText(filePath, signal, true);
-      const bom = original.startsWith("\uFEFF") ? "\uFEFF" : "";
-      const content = original.slice(bom.length);
+      const original = await readTextSnapshot(filePath, signal);
+      const bom = original.text.startsWith("\uFEFF") ? "\uFEFF" : "";
+      const content = original.text.slice(bom.length);
       const before = splitLines(content);
-      const lineEnding = detectLineEnding(content);
 
-      const parsed: LineEdit[] = edits.map((edit) => ({
-        startLine: edit.startLine,
-        endLine: edit.endLine,
-        text: edit.text,
-      }));
-
-      const after = applyLineEdits(before, parsed);
-
-      const updated = joinLines(after, lineEnding);
+      const parsed: LineEdit[] = edits;
+      for (const { startLine, endLine, expectedText } of edits) {
+        if (expectedText === undefined) continue;
+        const current = before.slice(startLine - 1, Math.max(startLine, endLine)).join("\n");
+        if (current !== normalizeContent(expectedText)) {
+          throw new Error(`Original text differs at line ${startLine}. Read the latest lines before editing.`);
+        }
+      }
+      const updated = editTextLines(content, parsed);
+      const after = splitLines(updated);
       if (updated === content) {
         return `No changes needed: ${filePath}. The requested text already matches. Do not repeat this edit; verify or continue.`;
       }

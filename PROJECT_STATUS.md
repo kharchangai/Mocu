@@ -1,6 +1,40 @@
 # Mocu project status
 
-Local checkout reviewed **2026-12-21** at committed HEAD `2ea9573` with additional local changes described below. [package.json](package.json), [tauri.conf.json](src-tauri/tauri.conf.json) and [Cargo.toml](src-tauri/Cargo.toml) all declare **0.3.6**. Release availability was not checked.
+Documentation review **2026-12-26**: committed HEAD remains `eae47be` and the December 25 changes are local. Source inspection confirms the shared Build authoring loop, direct installed-extension edits with separate disclosure/terminal approvals, scoped specialist selection, updated file tools, and server GUI/share corrections documented below. The reported tests were not rerun in this review. The [Build workflow plan](plans/build-agent-workflow.md) still requires a clean generated resource bundle and desktop acceptance; the [server plan](plans/README.md) still requires updated-bundle VPS acceptance. The [Build guide](install-resources/docs/mocu-build.md#diagnose-a-run) now distinguishes stored diagnostic clipping from graph-edge data transport.
+
+On 2026-12-25, the local Extension workshop added optional sharing of the latest four run logs and test report for the open editor. Enabling it removes the repeated context dialog. Twelve focused tests, TypeScript and the diff check passed; the desktop UI was not exercised.
+
+On 2026-12-25, requested edits in the installed Extension workshop began saving directly without a separate confirmation. Source disclosure and terminal approvals still apply. Twelve focused tests, TypeScript and the diff check passed. Desktop behavior was not exercised.
+
+On 2026-12-25, the local Build assistant and resource workshops began using the saved-agent model/tool loop. Installed extensions support approved live edits; draft changes still have a preview. Build conversations persist locally, and workflow agents can look up prior run results through their existing scoped tool. Twenty-eight focused tests, TypeScript and the Git diff check passed. The desktop development build was blocked because its existing install resource bundle lacks the generated marker; live desktop and gateway behavior remain unverified.
+
+On 2026-12-25, the local Extension workshop gained paged reads, file creation and exact text edits for supporting files inside the installed extension directory. Writes require approval; the entry and manifest still use draft review. Twelve focused tests and TypeScript passed. Live desktop behavior remains unverified.
+
+On 2026-12-25, the local Extension workshop began feeding rejected patches back to the model for correction, including full replacements of partially visible source and stale or ambiguous edit anchors. It can request approved desktop terminal diagnostics, with separate approval to share output, and reuses identical command results within a request. Twenty-one focused tests passed. Live desktop and model behavior remain unverified.
+
+On 2026-12-25, the local resource workshop began retrying incomplete model replies against the original draft, with up to two recovery attempts per reply. The extension editor now prefers targeted edits for existing entries. Nine focused workshop and Build tests passed; live desktop and gateway behavior remain unverified.
+
+On 2026-12-25, local ordinary chat gained up to 20 tool rounds for file workflows so it can continue through reading, editing and verification after the usual five-round limit. Text reads now default to 400 lines per page and reject offsets that split a Unicode character. The 63 focused tests passed, including a real on-disk source-file round trip through a Node adapter standing in for Tauri. Live desktop chat remains unverified.
+
+On 2026-12-25, the local desktop chat file tools gained literal code search, directory listing and file metadata, BOM-marked UTF-16 support, preservation of mixed line endings, and optional original-text checks for line edits. TypeScript and all 62 focused filesystem and recovery tests passed. The earlier full suite reported 820 passes, the recovery assertion since fixed and rechecked, and an extension-installer cleanup failure caused by a Windows file lock. Desktop behavior remains unverified because the Tauri dev server could not bind to port 1431.
+
+On 2026-12-25, local Settings exposed the default API agent model and added model selection from the configured gateway. The existing Expensive tier preference is reused. All 46 focused store, model routing, catalog and Build assistant tests passed. Live gateway and desktop UI checks were not performed.
+
+On 2026-12-25, local chat tool supervision was restricted to `terminal_executor`. Ten focused tests passed, covering slow non-terminal tools, cancellation and terminal stall handling. The desktop UI was not exercised.
+
+After the repeated share mkdir error on 2026-12-25, the development desktop resource was found to contain the old explicit setgid mode even though the rebuilt server bundle did not. The Rust development build refreshed the desktop server resource; its SHA-256 matches the corrected bundle. VPS delivery and share creation remain unverified.
+
+On 2026-12-25, the local share coordinator stopped explicitly setting setgid when creating share directories, allowing the managed Linux share root to supply group inheritance while retaining the service's RestrictSUIDSGID setting. Four focused share tests and the server build passed on Windows. Deployment and group inheritance on the VPS are pending.
+
+## Server Chrome tab crashes, 2026-12-25
+
+The local desktop viewer no longer skips frame requests when a status probe reports the display unavailable. It retries failed captures and shows the returned error. Five focused Server page and GUI tests passed; live VPS recovery has not been verified.
+
+Follow-up: the user reported `spawn xdotool EAGAIN` during manual control. The local broker now retries only failed starts and journals the service's task counters on cgroup v2 when available. Four existing GUI tests passed on Windows. Check the journal and task counters during a live VPS reproduction to establish the cause of the spawn failure and any link to Chrome renderer crashes.
+
+The local Linux installer and updater now give the shared GUI service a task budget of 1024 instead of 256 to reduce the chance that Chrome cannot start renderer threads. Bash syntax and diff checks passed. VPS deployment and reproduction are still pending; task exhaustion has not been confirmed as the cause. If the crash persists, correlate its timestamp with the GUI journal, the service cgroup's task-limit events and kernel OOM logs.
+
+Local checkout reviewed **2026-12-22** at committed HEAD `eae47be` with additional local changes described below. The Personal Server prototype, inline interactive answers and their plans/reports are now tracked in `eae47be`; later working-tree changes and the checks recorded below are not evidence of a published installer. [package.json](package.json), [tauri.conf.json](src-tauri/tauri.conf.json) and [Cargo.toml](src-tauri/Cargo.toml) all declare **0.3.6**. Release availability was not checked.
 
 ## Implemented in the checkout
 
@@ -15,7 +49,7 @@ Local checkout reviewed **2026-12-21** at committed HEAD `2ea9573` with addition
 
 ## Local changes and verification gaps
 
-- The **More** sidebar navigation is committed at 2ea9573. The current checkout has further local sidebar changes, including a main **Server** entry. The current navigation was not exercised in the app.
+- The **More** navigation was committed at 2ea9573 and the main **Server** entry at eae47be. Further local sidebar and chat changes are present; the current navigation was not exercised in this documentation review.
 - The [Build guide](install-resources/docs/mocu-build.md) and [delegated agents guide](install-resources/docs/mocu-chat-delegated-agents.md) contain committed label updates matching `BuildPage.tsx` and `ChatBox.tsx`.
 - The full test suite, Rust build, desktop trigger and background-task flows, release packaging and guide refresh after upgrade were not verified in the earlier 6c07180 review. Reported checks for later local work are listed separately below.
 
@@ -75,6 +109,8 @@ The final full suite passed 765 tests in 115 files, including reusing an install
 
 ## Chat composer layout, 2026-12-21
 
+2026-12-25 local update: the footer shows a single count for pinned resources; the Tools menu has an Active view for reviewing and unpinning them. The plus menu holds message additions and shortcut hints, and the execution selector shows only the current destination until opened. Model, thinking, voice and send remain in the footer. TypeScript and 63 focused Vitest tests passed. The local preview server responded, but browser navigation timed out; desktop appearance and interaction remain unverified.
+
 Local changes move the execution destination above the message editor, leaving the model and message actions more room in the footer. The textarea placeholder has an explicit visible text fill. TypeScript and `git diff --check` passed; desktop appearance and interaction have not been verified.
 
 ## Server outbox quota correction, 2026-12-21
@@ -113,3 +149,37 @@ The active-job hold, correlated reset command, idle shutdown and subsequent wake
 Local changes preserve the saved pairing URL and outbox identity while selecting an available private runtime port whenever the preferred port is occupied. Native HTTP calls use the actual owned SSH tunnel port only after the saved profile has been validated. Tunnel startup waits for OpenSSH to confirm authenticated session entry with `ExitOnForwardFailure` enabled, retries a contested port, and leaves foreign listeners untouched.
 
 The native `cargo check` and all six VPS Rust tests passed, including occupied-port selection, profile identity retention and chunked response delivery. An additional Windows OpenSSH and local Paramiko fixture compiled the modified tunnel function, deliberately occupied the saved port, established and reused an alternative authenticated SSH tunnel, transferred data, and confirmed the other listener remained available. The previously unmarked resource staging directory was preserved in the target directory. The user's live VPS connection and desktop UI were not retested, and the original port's owner was no longer observable at inspection time. See the [server guide](install-resources/docs/mocu-server.md).
+
+## Server agent recovery and on-demand tools, 2026-12-21
+
+Local changes enable the durable agent journal for once-only server jobs as well as PC + backup. GUI observations recover independently of effectful commands, known pre-dispatch rejections return to the agent, and temporary lease renewal or checkpoint communication failures are retried within the existing lease. Viewer captures and display probes are shared; an active GUI hold prevents the viewer from restarting Chrome. The broker retains tabs for uncertain runs so they remain available for inspection.
+
+Managed server preparation now resolves missing compatible capabilities for saved agents, child agents and Build dependencies before submission. Provider tools for Perplexity, summarization, entity/typed extraction and screen vision use their saved profiles in scoped deployment packages. Missing exact gateway models and compatible HTTPS/npm MCP servers use the same versioned deployment mechanism as user-created Node/Python extensions. Already available capabilities are retained, and a missing selected tool no longer triggers the reduced-tool confirmation. Credentials are carried in the scoped configuration rather than release definitions. Windows-specific processes and native desktop-only tools still require a compatible host; unavailable provider credentials require configuration. See the [server guide](install-resources/docs/mocu-server.md).
+
+The full suite passed 796 tests in 121 files in the local Windows checkout, and the follow-up targeted suite passed 25 tests in seven files after the final recovery and packaging changes. The TypeScript checks included in the server and desktop production builds passed; both bundles were generated. Targeted coverage includes concurrent viewer frames and a pending browser command, read/pre-dispatch failure recovery versus an ambiguous action, duplicate journal writes, versioned custom tools and model/tool/MCP configuration, provider request formats, the Node extension process and managed vision routing. Actual VPS installation of the updated bundle, hosted model calls with user credentials, live MCP endpoints and measured GUI resource usage have not yet been exercised.
+
+## Long-running server agents and cancellation, 2026-12-21
+
+The reported `Agent turn limit reached` error came from the eight-round portable agent definition. Local changes remove fixed turn, tool-call and shared agent-tree model-call counts from execution, including legacy releases with `maxTurns`. The journal accepts arbitrarily increasing positions and no longer stops when aggregate progress exceeds 4 MiB. Individual request sizes, actual provider context limits, explicit deadlines and lease fencing remain applicable. Live status returns every active scoped run, the agent name and completed journaled tool calls. In progress lists active server work alongside local chats, and both the sidebar and chat composer expose scoped cancellation. Workers check cancellation during three-second lease renewals.
+
+The local focused suite passed 22 tests across five files, including a legacy eight-turn browser agent completing 70 tool calls with more than 4 MiB of journaled results, and a real loopback coordinator cancellation interrupting an in-flight model request. The full suite passed 799 tests in 121 files, including visibility of more than 50 queued jobs. The frontend production build, server bundle and TypeScript checks passed. Live desktop interaction and the updated Linux VPS remain unverified.
+
+## Build card layout, 2026-12-22
+
+Local changes place execution settings in the card's existing control grid and reserve space for the policy selector, optional device field and additional model fields before positioning connection ports. The three focused Build suites passed 31 tests using a workspace-local Vitest temporary directory. TypeScript passed. Live desktop appearance has not been checked.
+
+## Project chat agent references, 2026-12-22
+
+2026-12-25 local update: project chat loads callable specialists from the composer Tools selection and explicit /agent references in the current message. An empty selection no longer loads the saved specialist catalog automatically. Four focused Vitest suites passed 36 tests and TypeScript passed. Desktop and live server interaction remain unverified.
+
+Local changes remove forced delegation and the associated tool restrictions when a saved agent is mentioned or selected. The local project chat model can inspect or update its definition, answer directly, or assign work based on the user's full request. The shared delegation prompt and command guide describe this behavior. The targeted suites for project-agent interactions, slash-resource resolution and agent management passed 27 tests in three files, and TypeScript passed. Desktop and live-model behavior have not been exercised. The explicit Personal Server submission path uses a separate execution graph.
+
+## Build extension authoring and host callbacks, 2026-12-22
+
+Local changes give the Extension workshop and Build resource tools a shared, concrete host-model API contract, including Decision (Jev), text generation, summarization, extraction, embeddings and speech. New extensions created in Build receive a bidirectional JSON-RPC helper that resolves concurrent host replies by ID and propagates failures. The workshop prompts for a complete draft when the request supplies the required behavior. Existing extension editing retains its original runtime and permissions. Seven focused Vitest tests across three files passed, including a generated Node process exchanging decision requests, out-of-order replies and host errors with a test host. TypeScript and diff checks passed. The desktop UI and live configured model calls were not exercised. See the [extension SDK reference](install-resources/docs/mocu-extension-sdk-reference.md).
+
+## Live PC/server file shares, 2026-12-22
+
+Local implementation based on `eae47be`. The Server page manages persistent one-way and two-way shares of selected files and recursive folders. The PC reconciles hashes with actual files under the server's approved share root and retries after disconnection. The project-agent tool discovers and creates shares with user approval. Scoped API access, multi-chunk binary transfer, nested folder updates, concurrent edits, conflict resolution, pause, reconnect after network failure and detach were tested with actual temporary files and a mocked desktop filesystem adapter. The full Vitest suite passed 813 tests across 124 files after local loopback and child-process access were permitted. The focused coordinator and share suites passed 15 tests, TypeScript and server bundle builds passed, the frontend production build passed, and the Linux deployment scripts passed Bash syntax checks. Actual desktop plugin file access, visual interaction and managed Linux VPS filesystem permissions and deployment are pending. The [server guide](install-resources/docs/mocu-server.md#اشتراک-دائمی-فایل-و-پوشه-live-file-shares) describes the share root and database consistency boundary.
+
+The user subsequently reported multiple copies of the Live file shares panel in the desktop Server page. The share and remote-desktop siblings had identical React keys for a managed profile, which could retain duplicate panels during status refreshes. The local correction gives the two panels distinct stable keys. The focused Server page regression and file-share tests passed (two tests), and TypeScript passed. Visual confirmation in the restarted desktop is pending.

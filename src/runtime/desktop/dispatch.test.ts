@@ -26,9 +26,10 @@ it('checks all grants on one server including child agents',async()=>{
   await checkServer({graph,dependencies:{}},[worker([m,t])]);
 });
 
-it('waits for confirmation before accepting reduced tool capabilities', async () => {
+it('preserves selected tools when a required capability cannot be prepared', async () => {
   const graph=chatGraph('confirm','hello',{agent:'parent',skills:[],extensions:[],files:[]},false);
   graph.nodes[1].portableAgent={model:'m',instruction:'run',tools:[{name:'t',kind:'tool',ref:'custom',command:'run'}],skills:[],maxTurns:2};
   const worker:ServerWorkerStatus={kind:'server',id:'s',state:'ready',lastSeen:1,activeRun:null,capabilities:['build.data.v1',modelCapability('m')]};
-  await expect(checkServer({graph,dependencies:{}},[worker],async()=>false)).rejects.toThrow('Cancelled');
+  await expect(checkServer({graph,dependencies:{}},[worker])).rejects.toThrow('custom/run');
+  expect(graph.nodes[1].portableAgent?.tools).toEqual([{name:'t',kind:'tool',ref:'custom',command:'run'}]);
 });

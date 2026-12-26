@@ -13,6 +13,7 @@ import {
   FolderOpen,
   MessageSquare,
   Search,
+  Square,
   Pencil,
   Trash2,
   X,
@@ -24,7 +25,10 @@ import { normalizeProjectPath, type ProjectWorkspace } from '../services/project
 import { useRunningChatIds } from '../services/chatRuns';
 import { getPendingAskUserQuestion, subscribeToAskUserQuestions } from '../../services/ai/tools/ask-user-tool';
 import { ChatDeleteDialog } from './ChatDeleteDialog';
-import { useServerStatus } from '../../runtime/desktop/server-status';
+import { cancelServerRun,useServerStatus } from '../../runtime/desktop/server-status';
+import {isActiveServerRun,type ServerRunSummary} from '../../runtime/contracts/server-status';
+import {remoteRunChat} from '../../runtime/desktop/remote-sync';
+import type {Connection} from '../../runtime/sync/connection';
 
 export type ChatSidebarItemId =
   | 'home'
@@ -536,6 +540,26 @@ function ActiveChatRow({ chat, projectName, selected, onOpen }: {
   );
 }
 
+function ActiveServerRunRow({run,profile,connected,worker,onOpen}:{run:ServerRunSummary;profile:Connection;connected:boolean;worker:string;onOpen:()=>void}){
+  const [cancelling,setCancelling]=useState(false);
+  const [error,setError]=useState('');
+  const state=run.status==='waiting_approval'?'Awaiting approval':run.status==='queued'?'Queued':'Running';
+  async function cancel(){
+    setCancelling(true);setError('');
+    try{await cancelServerRun(profile,run.id);}catch(error){setError(String(error));}finally{setCancelling(false);}
+  }
+  return <div className="chat-sidebar-remote-run">
+    <div className="chat-sidebar-remote-run-row">
+      <button type="button" className="chat-sidebar-active-run" onClick={onOpen} title={run.title}>
+        <Server size={15} aria-hidden="true"/>
+        <span className="chat-sidebar-active-run-copy"><strong>{run.agentName??run.title}</strong><small>{cancelling?'Cancelling…':`${connected?'':'Last known · '}${state} · ${worker}${run.agentToolCalls?` · ${run.agentToolCalls} tools`:''}`}</small>{run.agentName&&<small title={run.title}>{run.title}</small>}</span>
+      </button>
+      <button type="button" className="chat-sidebar-remote-stop" title="Cancel server task" aria-label={`Cancel ${run.title}`} disabled={!connected||cancelling} onClick={()=>void cancel()}><Square size={13} fill="currentColor"/></button>
+    </div>
+    {error&&<small className="chat-sidebar-remote-error" role="alert">{error}</small>}
+  </div>;
+}
+
 export function ChatSidebar({
   activeItem,
   activeChatId,
@@ -592,6 +616,8 @@ export function ChatSidebar({
   const runningChatIds = useRunningChatIds();
   const runningChats: ChatSidebarProps['searchableChats'] = runningChatIds.map((id) =>
     searchableChats.find((chat) => chat.id === id) ?? { id, title: 'Untitled chat' });
+  const serverRuns=(serverStatus.status?.runs??[]).filter(run=>isActiveServerRun(run.status));
+  const activeCount=runningChats.length+serverRuns.length;
   const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
   const matchingChats = searchableChats.filter(({ title }) => title.toLocaleLowerCase().includes(normalizedSearch));
 
@@ -772,10 +798,10 @@ export function ChatSidebar({
         <div className="chat-sidebar-chats-group chat-sidebar-active-group">
           <NavButton
             label="In progress"
-            accessibleLabel={`In progress (${runningChats.length} active chats)`}
+            accessibleLabel={`In progress (${activeCount} active tasks)`}
             expanded={!isCollapsed && activeRunsOpen}
             icon={<Activity size={17} aria-hidden="true" />}
-            endIcon={<span className="chat-sidebar-active-total">{runningChats.length}</span>}
+            endIcon={<span className="chat-sidebar-active-total">{activeCount}</span>}
             onClick={() => {
               if (isCollapsed) {
                 setIsCollapsed(false);
@@ -785,7 +811,7 @@ export function ChatSidebar({
               }
             }}
           />
-          {!isCollapsed && activeRunsOpen && runningChats.length > 0 && (
+          {!isCollapsed && activeRunsOpen && activeCount > 0 && (
             <div className="chat-sidebar-chats-list chat-sidebar-active-list">
               {runningChats.map((chat) => (
                 <ActiveChatRow
@@ -798,6 +824,10 @@ export function ChatSidebar({
                   onOpen={() => onSelectChat(chat.id)}
                 />
               ))}
+              {serverStatus.profile&&serverRuns.map(run=><ActiveServerRunRow key={run.id} run={run} profile={serverStatus.profile!} connected={serverStatus.connection==='connected'} worker={serverStatus.status?.workers.find(item=>item.id===run.worker)?.kind==='desktop'?'PC backup':'Server'} onOpen={()=>{
+                const chat=remoteRunChat(run.id,serverStatus.profile!);
+                if(chat&&searchableChats.some(item=>item.id===chat))onSelectChat(chat);else onSelect('server');
+              }}/>)}
             </div>
           )}
         </div>

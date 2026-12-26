@@ -1,4 +1,4 @@
-import { builtinTool } from '../../src/runtime/contracts/portable';
+import { builtinTool,uploadedModelCommand,uploadedModelRef } from '../../src/runtime/contracts/portable';
 export { effectful } from '../../src/runtime/contracts/portable';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
@@ -8,11 +8,15 @@ import type { AgentModel } from '../../src/runtime/core/portable-agent';
 
 export const modelCapability=(name:string)=>'model.'+createHash('sha256').update(name).digest('hex');
 export const toolCapability=(kind:string,ref:string,command:string)=>'tool.'+createHash('sha256').update(JSON.stringify([kind,ref,command])).digest('hex');
+const requiredModelCapability=(name:string)=>{
+  const ref=uploadedModelRef(name);
+  return ref?toolCapability('extension',ref,uploadedModelCommand):modelCapability(name);
+};
 export function nodeCapabilities(node:Node):string[]{
   if(node.kind==='agent'&&node.portableAgent){
-    return [node.portableAgent,...Object.values(node.portableAgent.library??{})].flatMap(agent=>[modelCapability(agent.model),...agent.tools.flatMap(tool=>['agent','system'].includes(tool.kind)||builtinTool(tool.ref,tool.command)&&tool.kind==='tool'?[]:[toolCapability(tool.kind,tool.ref,tool.command)])]);
+    return [node.portableAgent,...Object.values(node.portableAgent.library??{})].flatMap(agent=>[requiredModelCapability(agent.model),...agent.tools.flatMap(tool=>['agent','system'].includes(tool.kind)||builtinTool(tool.ref,tool.command)&&tool.kind==='tool'?[]:[toolCapability(tool.kind,tool.ref,tool.command)])]);
   }
-  if(node.kind==='decision'||node.kind==='tool'&&node.ref==='model')return [modelCapability(node.command!)];
+  if(node.kind==='decision'||node.kind==='tool'&&node.ref==='model')return [requiredModelCapability(node.command!)];
   if(node.kind==='mcp'||node.kind==='extension'||node.kind==='tool'&&!builtinTool(node.ref,node.command!))return [toolCapability(node.kind,node.ref,node.command!)];
   return [];
 }

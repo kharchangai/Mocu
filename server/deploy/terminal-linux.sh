@@ -5,6 +5,12 @@ install_terminal() {
     useradd --system --user-group --no-create-home --shell /usr/sbin/nologin mocu-terminal
   fi
   install -d -m 0700 -o mocu-terminal -g mocu-terminal /var/lib/mocu-terminal
+  if ! getent group mocu-shares >/dev/null; then groupadd --system mocu-shares; fi
+  install -d -m 2770 -o mocu-coordinator -g mocu-shares /var/lib/mocu-shares
+  for service in mocu-coordinator mocu-worker; do
+    install -d -m 0755 /etc/systemd/system/$service.service.d
+    printf '[Service]\nSupplementaryGroups=mocu-shares\nReadWritePaths=/var/lib/mocu-shares\nEnvironment=MOCU_SHARE_ROOT=/var/lib/mocu-shares\nUMask=0007\n' > /etc/systemd/system/$service.service.d/live-shares.conf
+  done
   cat > /etc/systemd/system/mocu-terminal.socket <<'UNIT'
 [Unit]
 Description=Mocu isolated terminal socket
@@ -29,6 +35,7 @@ Description=Mocu isolated terminal command
 Type=simple
 User=mocu-terminal
 Group=mocu-terminal
+SupplementaryGroups=mocu-shares
 WorkingDirectory=/var/lib/mocu-terminal
 Environment=HOME=/var/lib/mocu-terminal
 Environment=PATH=$(dirname "$node_bin"):/usr/local/bin:/usr/bin:/bin
@@ -39,7 +46,7 @@ StandardError=journal
 RuntimeMaxSec=45
 TimeoutStopSec=3
 KillMode=control-group
-UMask=0077
+UMask=0007
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
@@ -52,7 +59,7 @@ ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
 RestrictNamespaces=true
-ReadWritePaths=/var/lib/mocu-terminal
+ReadWritePaths=/var/lib/mocu-terminal /var/lib/mocu-shares
 InaccessiblePaths=-/etc/mocu -/opt/mocu/config -/var/lib/mocu-server -/var/lib/mocu-worker
 MemoryMax=512M
 TasksMax=32

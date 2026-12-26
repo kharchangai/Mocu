@@ -260,6 +260,12 @@ export const listGatewayModels =
     const baseUrl =
       getMainGatewayBaseUrl(config);
 
+    return fetchGatewayModels(baseUrl, config.apiKey);
+  };
+
+export const fetchGatewayModels = async (baseUrl: string, apiKey: string): Promise<GatewayModel[]> => {
+    baseUrl = normalizeBaseUrl(baseUrl);
+
     if (!baseUrl) {
       throw new Error(
         "The gateway base URL is not configured. Open Settings and set a base URL first.",
@@ -270,8 +276,8 @@ export const listGatewayModels =
       Accept: "application/json",
     };
 
-    if (config.apiKey.trim()) {
-      headers.Authorization = `Bearer ${config.apiKey.trim()}`;
+    if (apiKey.trim()) {
+      headers.Authorization = `Bearer ${apiKey.trim()}`;
     }
 
     let response: Response;

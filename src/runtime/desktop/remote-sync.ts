@@ -56,6 +56,10 @@ export function receivedRemote(){return read<ScopedRun[]>(resultKey,[]);}
 export function submittedRemoteRun(submissionId:string){
   return Object.entries(read<Record<string,RemoteRoute>>(routesKey,{})).find(([,route])=>route.submissionId===submissionId)?.[0];
 }
+export function remoteRunChat(runId:string,profile:Connection){
+  const route=read<Record<string,RemoteRoute>>(routesKey,{})[runId];
+  return route?.connectionId===profile.id&&route.url===profile.url?route.chatId:undefined;
+}
 export function latestRemoteChatSubmission(chatId:string,profile:Connection){
   const pendingEntries=pendingRemote().filter(item=>item.connectionId===profile.id&&item.url===profile.url&&item.target?.chatId===chatId);
   const pending=pendingEntries[pendingEntries.length-1];
@@ -127,7 +131,9 @@ async function syncRemoteCycle(force: boolean){
 export function startRemoteSync(){
   void initializeOutbox().then(()=>syncRemote()).catch(error=>{lastError=String(error);});
   const timer=setInterval(()=>void syncRemote(),5000);
+  const syncShares=()=>{const profile=pairedConnection();if(profile)void import('./live-shares').then(({syncLiveShares})=>syncLiveShares(profile)).catch(()=>{});};
+  syncShares();const shareTimer=setInterval(syncShares,5000);
   let stopForwarding:(()=>void)|undefined,closed=false;
   void import('./trigger-handoff').then(module=>{if(!closed)stopForwarding=module.startRuleForwarding();});
-  return ()=>{closed=true;clearInterval(timer);stopForwarding?.();};
+  return ()=>{closed=true;clearInterval(timer);clearInterval(shareTimer);stopForwarding?.();};
 }

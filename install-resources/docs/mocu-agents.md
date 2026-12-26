@@ -43,7 +43,7 @@ Agents are stored under Mocu’s app-data `agents` folder and listed on the **Ag
 
 ## Using and delegating to agents in chat
 
-- Type **`/agent`** in the chat input to open the list of saved agents and delegate the current request to one.
+- Type **`/agent`** in the chat input to reference a saved agent. Mocu uses the full request to decide whether to discuss, inspect, update, or delegate work to that agent.
 - You can also ask in natural language, for example, “Ask my Code Reviewer agent to look at this.”
 - Agents do **not** run autonomously in chat. They are offered to the model as callable tools, and the model invokes an agent when the request matches.
 

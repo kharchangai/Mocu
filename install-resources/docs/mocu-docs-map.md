@@ -30,6 +30,7 @@ Use the guide that matches the question. Read the linked guide explicitly when y
 
 - **What is Mocu / how do I use it / what do the pages do / normal chat vs project chat:** [Mocu User Guide](mocu-user-guide.md)
 - **Slash commands, `/` menu:** [Mocu Chat Commands](mocu-chat-commands.md)
+- **Inline interactive charts, dependency maps and adjustable scenarios:** [Task recipes](mocu-task-recipes.md#show-an-interactive-result)
 - **Projects, project chat, project memory:** [Mocu Projects](mocu-projects.md)
 - **Personal server, VPS setup, CLI, headless portable Build:** [Mocu Server](mocu-server.md)
 - **Visual workflows, connecting agents and tools, editing or creating systems:** [Mocu Build](mocu-build.md)

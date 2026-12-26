@@ -201,7 +201,7 @@ export function PersonalServerSettings({updateRequired=false}: {updateRequired?:
     {(managed?.address.user??address.user.trim()) !== 'root' && <div className="settings-field"><label className="settings-label" htmlFor="sudo-password">Sudo password (leave empty for passwordless sudo)</label><input id="sudo-password" className="settings-input" type="password" autoComplete="off" value={sudoPassword} onChange={event=>setSudoPassword(event.target.value)} disabled={busy}/></div>}
   </>;
 
-  const visionOption=<><label className="settings-label"><input type="checkbox" checked={useVision} onChange={event=>setUseVision(event.target.checked)} disabled={busy}/> Enable agent screen vision using my saved vision model</label><p className="settings-card-description">Copies the vision model credentials to the VPS. When an agent uses screen vision, a screenshot is sent to that provider.</p></>;
+  const visionOption=<><label className="settings-label"><input type="checkbox" checked={useVision} onChange={event=>setUseVision(event.target.checked)} disabled={busy}/> Preload my saved vision model (optional)</label><p className="settings-card-description">Copies the vision model credentials to the VPS in advance. Selecting a server task with screen vision also prepares this provider when needed. Screenshots are sent to the selected provider only when the tool is called.</p></>;
   const extensionOption=<label className="settings-label"><input type="checkbox" checked={useExtensions} onChange={event=>setUseExtensions(event.target.checked)} disabled={busy}/> Preload bundled extensions (optional)</label>;
   return <section className="settings-section">
     <h5 className="settings-section-label" data-settings-section="server" tabIndex={-1}>Personal Server</h5>
@@ -209,7 +209,7 @@ export function PersonalServerSettings({updateRequired=false}: {updateRequired?:
       <div className="settings-card-header">
         <h4 className="settings-card-title">{profile ? 'Connection management' : 'Set up a Linux VPS'}</h4>
         <p className="settings-card-description">Run supported Build workflows and text requests on your server, even when your PC is off. Mocu installs the services, Google Chrome and lightweight graphical desktop, and manages the private SSH connection.</p>
-        <p className="settings-card-description">When a task needs an installed extension, Mocu transfers its package and saved settings, installs its declared dependencies and runs it on the server. Only connect a server you trust with this data and executable code.</p>
+        <p className="settings-card-description">When you select a server task, Mocu prepares its missing compatible tools, models and extensions, including custom extensions. It transfers the required code and saved provider settings, installs declared dependencies and reuses installed versions. Only connect a server you trust with this data and executable code.</p>
       </div>
       {profile ? <>
         <p>{managed ? `${managed.address.user}@${managed.address.host}:${managed.address.port}` : profile.url}</p>
@@ -261,7 +261,7 @@ export function PersonalServerSettings({updateRequired=false}: {updateRequired?:
         <div className="settings-field"><label className="settings-label" htmlFor="vps-port">SSH port</label><input id="vps-port" className="settings-input" type="number" min="1" max="65535" value={address.port} onChange={event => updateAddress({ port: Number(event.target.value) })} disabled={busy}/></div>
         <div className="settings-field"><label className="settings-label" htmlFor="vps-user">SSH username</label><input id="vps-user" className="settings-input" value={address.user} onChange={event => updateAddress({ user: event.target.value })} disabled={busy}/></div>
         {sshCredentials}
-        <label className="settings-label"><input type="checkbox" checked={useModels} onChange={event => setUseModels(event.target.checked)} disabled={busy}/> Enable AI workflows using my saved model settings</label>
+        <label className="settings-label"><input type="checkbox" checked={useModels} onChange={event => setUseModels(event.target.checked)} disabled={busy}/> Preload my saved AI models (optional)</label>
         {visionOption}
         {extensionOption}
         {useModels && <p className="settings-card-description">Your saved provider API key and text model names will be copied over SSH to protected server configuration. The VPS administrator can access them.</p>}

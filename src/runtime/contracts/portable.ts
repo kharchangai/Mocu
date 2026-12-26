@@ -13,7 +13,8 @@ const agentDefinitionSchema=z.object({
   instruction:z.string().min(1).max(64_000),
   skills:z.array(z.object({name:z.string().max(128),content:z.string().max(32_000)}).strict()).max(16).default([]),
   tools:z.array(portableToolSchema).max(32).default([]),
-  maxTurns:z.number().int().min(1).max(16).default(8),
+  // Accept older published releases that included a fixed turn limit.
+  maxTurns:z.number().int().positive().optional(),
 }).strict();
 const validateAgent=(agent:z.infer<typeof agentDefinitionSchema>,ctx:z.RefinementCtx)=>{
   if(new Set(agent.tools.map(tool=>tool.name)).size!==agent.tools.length)ctx.addIssue({code:'custom',message:'Duplicate agent tool name'});
@@ -21,6 +22,12 @@ const validateAgent=(agent:z.infer<typeof agentDefinitionSchema>,ctx:z.Refinemen
 export const portableAgentSchema=agentDefinitionSchema.extend({library:z.record(z.string().max(128),agentDefinitionSchema).optional()}).superRefine((agent,ctx)=>{validateAgent(agent,ctx);for(const child of Object.values(agent.library??{}))validateAgent(child,ctx);if(Object.keys(agent.library??{}).length>32)ctx.addIssue({code:'custom',message:'Too many child agents'});});
 export type PortableAgent=z.infer<typeof agentDefinitionSchema>&{library?:Record<string,z.infer<typeof agentDefinitionSchema>>};
 export type PortableTool=z.infer<typeof portableToolSchema>;
+export const providerToolsExtensionId='com.mocu.provider-tools';
+export const uploadedModelCommand='model_chat';
+export const uploadedModelName=(ref:string)=>'mocu-model:'+ref;
+export function uploadedModelRef(name:string){
+  return /^mocu-model:(ext-[a-f0-9]{64})$/.exec(name)?.[1];
+}
 
 export function builtinTool(ref:string,command:string) {
   return ref==='data'||ref==='execution_policy'&&command==='explain'||ref==='schedule_action'&&command==='schedule_action'||['filesystem','documents','notes','memory'].includes(ref)&&['list','read','write','delete'].includes(command);

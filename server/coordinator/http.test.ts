@@ -7,6 +7,7 @@ import { coordinator } from './http';
 import { uploadSnapshot } from '../../src/runtime/sync/project';
 import { Client } from '../../src/runtime/contracts/client';
 import { workerLoop } from '../worker/loop';
+import {runWorkerLoop} from '../../src/runtime/core/worker-loop';
 import { modelCapability } from '../worker/model';
 import type { ServerStatus } from '../../src/runtime/contracts/server-status';
 
@@ -23,6 +24,46 @@ async function close(server:Server) {
 afterEach(()=>vi.unstubAllEnvs());
 
 describe('coordinator HTTP and worker',()=>{
+  it('includes every active scoped job even when more than 50 are queued',()=>{
+    const queue=new Queue(':memory:');
+    try{
+      const worker=queue.authenticate(queue.pair('worker','server').token)!;
+      const capabilities=['build.data.v1'];queue.heartbeat(worker,capabilities);
+      const client=queue.authenticateClient(queue.redeemPairing(queue.createPairing({id:'client',scope:'personal',role:'client',kind:'desktop',capabilities,devices:[worker.id]}).code).token)!;
+      const release=queue.clientPublish(client,{id:'work',name:'Work',projectPath:'',nodes:[{id:'in',kind:'input',ref:'',title:'Input',x:0,y:0},{id:'data',kind:'tool',ref:'data',command:'identity',title:'Data',x:1,y:0}],edges:[{from:'in',to:'data',kind:'flow'}]});
+      for(let index=0;index<55;index++)queue.clientSubmit(client,{v:1,requestId:'queued-'+index,releaseId:release.id,input:index});
+      const status=queue.clientStatus(client);
+      expect(status.counts.queued).toBe(55);
+      expect(status.runs.filter(run=>run.status==='queued')).toHaveLength(55);
+    }finally{queue.close();}
+  });
+  it('allows a paired client to monitor and cancel a running server agent, interrupting its model call',async()=>{
+    const queue=new Queue(':memory:');
+    const server=coordinator(queue,randomBytes(32).toString('hex'));
+    const stop=new AbortController();
+    let running:Promise<void>|undefined;
+    try{
+      const url=await listen(server);
+      const workerToken=queue.pair('cancel-worker','server').token;
+      const capabilities=['build.data.v1',modelCapability('fixture')];
+      const token=queue.redeemPairing(queue.createPairing({id:'cancel-client',scope:'personal',role:'client',kind:'desktop',capabilities,devices:['cancel-worker']}).code).token;
+      const client=new Client(url,token);
+      const release=await client.call<{id:string}>('POST','/v1/client/releases',{id:'cancel-agent',name:'Browser task',projectPath:'',nodes:[{id:'in',kind:'input',ref:'',title:'Input',x:0,y:0},{id:'a',kind:'agent',ref:'browser',title:'Browser Use',x:1,y:0,portableAgent:{model:'fixture',instruction:'Work',tools:[],skills:[]}}],edges:[{from:'in',to:'a',kind:'flow'}]});
+      const run=await client.call<{id:string}>('POST','/v1/client/runs',{v:1,requestId:'long-work',releaseId:release.id,input:'Work',placement:{mode:'server_only',strategy:'once'}});
+      let aborted=false;
+      const chat=vi.fn(async(_messages,_grants,signal:AbortSignal)=>new Promise<{content:string}>((_,reject)=>{
+        const abort=()=>{aborted=true;reject(signal.reason);};
+        if(signal.aborted)abort();else signal.addEventListener('abort',abort,{once:true});
+      }));
+      running=runWorkerLoop(new Client(url,workerToken),stop.signal,capabilities,{name:'fixture',complete:vi.fn(),chat});
+      await vi.waitFor(()=>expect(chat).toHaveBeenCalledTimes(1),{timeout:5000});
+      expect((await client.call<ServerStatus>('GET','/v1/client/status')).runs[0]).toMatchObject({id:run.id,status:'running',agentName:'Browser Use'});
+      await client.call('POST',`/v1/client/runs/${run.id}/cancel`);
+      await vi.waitFor(()=>expect(aborted).toBe(true),{timeout:7000});
+      expect((await client.call<ServerStatus>('GET','/v1/client/status')).runs[0]).toMatchObject({id:run.id,status:'cancelled'});
+      expect(chat).toHaveBeenCalledTimes(1);
+    }finally{stop.abort();await running;await close(server);queue.close();}
+  },15000);
   it('reports live worker and execution state only within the paired client scope',async()=>{
     let now=100_000;
     const queue=new Queue(':memory:',()=>now);

@@ -1140,6 +1140,13 @@ textarea {
 .chat-sidebar-active-run-copy { display: grid; min-width: 0; gap: 1px; }
 .chat-sidebar-active-run-copy strong { overflow: hidden; font-size: 12px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .chat-sidebar-active-run-copy small { overflow: hidden; color: var(--mocu-muted, #59615d); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.chat-sidebar-remote-run { min-width: 0; }
+.chat-sidebar-remote-run-row { display: flex; align-items: center; gap: 3px; }
+.chat-sidebar-remote-run-row .chat-sidebar-active-run { flex: 1; }
+.chat-sidebar-remote-stop { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border: 1px solid var(--mocu-border, #e1e4df); border-radius: 7px; color: #a34640; background: transparent; cursor: pointer; }
+.chat-sidebar-remote-stop:hover:not(:disabled) { background: #f8e7e5; }
+.chat-sidebar-remote-stop:disabled { opacity: .45; cursor: default; }
+.chat-sidebar-remote-error { display: block; overflow-wrap: anywhere; padding: 2px 8px; color: #a34640; font-size: 11px; }
 .chat-sidebar-chat-open { display: flex; align-items: center; gap: 7px; }
 .chat-sidebar-chat-open > svg { flex: 0 0 auto; }
 .chat-sidebar-chat-open .chat-sidebar-chat-running { margin: 0; }

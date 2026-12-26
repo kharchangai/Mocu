@@ -4,7 +4,6 @@ import type { Source } from '../../triggers/types';
 
 type Coverage={status:'headless'|'gui'|'device-bound'|'interactive'|'unsupported';reason:string};
 const headless=(reason:string):Coverage=>({status:'headless',reason});
-const profile=(name:string)=>headless(name+' requires an explicitly approved local process, HTTP provider or native desktop adapter.');
 export const buildCoverage:Record<Kind,Coverage>={
   input:headless('JSON, text and approved snapshot files'),
   condition:headless('Shared condition engine'),
@@ -13,7 +12,7 @@ export const buildCoverage:Record<Kind,Coverage>={
   agent:headless('Portable saved agents, selected skills, delegated agents, pinned child workflows and explicit tools'),
   extension:headless('Registered extension JSON-RPC process or native desktop extension host'),
   skill:headless('Published instruction text; executable resources require a granted host tool'),
-  mcp:headless('Approved stdio/HTTP transports or registered desktop MCP server'),
+  mcp:headless('Managed deployment of HTTPS and portable npm MCP servers; approved host profiles for other compatible transports'),
   system:headless('Immutable nested releases and namespaced checkpoint/effect identities'),
 };
 export const savedAgentToolCoverage:Record<AgentToolName,Coverage>={
@@ -22,15 +21,15 @@ export const savedAgentToolCoverage:Record<AgentToolName,Coverage>={
   filesystem:headless('Approved immutable snapshot reads and version-checked proposed changes'),
   documents:headless('Approved snapshot documents namespace; native store requires desktop or profile'),
   notes:headless('Approved snapshot notes namespace; native store requires desktop or profile'),
-  perplexity_search:profile('Search'),
-  summarize_text:profile('Summarization'),
-  extract_entities:profile('Entity extraction'),
-  extract_typed_fields:profile('Typed extraction'),
+  perplexity_search:headless('On-demand managed deployment with the saved Perplexity provider'),
+  summarize_text:headless('On-demand managed deployment with the saved Summarize LLM'),
+  extract_entities:headless('On-demand managed deployment with the saved Extract LLM'),
+  extract_typed_fields:headless('On-demand managed deployment with the saved Extractions API'),
   load_skill:headless('Explicitly selected skill text included in portable agent'),
   find_relevant_skills:headless('Selected skill context included; dynamic catalog discovery is desktop-bound'),
   desktop_notification:{status:'device-bound',reason:'Explicitly paired native worker or approved notification adapter'},
   schedule_action:headless('Lease-fenced creation of a schedule for the current or explicitly pinned release'),
-  desktop_vision_action:{status:'gui',reason:'Managed Linux graphical session with explicitly configured vision provider, or approved native desktop session'},
+  desktop_vision_action:{status:'gui',reason:'Managed Linux graphical session with saved vision provider deployed when needed, or approved native desktop session'},
 };
 export const triggerCoverage:Record<Source,Coverage>={
   'chat.turn.completed':headless('Explicit authenticated ingress or transferred desktop rule events'),

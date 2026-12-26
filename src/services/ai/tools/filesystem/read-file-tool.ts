@@ -17,6 +17,8 @@ import {
 } from "./line-utils";
 import {
   fileExists,
+  inspectPath,
+  listDirectory,
   readText,
   resolveAbsolutePath,
 } from "./fs-adapter";
@@ -26,16 +28,20 @@ import {
  */
 
 const MAX_OUTPUT_LINES = 2_000;
+const DEFAULT_OUTPUT_LINES = 400;
 const MAX_OUTPUT_CHARS = 50_000;
 
 export const readFileInputSchema = z.object({
   path: z
     .string()
-    .trim()
     .min(1)
     .describe(
       "Absolute path of the file to read, e.g. 'E:\\\\project\\\\src\\\\index.ts'.",
     ),
+
+  mode: z.enum(["text", "info", "list"]).optional().describe(
+    "Default text reads numbered lines. Info returns file type and byte size without decoding. List shows entries in a directory.",
+  ),
 
   offset: z
     .number()
@@ -54,7 +60,7 @@ export const readFileInputSchema = z.object({
     .max(MAX_OUTPUT_LINES)
     .optional()
     .describe(
-      `Maximum number of lines to return (max ${MAX_OUTPUT_LINES}). Omit to read up to the output limit.`,
+      `Maximum number of lines to return (default ${DEFAULT_OUTPUT_LINES}, max ${MAX_OUTPUT_LINES}).`,
     ),
 });
 
@@ -81,6 +87,9 @@ export function renderNumberedWindow(
     const first = window[0];
     if (column > first.length + 1) throw new Error("Column exceeds the requested line length.");
     const begin = column - 1;
+      if (begin > 0 && /[\uD800-\uDBFF]/.test(first[begin - 1]) && /[\uDC00-\uDFFF]/.test(first[begin])) {
+        throw new Error("Column splits a Unicode character. Use the previous column or the returned continuation.");
+      }
     let stop = begin + MAX_OUTPUT_CHARS - 16;
     if (stop < first.length) {
       if (/[\uDC00-\uDFFF]/.test(first[stop])) stop--;
@@ -110,7 +119,7 @@ export function renderNumberedWindow(
 }
 
 export const readFileTool = tool(
-  async ({ path, offset, limit, column }, config: RunnableConfig) => {
+  async ({ path, offset, limit, column, mode }, config: RunnableConfig) => {
     const signal = config?.signal;
 
     try {
@@ -122,6 +131,32 @@ export const readFileTool = tool(
         return `Error: File not found: ${filePath}`;
       }
 
+      if (mode === "info" || mode === "list") {
+        const info = await inspectPath(filePath);
+        throwIfAborted(signal);
+        const type = info.isSymlink ? "symlink" : info.isDirectory ? "directory" : info.isFile ? "file" : "other";
+        if (mode === "info") return `Path: ${filePath}\nType: ${type}\nBytes: ${info.size}`;
+        if (type !== "directory") return `Error: Expected a directory: ${filePath}`;
+        const entries = await listDirectory(filePath);
+        throwIfAborted(signal);
+        entries.sort((first, second) => first.name.localeCompare(second.name));
+        const start = (offset ?? 1) - 1;
+        const end = Math.min(start + (limit ?? 100), entries.length);
+        const names = entries.slice(start, end).map((entry) =>
+          JSON.stringify(entry.name) + (entry.isDirectory ? " (directory)" : ""),
+        );
+        const shown: string[] = [];
+        let remaining = MAX_OUTPUT_CHARS;
+        for (const name of names) {
+          remaining -= name.length + 1;
+          if (remaining < 0) break;
+          shown.push(name);
+        }
+        const next = start + shown.length;
+        return [`Directory: ${filePath} (${entries.length} entries)`, ...shown,
+          ...(next < entries.length ? [`Continue with mode=list, offset=${next + 1}.`] : []),
+        ].join("\n");
+      }
       const content = await readText(filePath, signal);
 
       throwIfAborted(signal);
@@ -129,7 +164,7 @@ export const readFileTool = tool(
       const { nextColumn, text, totalLines, shownFrom, shownTo } = renderNumberedWindow(
         content,
         offset ?? 1,
-        limit ?? MAX_OUTPUT_LINES,
+        limit ?? DEFAULT_OUTPUT_LINES,
         column,
       );
 
@@ -159,7 +194,7 @@ export const readFileTool = tool(
     name: "read_file",
     description:
       "Reads a text file and returns its content with 1-based line numbers (format: '  12 | text'). " +
-      "Use offset and limit to read a specific line window of a large file. " +
+      "Use offset and limit to read a specific line window. Use mode=info for file metadata, including binary files, or mode=list for directory entries. " +
       "The returned line numbers are the numbers to pass to edit_file for changing those exact lines.",
     schema: readFileInputSchema,
   },

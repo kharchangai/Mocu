@@ -10,7 +10,7 @@ export async function workerLoop(client:Client,stop:AbortSignal){
   const model=configuredModel();
   const base=withServerTools(managedTools(await configuredTools(model),model,stop));
   const gui=withGuiTools(base);
-  const extensions=installedExtensionTools(client,gui.tools,model,stop);
+  const extensions=installedExtensionTools(client,gui.tools,model,stop,gui.invokeVision);
   let refreshing=false;
   const refresh=async()=>{
     if(refreshing||stop.aborted)return;

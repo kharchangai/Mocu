@@ -50,7 +50,9 @@ Mocu uses separate models for different kinds of work. Set a model name for each
 
 - **Cheap** — fast, inexpensive work such as summaries, small decisions, and background memory tasks.
 - **Medium** — balanced everyday work.
-- **Expensive** — stronger reasoning for difficult tasks and the main agent.
+- **Default Agent Model (API)** — the Expensive tier, used by the Build assistant, Triggers, and saved agents without a model override in API mode.
+
+Under **Settings → Models**, select **Load gateway models** to choose from the configured gateway, or enter the exact model ID manually. Save your settings to apply the new default to future runs. A model set on a saved agent takes precedence.
 
 In API mode you can also choose a specific model for an individual message in the chat input.
 

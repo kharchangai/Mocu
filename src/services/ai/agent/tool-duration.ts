@@ -101,14 +101,11 @@ function readBudget(response: unknown): number | undefined {
 export async function superviseTool<T>(options: ToolOptions, execute: (signal?: AbortSignal) => Promise<T> | T): Promise<T> {
   const { signal: parent, name, args, toolCallId, chatId, onToolStatus } = options;
   throwIfAborted(parent);
-  // A confirmation waits for the person, and already has its own UI and deadline.
-  if (name === 'ask_user' || name === 'restore_project_file') {
-    const release = trackNestedWait(parent, () => true);
-    try {
-      return await execute(parent);
-    } finally {
-      release();
-    }
+  if (name !== 'terminal_executor') {
+    return raceWithAbort(Promise.resolve().then(() => {
+      throwIfAborted(parent);
+      return execute(parent);
+    }), parent);
   }
 
   const controller = new AbortController();

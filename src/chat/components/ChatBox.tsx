@@ -3,7 +3,8 @@ import { confirm } from '@tauri-apps/plugin-dialog';
 import { usePendingRemote } from '../../runtime/desktop/remote-outbox';
 import type { ChatResources } from '../../runtime/desktop/dispatch';
 import { pairedConnection, enqueueRemote, latestRemoteChatSubmission, receivedRemote, submittedRemoteRun, syncRemote, syncStatus } from '../../runtime/desktop/remote-sync';
-import { useServerStatus,refreshServerStatus } from '../../runtime/desktop/server-status';
+import { cancelServerRun,useServerStatus,refreshServerStatus } from '../../runtime/desktop/server-status';
+import {isActiveServerRun} from '../../runtime/contracts/server-status';
 
 import { visualFollowupContext } from "../services/visualFollowupContext";
 import { useProjectTasks } from './ProjectTasks';
@@ -608,7 +609,7 @@ export function ChatBox({
   const currentRemoteRun=liveServer.status?.runs.find(run=>run.id===remoteRunId);
   const receivedRun=remoteRunId?receivedRemote().find(run=>run.id===remoteRunId):undefined;
   const remoteStatusLabel=currentRemoteRun?.status??receivedRun?.status;
-  const remoteLabels:Record<string,string>={queued:'Waiting for a server worker',running:`Running on ${currentRemoteRun?.worker&&liveServer.status?.workers.find(w=>w.id===currentRemoteRun.worker)?.kind==='desktop'?'PC · server backup':'server'}${currentRemoteRun?.completedSteps?` · ${currentRemoteRun.completedSteps} checkpoints`:''}`,waiting_approval:'Waiting for approval in Server',succeeded:'Server response completed',failed:'Server execution failed · check Server',cancelled:'Server execution cancelled',needs_review:'Server execution needs review',partial:'Server job partially completed',expired:'Server job expired'};
+  const remoteLabels:Record<string,string>={queued:'Waiting for a server worker',running:`Running on ${currentRemoteRun?.worker&&liveServer.status?.workers.find(w=>w.id===currentRemoteRun.worker)?.kind==='desktop'?'PC · server backup':'server'}${currentRemoteRun?.agentName?` · ${currentRemoteRun.agentName}`:''}${currentRemoteRun?.agentToolCalls?` · ${currentRemoteRun.agentToolCalls} tools`:''}${currentRemoteRun?.completedSteps?` · ${currentRemoteRun.completedSteps} checkpoints`:''}`,waiting_approval:'Waiting for approval in Server',succeeded:'Server response completed',failed:'Server execution failed · check Server',cancelled:'Server execution cancelled',needs_review:'Server execution needs review',partial:'Server job partially completed',expired:'Server job expired'};
   const waitingForDelivery=Boolean(activeSubmission&&pendingEntries.some(item=>item.id===activeSubmission.id));
   const remoteActive=waitingForDelivery||['queued','running','waiting_approval','needs_review'].includes(remoteStatusLabel??'');
   let remoteDisplay='';
@@ -1039,7 +1040,7 @@ export function ChatBox({
             ) ?? [],
           selectedBuildSystems: resumeSnapshot ? resumeSnapshot.configurable.selectedBuildSystems : options?.selectedBuildSystems,
           selectedAgent:
-            resumeSnapshot
+            resumeSnapshot && !hasNewContinuation
               ? resumeSnapshot.configurable.selectedAgentNames ?? resumeSnapshot.configurable.selectedAgent
               : options?.selectedAgentNames?.length ? options.selectedAgentNames : options?.selectedAgent?.name ?? null,
           projectDescription: resumeSnapshot?.configurable.projectDescription ?? projectDescription,
@@ -1845,7 +1846,7 @@ export function ChatBox({
             localStorage.setItem(backupKey,String(Boolean(live)));
             setBackup(live?backupKey:'');
             setRemoteSelected(selected);
-          },onSend:sendRemoteText,onOpenStatus:onOpenServer,
+          },onSend:sendRemoteText,onOpenStatus:onOpenServer,onCancel:currentRemoteRun&&isActiveServerRun(currentRemoteRun.status)&&liveServer.connection==='connected'?()=>cancelServerRun(liveServer.profile!,currentRemoteRun.id):undefined,
         }:undefined}
         onStop={handleStopGeneration}
         isLoading={isLoading}

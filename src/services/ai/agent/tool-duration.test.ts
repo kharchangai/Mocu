@@ -24,10 +24,16 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('does not ask Decision about a fast tool', async () => {
-  await expect(superviseTool({ name: 'read_file', args: {} }, async () => 'done')).resolves.toBe('done');
-  await vi.advanceTimersByTimeAsync(600_000);
+it.each(['generate_video', 'mcp_call_tool', 'agent_builder'])('does not time out a slow %s tool', async (name) => {
+  decide.mockResolvedValue(pick('stop'));
+  let finish!: (value: string) => void;
+  const result = superviseTool({ name, args: {} }, () =>
+    new Promise<string>((resolve) => { finish = resolve; }));
+  const outcome = result.catch((error: unknown) => error);
+  await vi.advanceTimersByTimeAsync(601_000);
   expect(decide).not.toHaveBeenCalled();
+  finish('done');
+  await expect(outcome).resolves.toBe('done');
 });
 
 it('aborts a stalled tool and gives control back to the agent with the reason', async () => {
@@ -107,19 +113,20 @@ it('passes the timeout signal through the actual terminal tool and kills its chi
 
 it('never waits beyond ten minutes even when Decision approves more time', async () => {
   decide.mockResolvedValue(pick('wait_480'));
-  const result = superviseTool({ name: 'generate_video', args: {} }, never).catch((error: unknown) => error);
+  const result = superviseTool({ name: 'terminal_executor', args: {} }, never).catch((error: unknown) => error);
   await vi.advanceTimersByTimeAsync(600_000);
   expect(await result).toMatchObject({ name: 'ToolDurationError', detail: 'The tool reached the 10-minute execution limit.' });
 });
 
-it('preserves a GitHub wait in a delegated agent even when both duration checks recommend stopping', async () => {
+it('reviews the terminal inside a delegated agent without reviewing the agent itself', async () => {
   decide.mockResolvedValue(pick('stop'));
   let finish!: (value: string) => void;
   const task = superviseTool({ name: 'agent_builder', args: {} }, (signal) =>
     superviseTool({ name: 'terminal_executor', args: { command: 'gh run watch 1234' }, signal },
       () => new Promise<string>((resolve) => { finish = resolve; })));
   await vi.advanceTimersByTimeAsync(100_000);
-  expect(decide.mock.calls[0][0].state).toMatchObject({ childToolHasExpectedWait: true });
+  expect(decide).toHaveBeenCalledOnce();
+  expect(decide.mock.calls[0][0].state).toMatchObject({ tool: 'terminal_executor' });
   finish('completed');
   await expect(task).resolves.toBe('completed');
 });

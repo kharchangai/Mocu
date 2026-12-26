@@ -22,11 +22,19 @@ Open **Build** in the sidebar and create a named system. Each system saves its o
 
 In **Inputs & links**, give each connection a destination field name to build an input object. Use **From output field** to select a property such as `report.summary` from the upstream result. Select **Wait for this step only** to keep execution order without passing data. Repeated destination names collect values in connection order. Add fixed values for arguments known in advance. Unnamed connections retain the original value or array behavior when no fixed or named inputs are defined. Use **Discover tools** to find MCP tool names and configure server access in MCP settings.
 
+### Step execution location (experimental Personal Server)
+
+In the current development checkout, executable cards with a **Step execution location** selector can inherit the workflow policy, use **Any approved host**, or require **Server** or **Desktop**. When selecting a specific location, the optional **Specific device ID** further restricts the eligible device. A server Decision can also specify an exact server model. These settings do not make a local-only tool portable: the chosen host still needs the required tools and model access, and the workflow must be submitted using the server or backup execution path. See [Personal server](mocu-server.md) for setup and compatibility limits. The updated card layout has not yet been visually verified in the desktop app.
+
 ## Create and edit resources
 
-Open a resource category and choose **New** to open its creation tab. Describe the request to the specialized assistant or fill out the draft manually. Review the draft and select **Install and add to canvas** to save it. The draft assistant never runs extension code.
+In the Extension assistant, enable **Share the latest four run logs and test result** once per editor session to let the configured model retrieve those diagnostics without a popup. Expand **Preview diagnostics for the model** to inspect them. Turn sharing off to exclude them from subsequent requests.
 
-Select an installed agent, extension or skill card and choose **Edit in chat** to revise it. The editor loads the current installed definition. Review the proposed changes before saving. Build reloads installed resources at run time, so newly attached capabilities and saved changes apply on the next run.
+Open a resource category and choose **New** to open its creation tab. Describe the request to the specialized assistant or fill out the draft manually. Review the draft and select **Install and add to canvas** to save it.
+
+Select an installed agent, extension or skill card and choose **Edit in chat**. Agent and skill changes appear in the draft for review. When you ask to change an installed extension, file edits apply directly without a separate save or confirmation, and the editor reloads from disk. The assistant can edit the entry, supporting files and manifest metadata. The manifest editor preserves the extension ID, runtime, entry path and permissions.
+
+Build assistants can inspect, edit and verify in multiple steps within one request. They can read source in pages and update long drafts in chunks. When an assistant requests local source or logs, review the content before choosing whether to share it with the configured model. On desktop, choose a terminal folder, or use the installed extension's folder automatically. Review the command and then decide separately whether to share its output. The shell starts in the selected folder with your desktop permissions. Follow-up chats for installed resources and saved workflows use recent local conversation history.
 
 - **Agent** creates a saved agent. Write its purpose, input expectations, actions and output format in the system prompt. Select a model or leave the field blank for Mocu's default. Use **Settings → Capabilities** to choose installed resources. See [Agents](mocu-agents.md).
 - **Skill** creates a `SKILL.md`. Describe when to use it in the front matter and put the reusable procedure below. See [Skills](mocu-skills.md).
@@ -50,7 +58,7 @@ Open **Build with AI** from Build and describe the workflow and expected output.
 
 ## Diagnose a run
 
-Open a saved workflow and choose **Inspect latest run** in the Build assistant. It can read the graph recorded for that run and inspect each step’s resolved input, output, error, and agent tool results. Ask it to repair the workflow or resource once you know where the problem is. On the canvas, a card’s **Output** tab shows its latest recorded diagnostics. Build keeps the latest 20 run reports locally, subject to a storage budget. Long outputs are truncated.
+Open a saved workflow and choose **Inspect latest run** in the Build assistant. It can read the graph recorded for that run and inspect each step’s resolved input, output, error, and agent tool results. Ask it to repair the workflow or resource once you know where the problem is. On the canvas, a card’s **Output** tab shows its latest recorded diagnostics. Build keeps the latest 20 run reports locally, subject to a storage budget. Diagnostic strings longer than 8,000 characters (JavaScript string length) are clipped and marked `[Output truncated]`. The graph runner keeps the original result separately for ordinary data links; a clipped report is not evidence that the connected step received a clipped value. To troubleshoot large JSON, pass a known complete payload through the actual connection to a read-only receiving step and check whether it parses and includes the expected fields. Do not copy diagnostic text as the input or assume that a successful parse proves the extension wrote to its database.
 
 Drag empty canvas space with the left mouse button to pan. Scroll to zoom at the pointer. Click the zoom percentage to reset the view. Drag a card by its body to move it.
 

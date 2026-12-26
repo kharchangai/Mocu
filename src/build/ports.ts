@@ -1,4 +1,4 @@
-import { outputs } from './decision';
+import { initialDecision, outputs } from './decision';
 import type { Edge, Node, System } from './system';
 
 export type Socket = {
@@ -11,8 +11,12 @@ export function cardPorts(node: Node, system: System, fields: string[] = []) {
   const task = ['tool', 'mcp', 'agent', 'system', 'extension'].includes(node.kind);
   const control = node.kind === 'condition';
   const decision = node.kind === 'decision';
-  const choices = outputs(node.decision);
-  const base = decision ? 279 + (node.decision?.type === 'noul' ? 23 : choices.length * 31) : control ? 186 : task ? 125 : 94;
+  const choices = outputs(decision ? node.decision ?? initialDecision() : node.decision);
+  // Each execution setting occupies a 27px control and a 4px grid gap.
+  const placementHeight = node.placement ? 62 : 31;
+  const modelInputHeight = node.kind === 'tool' && node.ref === 'model' ? 31 : 0;
+  const base = decision ? 310 + placementHeight + (node.decision?.type === 'noul' ? 23 : choices.length * 31)
+    : control ? 186 : task ? 125 + placementHeight + modelInputHeight : 94;
   for (const output of [false, true]) {
     let y = base;
     function add(kind: Edge['kind'], label: string, branch?: Edge['branch'], edge?: Edge, field?: string) {

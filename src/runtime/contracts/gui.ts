@@ -36,6 +36,17 @@ export const browserInput = z.discriminatedUnion('action', [
 // These are the existing bundled Mocu Browser Bridge command IDs accepted directly by the managed worker.
 export const managedBrowserExtension='com.mocu.browser-bridge';
 export const managedBrowserCommands=['openTab','navigateTab','listTabs','readPage','listInteractiveElements','readElement','clickElement','fillElement','executeJavaScript','getStatus','startBridge','wait'] as const;
+export class GuiActionRejected extends Error {}
+export function guiToolMode(tool:Pick<PortableTool,'kind'|'ref'|'command'>,input:unknown):'read'|'action'|undefined{
+  const action=input&&typeof input==='object'&&'action' in input?input.action:undefined;
+  if(tool.kind==='extension'&&tool.ref===managedBrowserExtension){
+    return ['listTabs','readPage','listInteractiveElements','readElement','getStatus','startBridge','wait'].includes(tool.command)?'read':'action';
+  }
+  if(tool.kind!=='tool')return;
+  if(tool.ref==='desktop_vision_action'&&tool.command==='desktop_vision_action')return 'read';
+  if(tool.ref==='server_browser'&&tool.command==='control')return ['listTabs','readPage','listInteractiveElements','readElement','getStatus','startBridge','wait'].some(name=>name===action)?'read':'action';
+  if(tool.ref==='server_desktop'&&tool.command==='control')return ['inspect','windows','applications'].some(name=>name===action)?'read':'action';
+}
 export type DesktopInput=z.input<typeof desktopInput>;
 export type GuiActivity={id:string;action:string;source:'browser'|'agent'|'manual';state:'running'|'completed'|'failed';at:number};
 export type GuiStatus={worker:string;display:boolean;browser:boolean;browserAvailable?:boolean;browserState?:'sleeping'|'starting'|'ready';width:number;height:number;activity?:GuiActivity[];extensionId?:string};

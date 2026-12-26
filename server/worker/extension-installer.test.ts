@@ -1,7 +1,7 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync,rmSync,statSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Queue} from '../coordinator/queue';
@@ -10,6 +10,8 @@ import {extensionInstallCapability,extensionPackageSchema,portableExtensionPath}
 import {installExtension,installedExtensionTools} from './extension-installer';
 import {session} from './managed-extensions';
 import {toolCapability} from './model';
+import {providerToolsExtensionId} from '../../src/runtime/contracts/portable';
+import {serverDesktopTool,serverVisionTool} from '../../src/runtime/contracts/gui';
 
 const pkg=extensionPackageSchema.parse({
   id:'example.user-created',runtime:'node',entry:'start.mjs',commands:['calculate'],
@@ -30,6 +32,43 @@ const pkg=extensionPackageSchema.parse({
 });
 
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs();});
+
+it('runs the uploaded provider tool through the real Node extension process',async()=>{
+  const stop=new AbortController();
+  const config={summarize_text:JSON.stringify({model:'summary',endpoint:'https://provider.invalid/v1/chat/completions',key:'fixture'})};
+  const providerRuntime=readFileSync(new URL('../../src/runtime/desktop/provider-tool-runtime.mjs',import.meta.url),'utf8');
+  const code="globalThis.fetch=async(_url,init)=>Response.json({choices:[{message:{content:JSON.parse(init.body).messages[1].content}}]});\n"+providerRuntime;
+  const host=session({agents:false,code},config,[],undefined,stop.signal);
+  try{expect(await host.run('summarize_text',{text:'Source passed to provider'},AbortSignal.timeout(5000))).toBe('Source passed to provider');}
+  finally{stop.abort();await host.closed;}
+});
+
+it('uses an uploaded vision profile through the managed GUI host',async()=>{
+  const queue=new Queue(':memory:'),stop=new AbortController();
+  const profile={name:'vision',base:'https://provider.invalid',key:'fixture-key'};
+  const pkg=extensionPackageSchema.parse({id:providerToolsExtensionId,runtime:'node',entry:'vision.mjs',commands:[serverVisionTool.command],agentsAccess:false,config:{[serverVisionTool.command]:JSON.stringify(profile)},agents:[],files:[{path:'vision.mjs',content:Buffer.from('throw Error("The GUI host must handle this command")').toString('base64')}]});
+  let host:ReturnType<typeof installedExtensionTools>|undefined;
+  try{
+    const worker=queue.authenticate(queue.pair('vision-server','server').token)!;
+    const client=queue.authenticateClient(queue.redeemPairing(queue.createPairing({id:'vision-client',scope:'personal',role:'client',kind:'desktop',capabilities:[extensionInstallCapability],devices:[worker.id]}).code).token)!;
+    const data=Buffer.from(JSON.stringify(pkg)),hash=createHash('sha256').update(data).digest('hex');
+    queue.prepareBlob(client.scope,hash,data.length);queue.uploadBlobPart(client.scope,hash,0,data.toString('base64'));queue.commitBlob(client.scope,hash);
+    const {ref}=queue.deployExtension(client,hash);
+    const transport=vi.fn(async(url:RequestInfo|URL,init?:RequestInit)=>{
+      const path=new URL(String(url)).pathname,body=JSON.parse(String(init?.body??'{}'));
+      if(path.endsWith('/part'))return Response.json(queue.extensionPart(worker,body.ref,body.index));
+      if(path.endsWith('/status'))return Response.json(queue.extensionStatus(worker,body.ref,body.status,body.error));
+      return Response.json(queue.workerDeployments(worker));
+    });
+    const vision=vi.fn(async()=>({analysis:'Visible page',width:1280,height:800}));
+    host=installedExtensionTools(new Client('http://127.0.0.1:8787','worker',transport),{capabilities:[toolCapability('tool',serverDesktopTool.ref,serverDesktopTool.command)],invoke:vi.fn()},undefined,stop.signal,vision);
+    const capability=toolCapability('extension',ref,serverVisionTool.command);
+    await vi.waitFor(async()=>expect(await host!.refresh()).toContain(capability),{timeout:5000});
+    const input={userRequest:'Locate the search field'};
+    expect(await host.tools.invoke('extension',ref,serverVisionTool.command,input,stop.signal)).toMatchObject({analysis:'Visible page'});
+    expect(vision).toHaveBeenCalledWith(profile,input,stop.signal);
+  }finally{stop.abort();await host?.closed();queue.close();}
+},10000);
 
 it('installs a user-created multi-file extension, advertises its versioned command and executes it',async()=>{
   const queue=new Queue(':memory:');

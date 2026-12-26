@@ -1,3 +1,4 @@
+import { LiveShares } from '../server/coordinator/live-shares';
 import {packManagedBrowser,sendBrowserToken} from '../server/worker/chrome-extension-package';
 import {guiCapabilities} from '../server/worker/gui-tools';
 import {guiCall,serveGui} from '../server/worker/gui';
@@ -95,7 +96,9 @@ async function main() {
       const dir = resolve(process.env.MOCU_SERVER_DATA ?? '.mocu/server');
       mkdirSync(dir,{recursive:true,mode:0o700});
       const queue = new Queue(resolve(dir,'mocu.sqlite'));
-      const server = coordinator(queue,owner);
+      const shareRoot=resolve(process.env.MOCU_SHARE_ROOT??resolve(dir,'shares'));
+      if(!process.env.MOCU_SHARE_ROOT)mkdirSync(shareRoot,{recursive:true,mode:0o700});
+      const server = coordinator(queue,owner,undefined,new LiveShares(shareRoot,resolve(dir,'share-uploads')));
       server.listen(Number(process.env.MOCU_PORT ?? '8787'),'127.0.0.1',()=>console.log('Mocu coordinator listening on loopback'));
       stop.signal.addEventListener('abort',()=>server.close(()=>queue.close()),{once:true});
       return;

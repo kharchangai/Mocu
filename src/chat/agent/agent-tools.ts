@@ -36,10 +36,12 @@ export async function loadAgentTools(
   projectPath = '',
   config: RunnableConfig = {},
   sourceMessage?: BaseMessage,
+  allowAutomatic = true,
 ): Promise<AgentToolSet> {
   const requestedNames = uniqueStrings(selectedAgentNames);
 
   const automatic = requestedNames.length === 0;
+  if (automatic && !allowAutomatic) return emptyAgentToolSet();
   const catalog = automatic ? await listAvailableAgents().catch(error => {
     console.warn("Could not load optional specialists", error);
     return [];

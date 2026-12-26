@@ -37,6 +37,10 @@ This reference documents only capabilities verified in the Mocu SDK and host imp
 - Node and Python extensions can call `extension.summarize.text` to summarize source text with Mocu Settings’ separately configured Summarize model.
 - Node and Python extensions can call `extension.extract.entities` to extract typed entities with Mocu Settings’ separately configured Extract model.
 
+## Extensions created in Build
+
+The Extension assistant and Build assistant can create dependency-free Node handlers with the signature `(input, {config, context, hostRequest})`. Mocu generates the bidirectional JSON-RPC entry. Use `await hostRequest("mocu.decision.ask", {state, questions})` for structured decisions, or the corresponding host protocol method for other configured models. The callback returns the host result and rejects on host errors. Install the draft and run a test from Build to verify it with your configured models. For SDK-based extensions, use the SDK methods below.
+
 ## Host LLM
 
 Use the host LLM API to generate text with the user’s configured Mocu model. Extensions do not need to bundle a model for this API.

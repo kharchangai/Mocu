@@ -72,7 +72,14 @@ export async function prepareChat(profile:Connection,root:string,id:string,text:
       if(agent.tools.some(tool=>tool.ref==='server_info'))agent.instruction+=' You are executing through a personal server worker. Use available host tools to inspect the actual server and perform the requested work. Report observed results accurately.';
     }
   }
-  await checkServer(bundle,preparedWorkers,tools=>confirm('This worker cannot use '+tools.join(', ')+'. Continue this run without those tools?'));
+  if(!resources.live&&root){
+    const {sharesFor}=await import('./live-shares');
+    const normalized=root.replace(/\\/g,'/').replace(/\/$/,'').toLowerCase();
+    const shares=sharesFor(profile).filter(share=>{const path=share.localPath.replace(/\\/g,'/').toLowerCase();return !share.paused&&(path===normalized||path.startsWith(normalized+'/'));});
+    const agent=bundle.graph.nodes.find(node=>node.id==='assistant')?.portableAgent;
+    if(agent&&shares.length)agent.instruction+='\nLive project shares (use the server path with host tools): '+JSON.stringify(shares.map(share=>({local:share.localPath,server:share.serverRoot+(share.fileName?'/'+share.fileName:''),direction:share.direction})));
+  }
+  await checkServer(bundle,preparedWorkers);
   let snapshotId=mapping?.head?.snapshotId;
   if(paths.length||inferred.length){
     const selected=resources.live&&mapping?[...new Set([...Object.keys(mapping.hashes),...paths])]:paths;
@@ -81,4 +88,3 @@ export async function prepareChat(profile:Connection,root:string,id:string,text:
   if(pairedConnection()?.token!==profile.token)throw new Error('Server changed during preparation.');
   return {...bundle,snapshotId,project:mapping?.id};
 }
-

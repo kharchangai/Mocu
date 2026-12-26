@@ -8,12 +8,12 @@ const labels = { truthy: 'Is true / truthy', exists: 'Exists', equals: 'Equals',
   greater: 'Greater than', less: 'Less than' };
 
 function PlacementFields({node,change}:{node:Node;change:(patch:Partial<Node>)=>void}){
-  return <div className="build-inline-rule">
+  return <>
     <select aria-label="Step execution location" value={node.placement?.mode??''} onChange={event=>change({placement:event.target.value?{...node.placement,mode:event.target.value as NonNullable<Node['placement']>['mode']}:undefined})}>
       <option value="">Inherit execution policy</option><option value="auto">Any approved host</option><option value="server_only">Server</option><option value="desktop_only">Desktop</option>
     </select>
     {node.placement&&<input aria-label="Step device ID" placeholder="Specific device ID" value={node.placement.deviceId??''} onChange={event=>change({placement:{...node.placement,deviceId:event.target.value||undefined}})}/>}
-  </div>;
+  </>;
 }
 export function CardControls({ edges, node, catalog, change, busy }: {
   edges: Edge[]; node: Node; catalog: Catalog; change: (patch: Partial<Node>) => void; busy: boolean;

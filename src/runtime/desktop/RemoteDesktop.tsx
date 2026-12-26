@@ -31,11 +31,10 @@ export function RemoteDesktop({profile,live,busy}:{profile:Connection;live:boole
         if(document.visibilityState==='hidden')return;
         const state=await client.call<GuiStatus>('GET','/v1/client/gui/status');
         if(closed)return;setStatus(state);
-        if(!state.display)throw Error('The server display is starting.');
         const image=await client.call<GuiFrame>('GET','/v1/client/gui/frame');
         if(closed)return;setFrame(image);setError('');
       }catch(error){if(!closed){setError(String(error));setControl(false);}}
-      finally{if(!closed)timer=setTimeout(()=>void refresh(),controlling.current?450:850);}
+      finally{if(!closed)timer=setTimeout(()=>void refresh(),controlling.current?450:1000);}
     }
     void refresh();
     return()=>{closed=true;clearTimeout(timer);generation.current++;};
@@ -73,7 +72,7 @@ export function RemoteDesktop({profile,live,busy}:{profile:Connection;live:boole
       <div className="remote-desktop-toolbar"><span className="remote-desktop-state"><span className={'remote-desktop-dot'+(connected?' live':'')}/>{connected?'Live · '+(status?.activity?.some(item=>item.source==='browser'&&item.state==='running')?'Browser action running':status?.browser?'Chrome connected':status?.browserState==='sleeping'?'Chrome sleeping':status?.browserState==='starting'?'Starting Chrome':'Chrome reconnecting'):watch?(error?'Connection interrupted':'Connecting…'):'Viewer paused'}</span>
         <button className={control?'server-primary':'server-action'} disabled={!connected} aria-pressed={control} onClick={()=>setControl(!control)}><MousePointer2 size={14}/>{control?'Release control':'Take control'}</button></div>
       {busy&&watch&&<div className="remote-desktop-note">An agent is running. Manual control uses the same desktop session.</div>}
-      {error&&watch&&<div className="remote-desktop-note" role="alert">{error}. Graphical support requires a compatible Ubuntu or Debian VPS. For an older installation, update it from Connection management.</div>}
+      {error&&watch&&<div className="remote-desktop-note" role="alert">The viewer will retry automatically. {error}</div>}
       {interactionError&&<div className="remote-desktop-note" role="alert">{interactionError}</div>}
       <div className={`remote-desktop-screen${control?' controlling':''}`}>
         {watch&&frame?<img ref={screen} alt="Live VPS graphical desktop" draggable={false} src={'data:image/jpeg;base64,'+frame.jpeg} tabIndex={control?0:-1} onPointerDown={event=>{if(control&&event.button===0){press.current=coordinates(event);event.currentTarget.setPointerCapture(event.pointerId);screen.current?.focus();}}} onPointerUp={event=>{if(!control||event.button!==0||!press.current)return;const start=press.current;press.current=undefined;const end=coordinates(event);if(Math.hypot(start.x-end.x,start.y-end.y)>6)input({action:'drag',...start,toX:end.x,toY:end.y});else input({action:'click',...end});}} onPointerCancel={()=>{press.current=undefined;}} onContextMenu={event=>click(event,'right')} onAuxClick={event=>{if(event.button===1)click(event,'middle');}} onKeyDown={key} onPaste={event=>{if(control){event.preventDefault();const pasted=event.clipboardData.getData('text').slice(0,2000);if(pasted)input({action:'text',text:pasted});}}} onWheel={event=>{if(control&&event.deltaY)input({action:'scroll',...coordinates(event),direction:event.deltaY>0?'down':'up',steps:Math.min(5,Math.max(1,Math.round(Math.abs(event.deltaY)/100)))});}}/>:<div className="remote-desktop-placeholder"><Monitor size={40}/><strong>{watch?'Waiting for the desktop':'Your VPS desktop'}</strong><span>{watch?'The live image will appear when the display is available.':'Open the viewer to see activity in the browser.'}</span></div>}

@@ -5,7 +5,7 @@ import type {ChildProcess} from 'node:child_process';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {guiCall,serveGui} from './gui';
-import {desktopInput,browserInput,serverDesktopTool,type GuiStatus} from '../../src/runtime/contracts/gui';
+import {desktopInput,browserInput,GuiActionRejected,serverDesktopTool,type GuiStatus} from '../../src/runtime/contracts/gui';
 import {toolCapability} from './model';
 import {Queue} from '../coordinator/queue';
 import {coordinator} from '../coordinator/http';
@@ -17,7 +17,8 @@ describe('managed GUI bridge',()=>{
     const stop=new AbortController();const socket=pipe();const token=randomBytes(32).toString('hex');
     let ready!:(port:number)=>void;
     const port=new Promise<number>(resolve=>{ready=resolve;});
-    const running=serveGui(stop.signal,{socket,token,worker:'test-vps',port:0,ready,displayProbe:async()=>{}});
+    const captureFrame=vi.fn(async()=>({jpeg:'fixture',width:1280,height:800}));
+    const running=serveGui(stop.signal,{socket,token,worker:'test-vps',port:0,ready,displayProbe:async()=>{},captureFrame});
     try{
       const base='http://127.0.0.1:'+await port;
       expect((await fetch(base+'/poll')).status).toBe(403);
@@ -31,9 +32,14 @@ describe('managed GUI bridge',()=>{
       const action=guiCall('/browser',{action:'navigateTab',url:'https://example.com/'},undefined,socket);
       const message=await (await poll).json();
       expect(message.action).toEqual({action:'navigateTab',url:'https://example.com/'});
+      const frames=await Promise.all([guiCall('/viewer-frame',undefined,undefined,socket),guiCall('/viewer-frame',undefined,undefined,socket)]);
+      expect(frames).toEqual([{jpeg:'fixture',width:1280,height:800},{jpeg:'fixture',width:1280,height:800}]);
+      expect(captureFrame).toHaveBeenCalledTimes(1);
+      expect(await guiCall<GuiStatus>('/status',undefined,undefined,socket)).toMatchObject({activity:[{source:'browser',action:'navigateTab',state:'running'}]});
+      await expect(guiCall('/browser',{action:'navigateTab',url:'https://example.net/'},undefined,socket)).rejects.toBeInstanceOf(GuiActionRejected);
       await fetch(base+'/result',{method:'POST',headers,body:JSON.stringify({id:message.id,ok:true,result:{url:'https://example.com/'}})});
       expect(await action).toEqual({url:'https://example.com/'});
-      expect(await guiCall<GuiStatus>('/status',undefined,undefined,socket)).toMatchObject({activity:[{source:'browser',action:'navigateTab',state:'completed'}]});
+      expect((await guiCall<GuiStatus>('/status',undefined,undefined,socket)).activity).toEqual(expect.arrayContaining([expect.objectContaining({source:'browser',action:'navigateTab',state:'completed'})]));
       await expect(guiCall('/browser',{action:'navigateTab',url:'file:///etc/passwd'},undefined,socket)).rejects.toThrow();
     }finally{stop.abort();await running;}
   });
