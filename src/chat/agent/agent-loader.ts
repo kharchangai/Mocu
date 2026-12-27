@@ -1,3 +1,4 @@
+import { readWorkflowIds } from './workflow-access';
 import { isReasoningEffort } from "../../services/ai/reasoning";
 import {
   exists,
@@ -142,6 +143,7 @@ async function readAgentFile(
       mainInstruction: mainInstruction.trim(),
       agents: readStringArray(value, ['agents', 'Agents']),
       skills: readStringArray(value, ['skills', 'Skills']),
+      buildSystemIds: readWorkflowIds(value),
       tools: readStringArray(value, ['tools', 'Tools']),
       toolSelectionConfigured:
         typeof value.toolSelectionConfigured === 'boolean'

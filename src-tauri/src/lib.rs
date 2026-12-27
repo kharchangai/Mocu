@@ -19,6 +19,7 @@ mod extension_host;
 mod mcp_stdio;
 
 mod project_history;
+mod desktop_cli;
 
 // Install resources
 mod install_resources;
@@ -143,10 +144,15 @@ pub fn run() {
         .manage(ExtensionFileAccess::default())
         .manage(McpStdioHost::default())
         .manage(vps::VpsManager::default())
+        .manage(desktop_cli::DesktopCli::default())
         // Register all Tauri commands
         .invoke_handler(tauri::generate_handler![
             trigger_files::trigger_files,
             trigger_webhook::trigger_webhook,
+            desktop_cli::desktop_cli_ready,
+            desktop_cli::desktop_cli_example,
+            desktop_cli::desktop_cli_take,
+            desktop_cli::desktop_cli_finish,
             chatgpt_account::chatgpt_status,
             chatgpt_account::chatgpt_sign_in,
             chatgpt_account::chatgpt_sign_out,
@@ -191,6 +197,11 @@ pub fn run() {
         .setup(|app| {
             assert!(app.manage(chatgpt_account::ChatGptAccount::restore(app.handle())));
             install_resources::initialize(app.handle())?;
+            if let Err(error) = app.path().app_data_dir().map_err(std::io::Error::other)
+                .and_then(|directory| desktop_cli::start(app.handle(), directory))
+            {
+                eprintln!("Could not start Mocu Desktop CLI: {error}");
+            }
 
             // Build the tray menu items
             let open_chat_item =

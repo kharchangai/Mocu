@@ -1,11 +1,13 @@
 import { emitEvent } from '../triggers/events';
 import { checkBranch, decide, validateDecision } from './decision';
-import { diagnosticText, saveBuildRun, type BuildRun } from './run-history';
+import { diagnosticText, fullDiagnosticText, saveBuildRun, type BuildRun, type BuildRunStep } from './run-history';
+import { archiveBuildRun, prepareBuildRunArchive } from './run-archive';
 import type { AgentToolActivity } from '../chat/services/toolActivity';
 import type { AvailableAgent } from '../chat/agent/agent-loader';
 import type { AvailableSkill } from '../chat/components/skillTypes';
 import type { InstalledExtension } from '../extensions/types/extension';
 import { AGENT_TOOL_CATALOG } from '../chat/agent/agent-tool-catalog';
+import { withBuildContext } from '../extensions/services/build-context';
 import { executeExtensionCommand } from '../extensions/services/extension-service';
 import { raceWithAbort, throwIfAborted } from '../services/ai/agent/abort';
 import { callMcpTool, connectMcpServer, getMcpServerTools } from '../mcp/manager';
@@ -55,6 +57,8 @@ export async function executeSystem(
   system: System, catalog: Catalog, input: unknown, signal: AbortSignal,
   onNode: (id: string, state: 'running' | 'done' | 'error' | 'skipped', value?: unknown) => void,
   ancestors: string[] = [], triggerNode?:string, chain:string[]=[],
+  onFinished?: (run:BuildRun) => void,
+  options: { overrideInput?: boolean } = {},
 ): Promise<unknown> {
   if (ancestors.includes(system.id)) throw new Error(`Circular workflow call to “${system.name}”.`);
   if (ancestors.length >= 12) throw new Error('The workflow nesting limit was reached.');
@@ -62,7 +66,9 @@ export async function executeSystem(
   const trace: BuildRun = {
     id: crypto.randomUUID(), graph: system, startedAt: new Date().toISOString(), status: 'running', steps: {},
   };
-  saveBuildRun(trace);
+  await prepareBuildRunArchive().catch(error => console.warn('[Build] Could not prepare run archive',error));
+  throwIfAborted(signal);
+  saveRecent(trace);
   const scope = `build:${trace.id}:`;
   const listener = (event: Event) => {
     const activity = (event as CustomEvent<AgentToolActivity>).detail;
@@ -70,28 +76,44 @@ export async function executeSystem(
     const step = trace.steps[activity.chatId.slice(scope.length)];
     if (!step) return;
     const tools = step.tools ??= [];
-    const detail = { id: activity.id, name: activity.tool, status: activity.status, output: diagnosticText(activity.result) };
+    const detail = { id: activity.id, name: activity.tool, status: activity.status,
+      input:fullDiagnosticText(activity.args), output:fullDiagnosticText(activity.result) };
     const index = tools.findIndex(({ id }) => id === activity.id);
     if (index >= 0) tools[index] = detail;
-    else if (tools.length < 50) tools.push(detail);
+    else tools.push(detail);
   };
   if (typeof window !== 'undefined') window.addEventListener('mocu_tool_activity', listener);
   try {
     const output = await runGraph(system, input, signal, trace, onNode, {
       validate: () => validateExecution(system, catalog), invoke,
-      decide: (config, value) => decide(config, value, signal), save: saveBuildRun,
-    }, triggerNode);
+      decide: (config, value) => decide(config, value, signal), save: saveRecent, diagnostic:fullDiagnosticText,
+    }, triggerNode, options);
     trace.status = 'completed';
-    trace.output = diagnosticText(output);
+    trace.output = fullDiagnosticText(output);
     return output;
   } catch (error) {
     trace.status = signal.aborted ? 'cancelled' : 'failed';
-    trace.error = diagnosticText(error instanceof Error ? error.message : error);
+    trace.error = fullDiagnosticText(error instanceof Error ? error.message : error);
     throw error;
   } finally {
     if (typeof window !== 'undefined') window.removeEventListener('mocu_tool_activity', listener);
-    saveBuildRun(trace);
-    if(trace.status!=='cancelled') emitEvent(trace.status==='completed'?'system.completed':'system.failed',trace.output||trace.error||system.name,{id:trace.id,origin:system.id,path:system.projectPath,chain});
+    saveRecent(trace);
+    await archiveBuildRun(trace).catch(error => console.warn('[Build] Could not archive run',error));
+    onFinished?.(trace);
+    if(trace.status!=='cancelled') emitEvent(trace.status==='completed'?'system.completed':'system.failed',diagnosticText(trace.output||trace.error)||system.name,{id:trace.id,origin:system.id,path:system.projectPath,chain});
+  }
+
+  function saveRecent(run: BuildRun) {
+    const steps = Object.fromEntries(Object.entries(run.steps).map(([id, step]) => {
+      const preview: BuildRunStep = { ...step, tools:step.tools?.slice(0,50).map(item => ({
+        id:item.id, name:item.name, status:item.status, output:diagnosticText(item.output),
+      })) };
+      for (const field of ['input','output','error','returned','beforeCall','decision'] as const) {
+        preview[field] = diagnosticText(step[field]);
+      }
+      return [id,preview];
+    }));
+    saveBuildRun({ ...run, steps, output:diagnosticText(run.output), error:diagnosticText(run.error) },true);
   }
 
   async function invoke(node: Node, value: unknown): Promise<unknown> {
@@ -152,7 +174,7 @@ export async function executeSystem(
           },
           userMessage: routes.length ? instruction + '\nReturn only JSON with a "routes" array of zero or more matching route names and any requested data fields. Available routes: ' + JSON.stringify(routes) : instruction,
           projectPath: system.projectPath,
-          config: { signal, configurable: { mocuChatId: scope + node.id, buildWorkflow: true, triggerChain:chain, buildSystemId: system.id, selectedMcpServers, workflowStack, selectedBuildSystems: include('system', []) } },
+          config: { signal, configurable: { mocuChatId: scope + node.id, buildWorkflow: true, triggerChain:chain, buildSystemId: system.id, buildRunId: trace.id, buildNodeId: node.id, selectedMcpServers, workflowStack, selectedBuildSystems: include('system', []) } },
         });
       } else if (node.kind === 'system') {
         const { loadSystems, validateGraph } = await import('./storage');
@@ -164,9 +186,11 @@ export async function executeSystem(
       } else if (node.kind === 'extension') {
         const extension = catalog.extensions.find(({ manifest }) => manifest.id === node.ref);
         if (!extension?.manifest.commands?.some(({ id }) => id === node.command)) throw new Error('Choose an available extension command.');
-        let reply = await raceWithAbort(executeExtensionCommand<unknown>(extension, node.command!, value, {
-          signal, projectPath: system.projectPath,
-        }), signal);
+        let reply = await raceWithAbort(withBuildContext({
+          extensionId: extension.manifest.id, buildRunId: trace.id, buildNodeId: node.id,
+        }, mocuParent => executeExtensionCommand<unknown>(extension, node.command!, value, {
+          signal, mocuParent, projectPath: system.projectPath,
+        })), signal);
         if (reply && typeof reply === 'object' && 'jsonrpc' in reply && reply.jsonrpc === '2.0') {
           if ('error' in reply && reply.error) throw new Error(diagnosticText(reply.error));
           if ('result' in reply) reply = reply.result;

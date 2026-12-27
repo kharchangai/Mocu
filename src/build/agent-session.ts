@@ -10,17 +10,20 @@ export function conversation(entries: Entry[]): BaseMessage[] {
 }
 
 export async function runBuildSession({
-  name, instructions, input, tools, history, signal, onActivity,
+  name, instructions, input, tools, history, signal, onActivity, toolRoundLimit, pendingWork, reconcilePlan, onBuildStop,
 }: {
   name: string; instructions: string; input: string; tools: StructuredToolInterface[];
-  history: BaseMessage[]; signal: AbortSignal; onActivity: (label: string) => void;
+  history: BaseMessage[]; signal: AbortSignal; onActivity: (label: string) => void; toolRoundLimit?:number;
+  pendingWork?: () => string | undefined;
+  reconcilePlan?: () => string | undefined;
+  onBuildStop?: (reason: string) => string;
 }) {
   const { runAgent } = await import('../chat/agent/agent-runner');
   return runAgent({
     agent: { id:name, path:'', agentName:name, mainInstruction:instructions, description:'',
       agents:[], extensions:[], skills:[], tools:[], toolSelectionConfigured:true, llm:null },
     userMessage:input, projectPath:'',
-    session:{ tools, history, onActivity },
+    session:{ tools, history, onActivity, toolRoundLimit, pendingWork, reconcilePlan, onBuildStop },
     config:{ signal, configurable:{ selectedBuildSystems:[] } },
   });
 }

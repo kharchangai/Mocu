@@ -30,7 +30,7 @@ it('uses the uploaded original model name and sends the agent’s granted tool s
   vi.stubGlobal('fetch',fetch);
   const messages=[{role:'user',content:'Question'}];
   const tool={name:'lookup',kind:'extension',ref:'custom',command:'lookup',inputSchema:{type:'object'}};
-  expect(await invokeProviderTool('model_chat',{messages,tools:[tool]},{key:'fixture',endpoint:'https://provider.invalid/v1/chat/completions',model:'custom/model'})).toEqual({content:'A real model response',tool_calls:undefined});
-  expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toMatchObject({model:'custom/model',messages,tools:[{type:'function',function:{name:'lookup',parameters:{type:'object'}}}]});
+  expect(await invokeProviderTool('model_chat',{messages,tools:[tool],reasoningEffort:'none'},{key:'fixture',endpoint:'https://provider.invalid/v1/chat/completions',model:'custom/model'})).toEqual({content:'A real model response',tool_calls:undefined});
+  expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toMatchObject({model:'custom/model',messages,reasoning:{effort:'none'},tools:[{type:'function',function:{name:'lookup',parameters:{type:'object'}}}]});
 });
 

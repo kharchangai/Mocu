@@ -1,0 +1,20 @@
+{
+  "name": "mocu-local",
+  "interface": {
+    "displayName": "Mocu Local"
+  },
+  "plugins": [
+    {
+      "name": "mocu",
+      "source": {
+        "source": "local",
+        "path": "./plugins/mocu"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

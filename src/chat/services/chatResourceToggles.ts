@@ -47,6 +47,8 @@ export type ChatResourceSelection = {
   chatGptModel?: string | null;
   /** Optional reasoning level selected for this conversation. */
   reasoningEffort?: GatewayReasoningEffort | null;
+  serverModel?: string | null;
+  serverReasoningEffort?: GatewayReasoningEffort | null;
 };
 
 const EMPTY_SELECTION: ChatResourceSelection = {
@@ -93,6 +95,8 @@ function isSelection(value: unknown): value is ChatResourceSelection {
     (candidate.chatGptModel === undefined ||
       candidate.chatGptModel === null ||
       typeof candidate.chatGptModel === 'string') &&
+    (candidate.serverModel == null || typeof candidate.serverModel === 'string') &&
+    (candidate.serverReasoningEffort == null || isReasoningEffort(candidate.serverReasoningEffort)) &&
     (candidate.reasoningEffort === undefined ||
       candidate.reasoningEffort === null ||
       isReasoningEffort(candidate.reasoningEffort))
@@ -181,6 +185,8 @@ export function setChatResourceSelection(
     !selection.agents?.length &&
     !selection.model &&
     !selection.chatGptModel &&
+    !selection.serverModel &&
+    !selection.serverReasoningEffort &&
     !selection.reasoningEffort;
 
   if (isEmpty) {
@@ -196,6 +202,8 @@ export function setChatResourceSelection(
       model: selection.model?.trim() || null,
       ...(selection.chatGptModel ? { chatGptModel: selection.chatGptModel.trim() } : {}),
       reasoningEffort: selection.reasoningEffort ?? null,
+      serverModel: selection.serverModel?.trim() || null,
+      serverReasoningEffort: selection.serverReasoningEffort ?? null,
     });
   }
 

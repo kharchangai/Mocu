@@ -2,6 +2,7 @@ import { findAvailableAgent, listAvailableAgents } from "../../chat/agent/agent-
 import { runAgent } from "../../chat/agent/agent-runner";
 import { CHAT_ID_CONFIG_KEY } from "../../chat/services/toolActivity";
 import type { RunnableConfig } from "@langchain/core/runnables";
+import type { AgentRunLog } from "../../chat/agent/run-diagnostics";
 
 const MAX_AGENT_INPUT_LENGTH = 100_000;
 const AGENT_PERMISSION = "agents.invoke";
@@ -24,6 +25,7 @@ export async function runAgentForExtension(
   input: string,
   signal?: AbortSignal,
   chatId?: string,
+  diagnostics?: AgentRunLog,
 ): Promise<{ agentId: string; name: string; text: string }> {
   requireAgentPermission(permissions);
 
@@ -49,6 +51,7 @@ export async function runAgentForExtension(
     // Extensions cannot choose an arbitrary filesystem/project path.
     projectPath: "",
     config,
+    diagnostics,
   });
 
   return { agentId: agent.id, name: agent.agentName, text };

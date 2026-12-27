@@ -5,8 +5,10 @@ import { z } from 'zod';
 import { loadSystems, storeSystems, validateGraph, BUILD_SYSTEMS_CHANGED } from '../../../build/storage';
 import { createResource, loadCatalog } from '../../../build/resources';
 import { AGENT_TOOL_CATALOG } from '../../../chat/agent/agent-tool-catalog';
+import { dataCommands } from '../../../runtime/core/data-tools';
+import { portableAgentSchema } from '../../../runtime/contracts/portable';
 
-const node = z.object({
+export const buildNodeSchema = z.object({
   id: z.string().min(1).max(100),
   kind: z.enum(['input', 'agent', 'extension', 'skill', 'tool', 'mcp', 'system', 'condition', 'decision']),
   ref: z.string(),
@@ -23,6 +25,18 @@ const node = z.object({
   input: z.string().optional(),
   canvasCapabilities: z.boolean().optional(),
   inputFields: z.record(z.string(), z.string()).optional(),
+  placement: z.object({ mode: z.enum(['desktop_only','server_only','auto']).optional(),
+    deviceId: z.string().optional(), prefer: z.enum(['desktop','server']).optional() }).optional(),
+  portableAgent: portableAgentSchema.optional(),
+});
+
+export const buildEdgeSchema = z.object({
+  from: z.string(), to: z.string(), kind: z.enum(['flow', 'capability', 'call']),
+  branch: z.string().trim().min(1).optional(), route: z.string().trim().min(1).optional(),
+  field: z.string().trim().min(1).max(100).optional(),
+  outputPath: z.string().trim().min(1).max(160).optional(),
+  returnPath: z.string().trim().min(1).optional(), returnField: z.string().trim().min(1).optional(),
+  orderOnly: z.boolean().optional(),
 });
 
 export const buildSystemTool = tool(async (request, config) => {
@@ -61,16 +75,17 @@ export const buildSystemTool = tool(async (request, config) => {
   });
   const graph = request.system;
   if (!graph) throw new Error('Provide the full system definition.');
-  const found = request.id && systems.find((item) => item.id === request.id);
+  const found = request.id ? systems.find((item) => item.id === request.id) : undefined;
   if (request.id && !found) throw new Error('System ID was not found. Use list first.');
-  const saved = { ...graph, projectPath: '', id: request.id ?? crypto.randomUUID() };
+  const saved = { ...graph, projectPath: graph.projectPath ?? found?.projectPath ?? '', id: request.id ?? crypto.randomUUID() };
   validateGraph(saved);
   for (const entry of saved.nodes) {
     const valid = entry.kind === 'decision' || entry.kind === 'condition' || entry.kind === 'input'
       || (entry.kind === 'system' && entry.ref !== saved.id && systems.some(({ id }) => id === entry.ref))
       || (entry.kind === 'agent' && catalog.agents.some(({ agentName }) => agentName === entry.ref))
       || (entry.kind === 'skill' && catalog.skills.some(({ name }) => name === entry.ref))
-      || (entry.kind === 'tool' && AGENT_TOOL_CATALOG.some(({ name }) => name === entry.ref))
+      || (entry.kind === 'tool' && (entry.ref === 'model' || (entry.ref === 'data' && dataCommands.some(command => command === entry.command))
+        || AGENT_TOOL_CATALOG.some(({ name }) => name === entry.ref)))
       || (entry.kind === 'mcp' && Boolean(entry.command) && catalog.servers.some(({ config }) => config.enabled && config.id === entry.ref))
       || (entry.kind === 'extension' && catalog.extensions.some(({ manifest }) =>
         manifest.id === entry.ref && (!entry.command || manifest.commands?.some(({ id }) => id === entry.command))));
@@ -94,15 +109,8 @@ export const buildSystemTool = tool(async (request, config) => {
     system: z.object({
       name: z.string().trim().min(1).max(150),
       projectPath: z.string().optional(),
-      nodes: z.array(node).max(100),
-      edges: z.array(z.object({
-        from: z.string(), to: z.string(), kind: z.enum(['flow', 'capability', 'call']),
-        branch: z.string().trim().min(1).optional(), route: z.string().trim().min(1).optional(),
-        field: z.string().trim().min(1).max(100).optional(),
-        outputPath: z.string().trim().min(1).max(160).optional(),
-        returnPath: z.string().trim().min(1).optional(), returnField: z.string().trim().min(1).optional(),
-        orderOnly: z.boolean().optional(),
-      })).max(250),
+      nodes: z.array(buildNodeSchema),
+      edges: z.array(buildEdgeSchema),
     }).optional(),
   }),
 });

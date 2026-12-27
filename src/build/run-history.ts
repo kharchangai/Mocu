@@ -11,8 +11,12 @@ export function readBuildRuns(systemId?: string): BuildRun[] {
   } catch { return []; }
 }
 
-export function saveBuildRun(run: BuildRun) {
+export function saveBuildRun(run: BuildRun, previewOnly = false) {
   if (typeof localStorage === 'undefined') return;
+  if (!previewOnly && run.status !== 'running' && typeof indexedDB !== 'undefined') {
+    void import('./run-archive').then(({archiveBuildRun}) => archiveBuildRun(run))
+      .catch(error => console.warn('[Build] Could not archive run',error));
+  }
   try {
     const history = [run, ...readBuildRuns().filter(({ id }) => id !== run.id)].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 20);
     while (history.length > 1 && JSON.stringify(history).length > 2_000_000) history.pop();

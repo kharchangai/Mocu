@@ -28,10 +28,10 @@ import type { ModelHost } from '../../src/runtime/core/portable-execution-types'
 function createModel(name:string,base:string,key:string):ModelHost{
   const endpoint=new URL(base.replace(/\/+$/,'')+'/chat/completions');
   if(endpoint.protocol!=='https:'&&!(endpoint.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(endpoint.hostname)))throw new Error('Remote model endpoint must use HTTPS');
-  const chat:AgentModel=async(messages,tools,signal)=>{
+  const chat:AgentModel=async(messages,tools,signal,reasoningEffort)=>{
     const response=await fetch(endpoint,{
       method:'POST',redirect:'error',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
-      body:JSON.stringify({model:name,max_tokens:1024,messages,...(tools.length?{tools:tools.map(tool=>({type:'function',function:{name:tool.name,description:tool.description??tool.ref+'/'+tool.command,parameters:tool.inputSchema??{type:'object',additionalProperties:true}}}))}:{})}),
+      body:JSON.stringify({model:name,max_tokens:1024,messages,...(reasoningEffort?{reasoning:{effort:reasoningEffort}}:{}),...(tools.length?{tools:tools.map(tool=>({type:'function',function:{name:tool.name,description:tool.description??tool.ref+'/'+tool.command,parameters:tool.inputSchema??{type:'object',additionalProperties:true}}}))}:{})}),
       signal:AbortSignal.any([signal,AbortSignal.timeout(30_000)]),
     });
     if(!response.ok)throw new Error('Model request failed ('+response.status+')');

@@ -14,6 +14,7 @@ export interface AgentDefinition {
   agents: string[];
   skills: string[];
   tools: string[];
+  buildSystemIds?: string[];
   /** True when tool names were deliberately resolved during agent creation. */
   toolSelectionConfigured?: boolean;
   extensions: string[];

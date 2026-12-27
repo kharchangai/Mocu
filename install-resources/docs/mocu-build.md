@@ -54,11 +54,49 @@ In normal chat or project chat, use `build_system` with `list` to find a system.
 
 ## Build with AI
 
-Open **Build with AI** from Build and describe the workflow and expected output. The assistant looks up installed resources and can install a new agent, skill, or extension when the workflow needs one. Select **Open saved workflow** to inspect the graph and use **Run** on the canvas. Send a follow-up to revise the same system or ask a question. You can also explicitly ask the assistant to run the saved workflow.
+Open **Build with AI** from Build and describe the workflow and expected output. The assistant searches the library as needed, inspects command inputs, and can install a new agent, skill, or extension when the workflow needs one. Ask it to change a single card or connection, edit an input template, or expand the graph in stages. It can also inspect and edit installed resource definitions; those edits affect other workflows that share the resource. Select **Open saved workflow** to review the graph. Ask the assistant to validate it, or explicitly ask it to run with a specific input.
+
+For a complex design, include the desired stages, decisions, output and a sample input if available. The assistant can track milestones, build and validate the main workflow and any subworkflows, and open the main workflow on the canvas. Ask it to run in your message or select **Run when ready** before sending. **View run** opens that execution and its output in Build.
+
+Use **Architecture → Export workflow Markdown** on a saved workflow to hand off its graphs, wiring, templates, prompts, resource interfaces and local automation details. **Export with latest run** also includes saved examples of step and tool inputs and outputs. Review the file for private material before sharing. For a new design, give another agent **Architecture → Download design template** and the desired outcome. The template includes the graph contract, instructions for agents and extension code, and every file for a working ZIP example. You can download it even when no workflow exists.
+
+In **Build with AI**, use **Attach design (.md, .zip)** and ask the assistant to build a new workflow, compare the design with the selected workflow, or apply specific revisions. Attach the file from **All systems** when starting a new workflow. A ZIP can include a Markdown brief alongside UTF-8 source files, JSON inputs and test fixtures. Use a root `README.md` when the ZIP includes several Markdown files. The assistant can list and read each entry. Attaching a ZIP does not write its entries to disk, so a workflow that reads files by path needs those files in an accessible folder and a matching input path.
+
+A ZIP without a root `mocu-build.json` is a design bundle. Ask the assistant to build from the brief and supporting files. ZIPs with a package manifest can install ready parts before the assistant finishes a design. A review request only reads the bundle.
+
+### Package workflows as ZIP
+
+Put `mocu-build.json` at the root of the ZIP and use paths relative to that root:
+
+```json
+{
+  "format": "mocu-build/2",
+  "design": "Finish.md",
+  "resources": [
+    { "key": "ingest", "kind": "extension", "folder": "extensions/ingest" },
+    { "key": "reviewer", "kind": "agent-definition", "source": "agents/reviewer.json" },
+    { "key": "guide", "kind": "skill", "name": "Review guide", "description": "Review the result", "source": "skills/review.md" }
+  ],
+  "systems": [
+    { "key": "main", "graph": "systems/main.json", "draft": true },
+    { "key": "prepare", "graph": "systems/prepare.json" }
+  ],
+  "main": "main",
+  "runInput": "examples/input.json"
+}
+```
+
+- **Ready package:** Omit `design` and `draft` if there is nothing left to author. Markdown is optional. Ask Build to install the package.
+- **Hybrid package:** Point `design` to a Markdown file describing what remains; mark incomplete graphs with `"draft": true`. Ask Build to install the ready parts and finish the design. A package can supply only ready resources and leave the graphs to the design; omit `systems`, `main` and `runInput` in that case.
+- **Graphs:** Each graph JSON contains `name`, `nodes` and `edges` in the design template's format. Use a ref like `@prepare` on a system card or `@ingest` on an extension card; set its `command` to the exact manifest command ID. An exported graph's optional `id` can also identify it inside the package; Build assigns new saved IDs and remaps internal links. Local project paths from exported graphs are not imported. To bind the new graphs locally, select a workspace in the assistant.
+- **Resources:** An extension folder contains its [native manifest and entry code](mocu-extension-development.md) plus any supporting text files. A Node extension with `package.json` uses the normal dependency installer after approval. An `agent-definition` points to a saved agent JSON; use explicit tool and capability lists, with `@key` for bundled entries in `agents`, `extensions`, `skills` and `buildSystemIds`. For a Markdown agent prompt use `"kind": "agent"` with `name`, `description` and `source`; you can set those same capability lists on the manifest entry. A skill's `source` contains its procedure without frontmatter.
+- **Execution:** Build previews the package and asks for confirmation before installation. New workflows and resources do not overwrite existing ones. Installing does not run anything. Ask to run after completing any draft, or enable **Run when ready**. `runInput` passes the contents of that file to the main workflow; it does not install the file or resolve relative paths inside it. A workflow that reads local files needs an accessible folder and usable paths.
+
+ZIP entries must be UTF-8 text. Attachments are limited to 48,000,000 bytes, up to 128 ZIP entries, 12,000,000 uncompressed bytes per entry, and 48,000,000 bytes total uncompressed. The reader accepts ordinary stored or deflate ZIP32 entries with supported text file extensions; encrypted archives, links, duplicate names and unsafe paths are rejected. Keep secrets, binary assets and machine-specific settings out of the bundle. Existing `mocu-build/1` packages with a single graph are still supported.
 
 ## Diagnose a run
 
-Open a saved workflow and choose **Inspect latest run** in the Build assistant. It can read the graph recorded for that run and inspect each step’s resolved input, output, error, and agent tool results. Ask it to repair the workflow or resource once you know where the problem is. On the canvas, a card’s **Output** tab shows its latest recorded diagnostics. Build keeps the latest 20 run reports locally, subject to a storage budget. Diagnostic strings longer than 8,000 characters (JavaScript string length) are clipped and marked `[Output truncated]`. The graph runner keeps the original result separately for ordinary data links; a clipped report is not evidence that the connected step received a clipped value. To troubleshoot large JSON, pass a known complete payload through the actual connection to a read-only receiving step and check whether it parses and includes the expected fields. Do not copy diagnostic text as the input or assume that a successful parse proves the extension wrote to its database.
+Open a saved workflow and choose **Inspect latest run** in the Build assistant. It can compare the recorded graph with the current canvas and page through resolved step input, output, errors, and recorded agent tool calls. You can ask for older archived runs or runs involving a specific resource. Desktop runs now store detailed records in a local IndexedDB archive, including recorded tool inputs and outputs. The canvas **Output** tab still uses the recent preview cache (up to 20 runs, subject to its storage budget; strings longer than 8,000 UTF-16 code units are clipped). Earlier cached reports are migrated as recorded, so the archive cannot recover text already clipped by an older report, tool or server trace. When inspecting a long archived field with `inspect_build_run`, follow `nextOffset` until it is null; each returned page is limited to 8,000 code units. The graph runner passes the original result through ordinary data links; a clipped preview does not show what a connected step received. To troubleshoot large JSON, pass a known complete payload through the actual connection to a read-only receiving step and check whether it parses and includes the expected fields.
 
 Drag empty canvas space with the left mouse button to pan. Scroll to zoom at the pointer. Click the zoom percentage to reset the view. Drag a card by its body to move it.
 
@@ -90,6 +128,6 @@ For `build_system`, use a node with `kind: "condition"`, `ref: "rule"`, and `rul
 
 ## Reuse a saved workflow
 
-Choose a saved workflow from the **Systems** category and drop it onto the canvas. A data connection runs that system as a step and passes its result downstream. A capability connection makes the linked system available to the receiving agent through `use_build_system`. Nested runs use the latest saved graph and appear in that system’s run history. Mocu rejects recursive calls.
+Choose a saved workflow from the **Systems** category and drop it onto the canvas. A data connection runs that system as a step and passes its result downstream. A capability connection selects the linked system for the receiving agent's `use_build_system` tool. If the saved agent also has an explicit `buildSystemIds` list, the local runner permits only IDs in both lists; an empty list grants none. See [saved agent workflow access](mocu-agents.md#using-and-delegating-to-agents-in-chat). Nested runs use the latest saved graph and appear in that system’s run history. Mocu rejects recursive calls.
 
 Pan to move across the workspace in any direction. Cards can be placed beyond the initial canvas, including above and to the left of the starting area.

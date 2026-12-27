@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { DESKTOP_RESOURCES_CHANGED } from "../../automation/desktop-events";
 import { Check, FolderPlus, LoaderCircle, PackagePlus, RefreshCw } from "lucide-react";
 import { isNewerExtensionVersion } from "../services/extension-version";
 import { IntegrationEmpty, IntegrationSearch } from "../../components/IntegrationControls";
@@ -22,6 +23,11 @@ export function ExtensionsPage() {
     updateBundled,
     uninstall,
   } = useExtensions();
+  useEffect(() => {
+    const reload = () => { void refresh(); };
+    window.addEventListener(DESKTOP_RESOURCES_CHANGED, reload);
+    return () => window.removeEventListener(DESKTOP_RESOURCES_CHANGED, reload);
+  }, [refresh]);
 
   const [query, setQuery] = useState("");
   const [view, setView] = useState<ExtensionsView>("browse");

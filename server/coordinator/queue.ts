@@ -565,7 +565,7 @@ export class Queue {
     const counts=Object.fromEntries(this.all('SELECT status,COUNT(*) AS count FROM runs JOIN scope_runs ON scope_runs.run_id=runs.id WHERE scope=? GROUP BY status',client.scope).map(row=>[String(row.status),Number(row.count)]));
     const extensions=this.all('SELECT ref,name,worker,status,error FROM extension_deployments WHERE scope=? ORDER BY rowid DESC LIMIT 100',client.scope)
       .filter(row=>client.devices.includes(String(row.worker))).map(row=>({ref:String(row.ref),name:String(row.name||row.ref),worker:String(row.worker),status:row.status as ExtensionDeployment['status'],...(row.error?{error:String(row.error)}:{})}));
-    return {version:1,liveRuns:true,extensions,serverTime:now,heartbeatTimeoutMs:presenceMs,workers,runs,counts,
+    return {version:1,liveRuns:true,chatReasoning:true,extensions,serverTime:now,heartbeatTimeoutMs:presenceMs,workers,runs,counts,
       approvals:this.pendingApprovalRows(client).map(row=>({id:String(row.id),runId:String(row.run_id),nodeId:String(row.node_id),created:Number(row.created)})),
       scheduled:Number(this.one('SELECT COUNT(*) AS count FROM schedules JOIN scoped_schedules ON schedules.id=scoped_schedules.id WHERE scope=? AND next IS NOT NULL',client.scope)?.count??0),recoveryHold:this.recoveryHold()};
   }

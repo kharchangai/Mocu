@@ -53,19 +53,13 @@ export async function disconnectDesktop(){
 export const enqueueRemote = enqueueOutbox;
 export const pendingRemote = pendingOutbox;
 export function receivedRemote(){return read<ScopedRun[]>(resultKey,[]);}
-export function submittedRemoteRun(submissionId:string){
-  return Object.entries(read<Record<string,RemoteRoute>>(routesKey,{})).find(([,route])=>route.submissionId===submissionId)?.[0];
-}
 export function remoteRunChat(runId:string,profile:Connection){
   const route=read<Record<string,RemoteRoute>>(routesKey,{})[runId];
   return route?.connectionId===profile.id&&route.url===profile.url?route.chatId:undefined;
 }
-export function latestRemoteChatSubmission(chatId:string,profile:Connection){
-  const pendingEntries=pendingRemote().filter(item=>item.connectionId===profile.id&&item.url===profile.url&&item.target?.chatId===chatId);
-  const pending=pendingEntries[pendingEntries.length-1];
-  if(pending)return {id:pending.id,chatId};
-  const submitted=Object.values(read<Record<string,RemoteRoute>>(routesKey,{})).reverse().find(route=>route.chatId===chatId&&route.connectionId===profile.id&&route.url===profile.url&&route.submissionId);
-  return submitted?.submissionId?{id:submitted.submissionId,chatId}:undefined;
+export function remoteChatRoutes(chatId: string, profile: Connection) {
+  return Object.entries(read<Record<string, RemoteRoute>>(routesKey, {}))
+    .filter(([, route]) => route.chatId === chatId && route.connectionId === profile.id && route.url === profile.url);
 }
 let active: Promise<void> | undefined;
 let lastError='';

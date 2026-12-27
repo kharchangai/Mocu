@@ -10,7 +10,7 @@ export type BuildRunStep = {
   input?: string;
   output?: string;
   error?: string;
-  tools?: { id: string; name: string; status: string; output?: string }[];
+  tools?: { id: string; name: string; status: string; input?: string; output?: string }[];
 };
 
 export type BuildRun = {
@@ -24,10 +24,15 @@ export type BuildRun = {
 };
 
 export function diagnosticText(value: unknown): string | undefined {
+  const text = fullDiagnosticText(value);
+  return text && text.length > 8000 ? text.slice(0, 8000) + '\n[Output truncated]' : text;
+}
+
+export function fullDiagnosticText(value: unknown): string | undefined {
   if (value === undefined) return undefined;
   let text: string;
   try { text = typeof value === 'string' ? value : JSON.stringify(value) ?? String(value); }
   catch { text = String(value); }
-  return text.length > 8000 ? text.slice(0, 8000) + '\n[Output truncated]' : text;
+  return text;
 }
 

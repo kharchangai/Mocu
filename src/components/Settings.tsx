@@ -1,5 +1,6 @@
 import { ChatGptSettings } from "./ChatGptSettings";
 import React, { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -18,6 +19,7 @@ import { DOCS_RETRIEVAL_DEFAULTS } from "../chat/docs/docs-retrieval-config";
 import { fetchGatewayModels, type GatewayModel } from "../services/ai/model-catalog";
 
 import "./Settings.css";
+import { DESKTOP_SETTINGS_CHANGED } from "../automation/desktop-events";
 
 type SettingsProps = {
   onClose?: () => void;
@@ -33,6 +35,15 @@ export const Settings: React.FC<SettingsProps> = ({
   onSaved,
   onOpenServer,
 }) => {
+  const [cliCommand, setCliCommand] = useState("");
+  const [cliStatus, setCliStatus] = useState("");
+  useEffect(() => {
+    let active = true;
+    void invoke<string>("desktop_cli_example").then((command) => {
+      if (active) setCliCommand(command);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
   // Shared LLM gateway settings
   const settingsScroll = useRef<HTMLDivElement>(null);
   const [apiKey, setApiKey] = useState("");
@@ -200,10 +211,13 @@ export const Settings: React.FC<SettingsProps> = ({
       }
     };
 
-    void loadSettings();
+    const refresh = () => { void loadSettings(); };
+    refresh();
+    window.addEventListener(DESKTOP_SETTINGS_CHANGED, refresh);
 
     return () => {
       isMounted = false;
+      window.removeEventListener(DESKTOP_SETTINGS_CHANGED, refresh);
     };
   }, []);
 
@@ -445,6 +459,7 @@ export const Settings: React.FC<SettingsProps> = ({
           { id: "media", label: "Media" },
           { id: "research", label: "Research" },
           { id: "server", label: "Personal Server" },
+          { id: "cli", label: "CLI" },
           { id: "updates", label: "Updates" },
         ].map(({ id, label }) => (
           <button key={id} type="button" onClick={() => {
@@ -916,6 +931,23 @@ export const Settings: React.FC<SettingsProps> = ({
           <h5 className="settings-section-label" data-settings-section="server" tabIndex={-1}>Personal Server</h5>
           <div className="settings-card"><h4 className="settings-card-title">Server &amp; workers</h4><p className="settings-card-description">Manage your VPS connection, live worker status and execution activity in the Server tab.</p>
             {onOpenServer&&<button type="button" className="settings-button-secondary" onClick={onOpenServer}>Open Server</button>}
+          </div>
+        </section>
+        <section className="settings-section">
+          <h5 className="settings-section-label" data-settings-section="cli" tabIndex={-1}>Command Line</h5>
+          <div className="settings-card">
+            <p className="settings-card-description">Use the CLI from a terminal on this computer while Mocu is running.</p>
+            {cliCommand && <div className="settings-field">
+              <label className="settings-label" htmlFor="desktop-cli-example">List available commands</label>
+              <input id="desktop-cli-example" className="settings-input" value={cliCommand} readOnly onFocus={(event) => event.currentTarget.select()} />
+              <button type="button" className="settings-button-secondary" onClick={() => {
+                void navigator.clipboard.writeText(cliCommand).then(
+                  () => setCliStatus("Command copied."),
+                  () => setCliStatus("Select the command above to copy it."),
+                );
+              }}>Copy command</button>
+              {cliStatus && <p role="status">{cliStatus}</p>}
+            </div>}
           </div>
         </section>
         <section className="settings-section">

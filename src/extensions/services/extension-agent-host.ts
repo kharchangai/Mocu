@@ -2,6 +2,8 @@ import { dispatchAgentActivity } from "../../services/ai/agent/helpers";
 
 import { isAbortError } from "../../services/ai/agent/abort";
 import { dispatchAgentToolActivity } from "../../chat/services/toolActivity";
+import { buildParent } from "./build-context";
+import { startAgentRunLog } from "../../chat/agent/run-diagnostics";
 import { respondExtension } from "./extension-client";
 import { scanInstalledExtensions } from "./extension-scanner";
 import {
@@ -66,6 +68,7 @@ export async function handleAgentRun(
 
   const input = typeof params.input === "string" ? params.input : "";
   const agentId = typeof params.agentId === "string" ? params.agentId : "";
+  const diagnostics = startAgentRunLog({ ...buildParent(extensionId, params.mocuParent), agentId: agentId.trim(), extensionId, requestId: String(requestId) });
   const activityId = `extension-agent:${extensionId}:${requestId}`;
   // Extension-initiated runs get their own scope instead of inheriting an unrelated chat.
   const chatId = activityId;
@@ -89,7 +92,7 @@ export async function handleAgentRun(
       throw new Error("mocu.agents.run requires non-empty string agentId and input parameters.");
     }
     const permissions = await getExtensionPermissions(extensionId);
-    const result = await runAgentForExtension(permissions, agentId, input, controller.signal, chatId);
+    const result = await runAgentForExtension(permissions, agentId, input, controller.signal, chatId, diagnostics);
     dispatchAgentToolActivity({
       id: activityId,
       tool: activityTool,
@@ -98,7 +101,7 @@ export async function handleAgentRun(
       status: "done",
       chatId,
     });
-    await respondExtension(extensionId, requestId, result, null);
+    await sendReply('success', () => respondExtension(extensionId, requestId, result, null));
   } catch (error) {
     const cancelled = isAbortError(error) || controller.signal.aborted;
     const message = cancelled
@@ -112,9 +115,21 @@ export async function handleAgentRun(
       status: cancelled ? "cancelled" : "error",
       chatId,
     });
-    await respondWithFailure(extensionId, requestId, error);
+    diagnostics.record('agent', cancelled ? 'cancelled' : 'failed', { error });
+    await sendReply('error', () => respondWithFailure(extensionId, requestId, error));
   } finally {
     agentRuns.delete(runKey);
     dispatchAgentActivity(null);
+  }
+
+  async function sendReply(name: 'success' | 'error', send: () => Promise<void>) {
+    diagnostics.record('host-reply', 'running', { name });
+    try {
+      await send();
+      diagnostics.record('host-reply', 'completed', { name });
+    } catch (error) {
+      diagnostics.record('host-reply', 'failed', { name, error });
+      throw error;
+    }
   }
 }

@@ -16,6 +16,7 @@ export async function invokeProviderTool(command, input, profile, signal) {
     case 'model_chat': {
       if (!Array.isArray(input.messages) || !Array.isArray(input.tools)) throw new Error('Invalid model request.');
       payload = {model:profile.model,max_tokens:1024,messages:input.messages};
+      if(input.reasoningEffort)payload.reasoning={effort:input.reasoningEffort};
       if(input.tools.length)payload.tools=input.tools.map(tool=>({type:'function',function:{name:tool.name,description:tool.description??tool.ref+'/'+tool.command,parameters:tool.inputSchema??{type:'object',additionalProperties:true}}}));
       break;
     }

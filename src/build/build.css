@@ -155,6 +155,17 @@
 .build-assistant-message { padding: 10px 13px; border-radius: 15px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; background: #f4f7f5; align-self: flex-start; }
 .build-assistant-message.is-user { background: #e5f1ec; align-self: flex-end; max-width: 85%; }
 .build-assistant-status { color: #226556; padding: 4px; }
+.build-assistant-plan { max-height: 28%; overflow: auto; padding: 8px 12px; border: 1px solid #d5e5df; border-radius: 12px; font-size: 13px; }
+.build-assistant-plan summary { cursor: pointer; }
+.build-assistant-plan ol { margin: 8px 0 0; padding-inline-start: 22px; }
+.build-assistant-plan li small { display: block; }
+.build-assistant-run-option { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.build-assistant-attachment { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 13px; overflow-wrap: anywhere; }
+.build-assistant-attachment input[type=file] { width: 100%; max-width: 100%; }
+.build-authoring-actions { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.build-architecture-menu { position: relative; }
+.build-architecture-menu summary { display: flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; font-size: 13px; }
+.build-architecture-menu > div { display: grid; gap: 5px; position: absolute; inset-inline-end: 0; z-index: 25; min-width: max-content; padding: 8px; border: 1px solid #d5e5df; border-radius: 10px; background: var(--mocu-surface, white); }
 .build-assistant-error { color: #a63d30; font-size: 13px; overflow-wrap: anywhere; }
 .build-assistant-composer { display: flex; align-items: end; gap: 8px; border: 1px solid #d5e5df; border-radius: 15px; padding: 8px; }
 .build-assistant-composer textarea { flex: 1; min-width: 0; border: none; box-shadow: none; resize: none; padding: 6px; font-size: 13px; }

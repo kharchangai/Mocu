@@ -108,8 +108,20 @@
 .chat-box .composer-popover :is(p,kbd) { color: var(--subtle); font-size: 11px; }
 .chat-box .composer-popover p { margin: 5px 0 0; padding: 7px 9px 4px; border-top: 1px solid var(--line); }
 .chat-box .composer-popover kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
-.chat-box .execution-dot { width: 5px; height: 5px; flex: none; background: #a5aea9; border-radius: 50%; }
-.chat-box .execution-dot--online { background: #318655; }
+.chat-box .composer-destination-button[data-remote="true"] { padding-inline: 8px; color: var(--accent); background: var(--tint); font-weight: 650; }
+.chat-box .composer-connection-dot {
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #a36a2e;
+}
+.chat-box .composer-connection-dot[data-connection="connected"] { background: #318655; }
+.chat-box .composer-connection-dot[data-connection="connecting"] { background: #657781; }
+.chat-box .composer-destination-details { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.chat-box .composer-destination-details button { color: var(--accent); }
+.chat-box .composer-destination-details .composer-connection-dot { margin-inline: 5px; }
 .chat-box .send-button:not(.send-button--stop) { border-radius: 50%; width: 34px; height: 34px; }
 .chat-box .send-button:not(:disabled,.send-button--stop) { color: white; background: #204f40; }
 .chat-box .send-button:not(:disabled,.send-button--stop):hover { background: #28775e; }
@@ -217,6 +229,3 @@
   .chat-box .chat-composer-footer:has(.voice-recorder-inline) { flex-wrap: wrap; }
   .chat-box .voice-recorder-inline { order: 1; flex-basis: 100%; }
 }
-
-.composer-server-status{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 6px 0;color:#586e60;font-size:11px;line-height:1.4}.composer-server-status button{border:0;background:transparent;color:#24674d;cursor:pointer;font:inherit;font-weight:600;white-space:nowrap;padding:2px}.composer-server-status button:hover{text-decoration:underline}
-.composer-server-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.composer-server-status .composer-server-cancel{color:#a34640}.composer-server-status button:disabled{opacity:.55;cursor:default}

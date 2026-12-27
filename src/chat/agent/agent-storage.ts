@@ -1,3 +1,4 @@
+import { readWorkflowIds } from './workflow-access';
 import { isReasoningEffort } from "../../services/ai/reasoning";
 import JSZip from 'jszip';
 import {
@@ -57,7 +58,8 @@ function parseAgentDefinition(text: string): AgentDefinition {
     mainInstruction,
     agents: readStringArray(record, 'agents'),
     skills: readStringArray(record, 'skills'),
-    tools: readStringArray(record, 'tools'),
+    buildSystemIds: readWorkflowIds(record),
+      tools: readStringArray(record, 'tools'),
     toolSelectionConfigured: typeof record.toolSelectionConfigured === 'boolean' ? record.toolSelectionConfigured : undefined,
     extensions: readStringArray(record, 'extensions'),
     reasoningEffort: isReasoningEffort(record.reasoningEffort) ? record.reasoningEffort : null,

@@ -10,6 +10,7 @@ import {
 } from '../../notes';
 
 import type { StoredNote } from '../../notes';
+import { DESKTOP_NOTES_CHANGED } from '../../../automation/desktop-events';
 
 import './notes.css';
 
@@ -87,6 +88,12 @@ export function NotesPage() {
       await refreshNotes();
       setStatus({ kind: 'idle' });
     })();
+  }, [refreshNotes]);
+
+  useEffect(() => {
+    const refresh = () => { void refreshNotes(); };
+    window.addEventListener(DESKTOP_NOTES_CHANGED, refresh);
+    return () => window.removeEventListener(DESKTOP_NOTES_CHANGED, refresh);
   }, [refreshNotes]);
 
   const visibleNotes = useMemo(

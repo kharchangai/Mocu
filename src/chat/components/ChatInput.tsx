@@ -1,5 +1,7 @@
 import { confirm } from '@tauri-apps/plugin-dialog';
-import { serverIntent, longTask, type ChatResources } from '../../runtime/desktop/dispatch';
+import type { LiveServerState } from '../../runtime/desktop/server-status';
+import { serverIntent, longTask, serverModelCapability, type ChatResources } from '../../runtime/desktop/dispatch';
+import { readSettings } from '../../store';
 import { chatSystems, systemSelection, type ChatSystem } from './chatSystems';
 import { BUILD_SYSTEMS_CHANGED } from '../../build/storage';
 import {
@@ -9,7 +11,8 @@ import {
   Slash,
   Cloud,
   Brain,
-  ArrowUp, AtSign,
+  ArrowUp, ArrowUpRight, AtSign,
+  LoaderCircle,
   Square,
   Blocks,
   Check,
@@ -73,6 +76,7 @@ import type {
 } from './agentTypes';
 import {
   getMainAgentDefaultModel,
+  fetchGatewayModels,
   listGatewayModels,
   modelSupportsImageInput,
   toChatGptCatalogModel,
@@ -152,13 +156,14 @@ export type ChatInputProps = {
   remoteExecution?: {
     selected: boolean;
     live?: boolean;
-    status: string;
-    online: boolean;
-    notice: string;
+    connection: LiveServerState['connection'];
+    managed: boolean;
+    status: LiveServerState['status'];
+    serverWorkerReady: boolean;
+    preparing: boolean;
     onSelect: (server:boolean,live?:boolean)=>void | Promise<void>;
     onSend: (text:string,resources:ChatResources)=>Promise<void>;
     onOpenStatus: ()=>void;
-    onCancel?: ()=>Promise<void>;
   };
 };
 
@@ -309,16 +314,18 @@ export function ChatInput({
    * Gateway model metadata is loaded once so both the model picker and
    * model-specific reasoning controls can use the advertised capabilities.
    */
-  const [availableModels, setAvailableModels] = useState<
+  const [localModels, setAvailableModels] = useState<
     GatewayModel[]
   >([]);
 
-  const [isLoadingModels, setIsLoadingModels] = useState(false);
-  const [modelsError, setModelsError] = useState<string | null>(null);
+  const [isLoadingLocalModels, setIsLoadingModels] = useState(false);
+  const [localModelsError, setModelsError] = useState<string | null>(null);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [modelSearchQuery, setModelSearchQuery] = useState('');
   const [defaultMainAgentModel, setDefaultMainAgentModel] = useState('');
-  const [usesChatGpt, setUsesChatGpt] = useState(false);
+  const [localUsesChatGpt, setUsesChatGpt] = useState(false);
+  const [serverCatalog, setServerCatalog] = useState<{ defaultModel: string; models: GatewayModel[]; capabilities: Map<string,string> }>();
+  const [isLoadingServerModels, setIsLoadingServerModels] = useState(false);
   const modelLoadVersion = useRef(0);
   const [isEffortMenuOpen, setIsEffortMenuOpen] = useState(false);
 
@@ -337,25 +344,42 @@ export function ChatInput({
    * remounts the composer, which reads that chat's own model; the
    * selection is never shared between conversations.
    */
-  const selectedModel = usesChatGpt
+  const usesChatGpt = !remoteSelected && localUsesChatGpt;
+  const serverWorkers = remoteExecution?.status?.workers.filter(worker => worker.kind === 'server' && worker.state !== 'revoked' && worker.state !== 'unregistered');
+  const canInstallServerModel = remoteExecution?.managed && !remoteExecution.live;
+  const availableModels = remoteSelected
+    ? (serverCatalog?.models ?? []).filter(({ id }) => canInstallServerModel ||
+      serverWorkers?.some(worker => worker.capabilities.includes(serverCatalog?.capabilities.get(id) ?? '')))
+    : localModels;
+  const isLoadingModels = remoteSelected ? isLoadingServerModels : isLoadingLocalModels;
+  const modelsError = remoteSelected ? null : localModelsError;
+  const selectedModel = remoteSelected ? pinnedResources.serverModel ?? null : usesChatGpt
     ? availableModels.find(({ id }) => id === pinnedResources.chatGptModel)?.id ?? null
     : pinnedResources.model ?? null;
-  const activeModelId = selectedModel ?? defaultMainAgentModel;
+  const activeModelId = selectedModel ?? (remoteSelected ? serverCatalog?.defaultModel ?? '' : defaultMainAgentModel);
   const activeModel = availableModels.find(
     (model) => model.id === activeModelId,
   );
-  const defaultModelLabel = usesChatGpt
+  const defaultModelLabel = remoteSelected ? serverCatalog?.defaultModel || 'Server model' : usesChatGpt
     ? availableModels.find(({ id }) => id === defaultMainAgentModel)?.name ?? defaultMainAgentModel
     : modelLabel;
   const activeModelLabel = activeModel?.name ?? selectedModel ?? defaultModelLabel;
   const supportsImages = modelSupportsImageInput(activeModelId, availableModels);
   const supportedReasoningEfforts =
-    activeModel?.supportedReasoningEfforts ?? [];
+    (remoteSelected && !remoteExecution?.status?.chatReasoning ? [] : activeModel?.supportedReasoningEfforts) ?? [];
   const hasReasoningSupport = supportedReasoningEfforts.length > 0;
+  const serverThinkingStatus = remoteSelected && !hasReasoningSupport
+    ? remoteExecution?.connection === 'connecting' ? 'Checking server support…'
+      : !remoteExecution?.status?.chatReasoning
+        ? remoteExecution?.connection === 'unreachable' ? 'Connect to the server to check thinking support.'
+          : 'Open Server and update the server software to choose a thinking level.'
+        : isLoadingModels ? 'Checking which thinking levels the model supports…'
+          : 'This model does not advertise thinking levels. Choose another model to change the thinking level.'
+    : null;
+  const pinnedEffort = remoteSelected ? pinnedResources.serverReasoningEffort : pinnedResources.reasoningEffort;
   const selectedReasoningEffort =
-    pinnedResources.reasoningEffort &&
-    supportedReasoningEfforts.includes(pinnedResources.reasoningEffort)
-      ? pinnedResources.reasoningEffort
+    pinnedEffort && supportedReasoningEfforts.includes(pinnedEffort)
+      ? pinnedEffort
       : null;
 
   const [isResourceMenuOpen, setIsResourceMenuOpen] = useState(false);
@@ -382,7 +406,6 @@ export function ChatInput({
   const [mcpError, setMcpError] = useState<string | null>(null);
 
   const [sendError, setSendError] = useState<string | null>(null);
-  const [cancellingRemote, setCancellingRemote] = useState(false);
 
   const [askUserReply, setAskUserReply] = useState('');
 
@@ -865,6 +888,29 @@ export function ChatInput({
       if (version === modelLoadVersion.current) setIsLoadingModels(false);
     }
   }, []);
+
+  const loadServerModels = useCallback(async () => {
+    setIsLoadingServerModels(true);
+    try {
+      const settings = await readSettings();
+      const base = settings.mediumBaseUrl || settings.cheapBaseUrl || settings.expensiveBaseUrl;
+      const catalog = await fetchGatewayModels(base, settings.apiKey).catch(() => []);
+      const models = new Map(catalog.map(model => [model.id, model]));
+      for (const id of [settings.expensiveModel, settings.llmModel, settings.cheapModel, settings.mediumModel, settings.summarizeModel, settings.extractModel]) {
+        if (id && !models.has(id)) models.set(id, { id });
+      }
+      const capabilities = new Map(await Promise.all([...models.keys()].map(async id => [id, await serverModelCapability(id)] as const)));
+      setServerCatalog({ defaultModel: settings.expensiveModel, models: [...models.values()], capabilities });
+    } catch {
+      setServerCatalog(undefined);
+    } finally {
+      setIsLoadingServerModels(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (remoteSelected) void loadServerModels();
+  }, [remoteSelected, loadServerModels]);
 
   useEffect(() => {
     void loadSkills();
@@ -1379,9 +1425,15 @@ export function ChatInput({
     })),
   ];
   const destination = remoteExecution?.live ? 'backup' : remoteExecution?.selected ? 'server' : 'local';
+  const connection = remoteExecution?.connection;
+  const connectionReady = connection === 'connected' || connection === 'update-required';
+  const connectionLabel = connection === 'connecting' ? 'Checking connection…'
+    : connection === 'update-required' ? 'Connected · update for live status'
+      : !connectionReady ? 'Offline · messages will wait'
+        : remoteExecution?.serverWorkerReady ? 'Connected · worker ready' : 'Connected · no idle server worker';
   const destinations = [
     { id: 'local', label: 'This PC', Icon: Monitor, description: 'Run on this computer' },
-    { id: 'server', label: 'Server', Icon: Server, description: remoteExecution?.status },
+    { id: 'server', label: 'Server', Icon: Server, description: 'Run on your personal server, even if this PC closes' },
     ...(normalizedProjectPath ? [
       { id: 'backup', label: 'PC + backup', Icon: Cloud, description: 'Let the server resume from saved progress' },
     ] : []),
@@ -1659,7 +1711,8 @@ export function ChatInput({
         !modelsError &&
         !isLoadingModels
       ) {
-        void loadModels();
+        if (remoteSelected) void loadServerModels();
+        else void loadModels();
       }
 
       return !open;
@@ -1675,7 +1728,8 @@ export function ChatInput({
      */
     persistPinnedResources({
       ...pinnedResources,
-      ...(usesChatGpt ? { chatGptModel: modelId } : { model: modelId }),
+      ...(remoteSelected ? { serverModel: modelId, serverReasoningEffort: null }
+        : usesChatGpt ? { chatGptModel: modelId } : { model: modelId }),
     });
     setModelSearchQuery('');
     setIsModelMenuOpen(false);
@@ -1707,7 +1761,7 @@ export function ChatInput({
   ) => {
     persistPinnedResources({
       ...pinnedResources,
-      reasoningEffort: effort,
+      ...(remoteSelected ? { serverReasoningEffort: effort } : { reasoningEffort: effort }),
     });
     setIsEffortMenuOpen(false);
   };
@@ -1834,7 +1888,14 @@ export function ChatInput({
       if(!remoteSelected&&requested&&!await confirm('Send this conversation, selected resources and approved project files to your personal server?'))return;
       setSendError(null);
       try{
-        await remoteExecution.onSend(message,{live:remoteExecution.live&&!requested,agent:agentToSend?.name,systems:systemSelection(message,systems,pinnedSystems),skills:skillsToSend.map(s=>s.name),extensions:extensionsToSend.map(e=>e.id),files:fileReferencesToSend.map(f=>f.absolutePath)});
+        const model = remoteSelected ? selectedModel ?? (selectedReasoningEffort ? activeModelId : undefined) : undefined;
+        const reasoningEffort = remoteSelected ? selectedReasoningEffort ?? undefined : undefined;
+        if (remoteSelected && pinnedEffort && !reasoningEffort) {
+          throw new Error('The selected thinking level is unavailable. Update the server or choose the model again to reset its thinking level.');
+        }
+        await remoteExecution.onSend(message,{live:remoteExecution.live&&!requested,agent:agentToSend?.name,model,reasoningEffort,systems:systemSelection(message,systems,pinnedSystems),skills:skillsToSend.map(s=>s.name),extensions:extensionsToSend.map(e=>e.id),files:fileReferencesToSend.map(f=>f.absolutePath)});
+        setIsModelMenuOpen(false);
+        setIsEffortMenuOpen(false);
         closeCommandMenu();closeFileMentionMenu();setSelectedAgent(null);setSelectedSkills([]);setSelectedExtensions([]);setSelectedFileReferences([]);
       }catch(error){setSendError(error instanceof Error?error.message:String(error));}
       return;
@@ -2394,15 +2455,17 @@ export function ChatInput({
                   <button
                     type="button"
                     className="composer-menu-button composer-destination-button"
-                    aria-label={`Where the message runs: ${currentDestination.label}`}
+                    data-remote={destination !== 'local'}
+                    aria-label={`Where the message runs: ${currentDestination.label}${remoteSelected ? `. ${connectionLabel}` : ''}`}
                     aria-expanded={quickPanel === 'destination'}
-                    title={`${currentDestination.label} · ${currentDestination.description}`}
+                    title={`${currentDestination.label} · ${remoteSelected ? connectionLabel : currentDestination.description}`}
                     disabled={isLoading}
                     onClick={event => toggleQuickPanel('destination', event.currentTarget)}
                   >
                     <currentDestination.Icon size={15} />
                     <span className="composer-destination-label">{currentDestination.label}</span>
-                    {destination !== 'local' && <i className={remoteExecution.online ? 'execution-dot execution-dot--online' : 'execution-dot'} aria-hidden="true" />}
+                    {remoteSelected && <span className="composer-connection-dot" data-connection={connection} aria-hidden="true" />}
+                    <ChevronDown size={12} aria-hidden="true" />
                   </button>
                 )}
                 {quickPanel === 'add' && (
@@ -2450,10 +2513,20 @@ export function ChatInput({
                         {id === destination && <Check size={15} className="composer-option-check" />}
                       </button>
                     ))}
+                    <div className="composer-destination-details">
+                      <button type="button" onClick={() => {
+                        setQuickPanel(null);
+                        remoteExecution.onOpenStatus();
+                      }}>
+                        <i className="composer-connection-dot" data-connection={connection} aria-hidden="true" />
+                        <span>Server status<small role="status">{connectionLabel}</small></span>
+                        <ArrowUpRight size={14} aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
-              {!remoteSelected && <>
+              {!remoteSelected && (
               <button
                 type="button"
                 className="composer-menu-button chat-tools-button"
@@ -2473,6 +2546,7 @@ export function ChatInput({
                 <span className="composer-tools-label">Tools</span>
                 {activeTools.length > 0 && <span className="composer-tools-count">{activeTools.length}</span>}
               </button>
+              )}
 
               <div
                 ref={modelSelectorRef}
@@ -2484,7 +2558,7 @@ export function ChatInput({
                     selectedModel ? ' composer-menu-button--active' : ''
                   }${usesChatGpt ? ' model-selector-button--chatgpt' : ''}`}
                   onClick={handleToggleModelMenu}
-                  aria-label={usesChatGpt ? `Choose a ChatGPT model, current model ${activeModelLabel}` : 'Choose the model for the main agents'}
+                  aria-label={remoteSelected ? 'Choose the server agent model' : usesChatGpt ? `Choose a ChatGPT model, current model ${activeModelLabel}` : 'Choose the model for the main agents'}
                   aria-expanded={isModelMenuOpen}
                   title={`Choose model · ${activeModelLabel}`}
                 >
@@ -2514,11 +2588,11 @@ export function ChatInput({
                           <span className="model-selector-heading-icon">
                             <Search size={13} strokeWidth={2.4} />
                           </span>
-                          <span>{usesChatGpt ? 'ChatGPT models' : 'Choose a model'}</span>
+                          <span>{remoteSelected ? 'Server models' : usesChatGpt ? 'ChatGPT models' : 'Choose a model'}</span>
                         </div>
                         {!usesChatGpt && (
                           <span className="model-selector-count">
-                            {availableModels.length > 0 ? `${availableModels.length} available` : 'Gateway models'}
+                            {availableModels.length > 0 ? `${availableModels.length} available` : remoteSelected ? 'Server models' : 'Gateway models'}
                           </span>
                         )}
                       </div>
@@ -2566,10 +2640,10 @@ export function ChatInput({
                         </span>
                         <span className="model-selector-item-copy">
                           <span className="model-selector-item-name">
-                            {usesChatGpt ? 'Account default' : modelLabel}
+                            {remoteSelected ? 'Server default' : usesChatGpt ? 'Account default' : modelLabel}
                           </span>
                           <span className="model-selector-item-description">
-                            {usesChatGpt ? defaultModelLabel : 'Use the configured default model'}
+                            {remoteSelected || usesChatGpt ? defaultModelLabel : 'Use the configured default model'}
                           </span>
                         </span>
                         {selectedModel === null && (
@@ -2608,7 +2682,7 @@ export function ChatInput({
                           <div className="model-selector-empty">
                             <Search size={18} />
                             <strong>No models found</strong>
-                            <span>Try a different name or model ID.</span>
+                            <span>{remoteSelected && !modelSearchQuery ? 'Check your model provider and worker in Server.' : 'Try a different name or model ID.'}</span>
                           </div>
                         )}
 
@@ -2653,7 +2727,7 @@ export function ChatInput({
                 )}
               </div>
 
-              {hasReasoningSupport ? (
+              {hasReasoningSupport || remoteSelected ? (
                 <div
                   ref={effortSelectorRef}
                   className="effort-selector-anchor"
@@ -2673,11 +2747,12 @@ export function ChatInput({
                       setIsModelMenuOpen(false);
                       setIsEffortMenuOpen((open) => !open);
                     }}
-                    aria-label="Choose the thinking level"
+                    aria-label={remoteSelected ? 'Choose the server agent thinking level' : 'Choose the thinking level'}
                     aria-expanded={isEffortMenuOpen}
-                    title={`Thinking · ${selectedReasoningEffort ?? (usesChatGpt ? 'Default' : effortLabel)}`}
+                    title={serverThinkingStatus ?? `Thinking · ${selectedReasoningEffort ?? (remoteSelected || usesChatGpt ? 'Default' : effortLabel)}`}
                   >
                     <Brain size={16} />
+                    {remoteSelected && <span>Thinking</span>}
                   </button>
 
                   {isEffortMenuOpen && (
@@ -2687,6 +2762,7 @@ export function ChatInput({
                       aria-label="Thinking level"
                     >
                       <div className="model-selector-list">
+                        {serverThinkingStatus && <div className="model-selector-status">{serverThinkingStatus}</div>}
                         <button
                           type="button"
                           role="option"
@@ -2754,7 +2830,6 @@ export function ChatInput({
                   )}
                 </div>
               ) : null}
-              </>}
             </div>
 
             {speech.isRecording ? (
@@ -2828,7 +2903,11 @@ export function ChatInput({
                 )}
               </button>
 
-              {isLoading && !(interactionInputEnabled && safeValue.trim()) ? (
+              {remoteExecution?.preparing ? (
+                <button type="button" className="send-button" disabled aria-label="Preparing server request">
+                  <LoaderCircle size={17} className="server-chat-spinner" aria-hidden="true" />
+                </button>
+              ) : isLoading && !(interactionInputEnabled && safeValue.trim()) ? (
                 <button
                   type="button"
                   className="send-button send-button--stop"
@@ -2856,7 +2935,6 @@ export function ChatInput({
           </div>
         </div>
 
-        {remoteExecution&&(remoteSelected||remoteExecution.notice)&&<div className="composer-server-status" role="status"><span>{remoteExecution.notice||remoteExecution.status}</span><div className="composer-server-actions">{remoteExecution.onCancel&&<button type="button" className="composer-server-cancel" disabled={cancellingRemote} onClick={()=>{setCancellingRemote(true);setSendError(null);void remoteExecution.onCancel!().catch(error=>setSendError(String(error))).finally(()=>setCancellingRemote(false));}}>{cancellingRemote?'Cancelling…':'Cancel server task'}</button>}<button type="button" onClick={remoteExecution.onOpenStatus}>Server status</button></div></div>}
 
         {sendError ? (
           <p className="chat-input-error" role="alert">

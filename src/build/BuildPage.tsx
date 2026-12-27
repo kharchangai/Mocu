@@ -22,6 +22,7 @@ import { saveEditedAgent, deleteAgentDefinition } from '../chat/agent/agent-stor
 import { acceptsEdge, executeSystem, nodeFor, type Catalog, type Edge, type Kind, type Node, type System } from './system';
 import { BUILD_SYSTEMS_CHANGED, loadSystems, storeSystems, validateGraph } from './storage';
 import { BuildAssistant } from './BuildAssistant';
+import { ArchitectureMenu } from './ArchitectureMenu';
 import { BUILD_RUNS_CHANGED, readBuildRuns } from './run-history';
 import { BuildCanvas, resourceKinds } from './BuildCanvas';
 import { ResourceEditor } from './ResourceEditor';
@@ -284,11 +285,16 @@ export function BuildPage({onOpenServer}: {onOpenServer:()=>void}) {
             <input aria-label="System name" disabled={running} value={system.name} onChange={(event) => update((item) => ({ ...item, name: event.target.value }))} />
         <small>{system.nodes.length} steps · {system.edges.length} links</small>
       </div>}
-      {!workshop && <button className="build-assistant-launch" aria-expanded={assistantOpen} onClick={() => setAssistantOpen((value) => !value)}><Sparkles size={16} /> Build with AI</button>}
+      {!workshop && <div className="build-authoring-actions">
+        <ArchitectureMenu system={system} onError={setError}/>
+        <button className="build-assistant-launch" aria-expanded={assistantOpen} onClick={() => setAssistantOpen((value) => !value)}><Sparkles size={16} /> Build with AI</button>
+      </div>}
     </header>
-    <BuildAssistant open={!workshop && assistantOpen} selected={system} onClose={() => setAssistantOpen(false)} onOpenSystem={(id) => {
+    <BuildAssistant open={!workshop && assistantOpen} selected={system} onClose={() => setAssistantOpen(false)} onOpenSystem={(id, options) => {
       if (!loadSystems().some((item) => item.id === id)) { setError('This workflow is no longer available.'); setAssistantOpen(false); return; }
-      select(id); setAssistantOpen(false);
+      select(id);
+      if (options?.runId) { setRunId(options.runId); setShowRuns(true); }
+      if (!options?.keepAssistant) setAssistantOpen(false);
     }} />
     {error && <div role="alert" className="build-error">{error}<button onClick={() => setError('')} aria-label="Dismiss error">×</button></div>}
     {scheduleNotice && <p role="status">{scheduleNotice}</p>}

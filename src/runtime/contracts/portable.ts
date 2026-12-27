@@ -1,5 +1,6 @@
 import type { Node } from '../core/graph';
 import { z } from 'zod';
+import { REASONING_EFFORTS } from '../../services/ai/reasoning';
 
 export const portableToolSchema=z.object({
   name:z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
@@ -10,6 +11,7 @@ export const portableToolSchema=z.object({
 }).strict();
 const agentDefinitionSchema=z.object({
   model:z.string().min(1).max(128),
+  reasoningEffort:z.enum(REASONING_EFFORTS).optional(),
   instruction:z.string().min(1).max(64_000),
   skills:z.array(z.object({name:z.string().max(128),content:z.string().max(32_000)}).strict()).max(16).default([]),
   tools:z.array(portableToolSchema).max(32).default([]),

@@ -10,6 +10,7 @@ import {
 } from '../../docs';
 
 import type { StoredDoc } from '../../docs';
+import { DESKTOP_DOCS_CHANGED } from '../../../automation/desktop-events';
 
 import './docs.css';
 
@@ -83,6 +84,12 @@ export function DocsPage() {
       await refreshDocs();
       setStatus({ kind: 'idle' });
     })();
+  }, [refreshDocs]);
+
+  useEffect(() => {
+    const refresh = () => { void refreshDocs(); };
+    window.addEventListener(DESKTOP_DOCS_CHANGED, refresh);
+    return () => window.removeEventListener(DESKTOP_DOCS_CHANGED, refresh);
   }, [refreshDocs]);
 
   /*

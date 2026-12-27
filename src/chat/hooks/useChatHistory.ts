@@ -96,6 +96,7 @@ export type AddMessageResult = {
 export type EnsureChatResult = {
   chatId: string;
   wasCreated: boolean;
+  firstMessageId?: string;
 };
 
 
@@ -272,6 +273,7 @@ export function useChatHistory() {
       postResponseWarnings: ChatMessage['postResponseWarnings'] = [],
       generatedByTrigger = false,
       visuals: ChatMessage['visuals'] = [],
+      messageId?: string,
     ): ChatMessage => {
       const normalizedContent = content.trim();
 
@@ -289,6 +291,7 @@ export function useChatHistory() {
         postResponseWarnings,
         visuals,
       );
+      if (messageId) message.id = messageId;
       const updatedAt = new Date().toISOString();
       /*
        * Resolve the target conversation from the latest chats state
@@ -579,7 +582,7 @@ export function useChatHistory() {
        * No active chat and no persisted project history: create a new
        * conversation (and its history file for project chats).
        */
-      const { chatId } = createChat(
+      const { chatId, message } = createChat(
         normalizedMessage,
         normalizedProjectPath,
         initialHistory,
@@ -589,6 +592,7 @@ export function useChatHistory() {
       return {
         chatId,
         wasCreated: true,
+        firstMessageId: message.id,
       };
     },
     [createChat, loadProjectConversation],
@@ -712,7 +716,8 @@ export function useChatHistory() {
       generatedVideos?: ChatMessage['generatedVideos'],
       postResponseWarnings?: ChatMessage['postResponseWarnings'],
       visuals?: ChatMessage['visuals'],
-    ): ChatMessage => addMessage(chatId, role, content, attachments, generatedImages, generatedAudio, generatedVideos, postResponseWarnings, false, visuals),
+      messageId?: string,
+    ): ChatMessage => addMessage(chatId, role, content, attachments, generatedImages, generatedAudio, generatedVideos, postResponseWarnings, false, visuals, messageId),
     [addMessage],
   );
 

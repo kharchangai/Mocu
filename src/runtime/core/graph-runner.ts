@@ -11,6 +11,7 @@ export interface GraphAdapter {
   invoke(node: Node, input: unknown): Promise<unknown>;
   decide(config: Decision | undefined, input: unknown, node:Node): Promise<{ branch: string; label: string; answer: unknown }>;
   save(trace: BuildRun): void;
+  diagnostic?: typeof diagnosticText;
   restore?: (nodeId: string) => {step: BuildRunStep; value: unknown} | undefined;
   checkpoint?: (nodeId: string, step: BuildRunStep, value: unknown) => Promise<void>;
 }
@@ -18,8 +19,10 @@ export async function runGraph(
   system: System, input: unknown, signal: AbortSignal, trace: BuildRun,
   onNode: (id: string, state: 'running' | 'done' | 'error' | 'skipped', value?: unknown) => void,
   adapter: GraphAdapter, triggerNode?: string,
+  { overrideInput = false }: { overrideInput?: boolean } = {},
 ): Promise<unknown> {
   const order = adapter.validate(system);
+  const describe = adapter.diagnostic ?? diagnosticText;
   const results = new Map<string, unknown>();
   const pending = new Map<string, Promise<void>>();
   for (const node of order) {
@@ -69,18 +72,19 @@ export async function runGraph(
     onNode(node.id, 'running');
     try {
       const runInput = (node.kind === 'input' || incoming.length === 0) && (typeof input !== 'string' || input.trim()) ? input : undefined;
-      let value = resolveNodeInput(node, active, results, runInput);
-      if (node.input?.trim()) {
+      const useRequest = overrideInput && node.kind === 'input';
+      let value = useRequest ? input : resolveNodeInput(node, active, results, runInput);
+      if (!useRequest && node.input?.trim()) {
         value = renderInputTemplate(node.input, value, input, results, new Set(upstreamNodes(system, node.id).map(n => n.id)));
       }
-      step.input = diagnosticText(value);
+      step.input = describe(value);
       const original = value;
       value = await invoke(node, value);
       const first = value;
       const chosen = calls.filter(edge => routeMatches(edge, first));
       for (const edge of calls) if (!chosen.includes(edge)) skip(edge.to);
       if (chosen.length) {
-        step.beforeCall = diagnosticText(first);
+        step.beforeCall = describe(first);
         const replies = new Map<string, unknown>();
         const executeCall=async(edge:Edge)=>{
           const child = system.nodes.find(n => n.id === edge.to)!;
@@ -99,10 +103,10 @@ export async function runGraph(
               args = renderInputTemplate(child.input, args, input, new Map([...results, [node.id, first]]),
                 new Set(upstreamNodes(system, child.id).map(n => n.id)));
             }
-            trace.steps[child.id].input = diagnosticText(args);
+            trace.steps[child.id].input = describe(args);
             const reply = await invoke(child, args);
             replies.set(child.id, reply);
-            Object.assign(childStep, { status: 'done', output: diagnosticText(reply) });
+            Object.assign(childStep, { status: 'done', output: describe(reply) });
             if(adapter.checkpoint) await adapter.checkpoint(child.id,childStep,reply);
             onNode(child.id, 'done', reply);
           } catch (error) {
@@ -124,19 +128,19 @@ export async function runGraph(
         const resume = node.kind === 'agent'
           ? { instruction: 'Continue the original task using these returned results. Produce the final output.', original, first, returned }
           : returned;
-        step.returned = diagnosticText(resume);
+        step.returned = describe(resume);
         value = await invoke(node, resume);
       }
       results.set(node.id, value);
 
       step.status = 'done';
-      step.output = diagnosticText(value);
+      step.output = describe(value);
       if (adapter.checkpoint) await adapter.checkpoint(node.id, step, value);
       adapter.save(trace);
       onNode(node.id, 'done', value);
     } catch (error) {
       step.status = signal.aborted ? 'cancelled' : 'error';
-      step.error = diagnosticText(error instanceof Error ? error.message : error);
+      step.error = describe(error instanceof Error ? error.message : error);
       adapter.save(trace);
       onNode(node.id, 'error', error instanceof Error ? error.message : String(error));
       throw error;
@@ -155,7 +159,7 @@ export async function runGraph(
       const step = trace.steps[node.id];
       step.branch = result.branch;
       step.branchLabel = result.label;
-      step.decision = diagnosticText(result.answer);
+      step.decision = describe(result.answer);
       if (node.decision?.includeResult) value = { input: value, decision: result.answer, branch: result.branch, label: result.label };
     } else if (node.kind === 'condition') {
       trace.steps[node.id].branch = evaluate(node, value) ? 'yes' : 'no';

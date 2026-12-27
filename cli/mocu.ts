@@ -19,6 +19,7 @@ import { projectConfig,pushProject,pullProject } from '../server/sync/project';
 import { configuredTools } from '../server/worker/tools';
 import { executeRelease } from '../server/worker/graph';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { desktopCli } from './desktop';
 
 if(process.env.MOCU_SERVICE_CONFIG){
   const configuration=JSON.parse(readFileSync(process.env.MOCU_SERVICE_CONFIG,'utf8').replace(/^\uFEFF/,''));
@@ -65,6 +66,7 @@ async function publishFiles(api:Client,prefix:string,rootPath:string,paths:strin
   return output(await uploadSnapshot(api,files,prefix));
 }
 async function main() {
+  if (group === 'desktop') return desktopCli(process.argv.slice(3));
   switch (group+' '+action) {
     case 'capability model': return console.log(modelCapability(arg));
     case 'capability tool': return console.log(toolCapability(arg,rest[0],rest[1]));
@@ -191,7 +193,7 @@ async function main() {
     case 'rule disable': return output(await client.call('POST','/v1/rules/disable',{id:arg}));
     case 'signal submit': return output(await client.call('POST','/v1/signals',read(arg)));
     case 'event submit': return output(await client.call('POST','/v1/ingress',read(arg)));
-    default: throw new Error('Commands: capability model|tool, server token|start|doctor|coverage|backup|restore|stats|prune|resume-after-restore, worker start, pairing create|redeem, resource revoke, client me|revoke|publish|submit|snapshot|runs|show|cancel|inbox|receipt|schedule|schedules|pause-schedule|rule|rules|disable-rule|signal|approvals|approval|project-head, project push|pull|apply|watch, device pair|list|revoke, snapshot publish|show, release publish, policy set|list, plan resolve, run local|submit, approval list|resolve, runs list|show|cancel|abandon, events pull, inbox pull|receipt, schedule set|list|pause, binding set|disable, rule set|list|disable, signal submit, event submit');
+    default: throw new Error('Commands: desktop help, capability model|tool, server token|start|doctor|coverage|backup|restore|stats|prune|resume-after-restore, worker start, pairing create|redeem, resource revoke, client me|revoke|publish|submit|snapshot|runs|show|cancel|inbox|receipt|schedule|schedules|pause-schedule|rule|rules|disable-rule|signal|approvals|approval|project-head, project push|pull|apply|watch, device pair|list|revoke, snapshot publish|show, release publish, policy set|list, plan resolve, run local|submit, approval list|resolve, runs list|show|cancel|abandon, events pull, inbox pull|receipt, schedule set|list|pause, binding set|disable, rule set|list|disable, signal submit, event submit');
   }
 }
 main().catch(error=>{console.error(error instanceof Error ? error.message : error);process.exitCode=1;});

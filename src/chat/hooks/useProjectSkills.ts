@@ -15,6 +15,7 @@ import type {
   ProjectSkillFile,
   SkillsSource,
 } from '../types/skill';
+import { DESKTOP_RESOURCES_CHANGED } from '../../automation/desktop-events';
 
 type UseProjectSkillsResult = {
   skills: ProjectSkillFile[];
@@ -131,7 +132,10 @@ export function useProjectSkills(): UseProjectSkillsResult {
     }, []);
 
   useEffect(() => {
-    void reloadSkills();
+    const refresh = () => { void reloadSkills(); };
+    refresh();
+    window.addEventListener(DESKTOP_RESOURCES_CHANGED, refresh);
+    return () => window.removeEventListener(DESKTOP_RESOURCES_CHANGED, refresh);
   }, [reloadSkills]);
 
   const updateSkill =

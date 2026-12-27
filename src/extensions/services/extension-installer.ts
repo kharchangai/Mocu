@@ -382,6 +382,22 @@ async function getExtensionsRoot(): Promise<string> {
   );
 }
 
+export async function installBuildExtension(extensionId: string, files: ReadonlyMap<string, string>) {
+  if (!/^[a-z0-9][a-z0-9._-]*$/.test(extensionId) || /\.$/.test(extensionId) ||
+      /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/.test(extensionId)) throw new Error("Invalid extension ID.");
+  const root = await getExtensionsRoot();
+  await mkdir(root, { recursive: true });
+  const info = await lstat(root);
+  if (!info.isDirectory || info.isSymlink) throw new Error("Extensions root must be a real directory.");
+  const directory = await join(root, extensionId);
+  const encoder = new TextEncoder();
+  await installExtensionFiles(directory, [...files].map(([relativePath, content]) => {
+    if (normalizeArchivePath(relativePath) !== relativePath || relativePath.split("/").some(part => part === "." || part.includes(":")))
+      throw new Error("Invalid extension path: " + relativePath);
+    return { relativePath, data: encoder.encode(content) };
+  }));
+}
+
 /** Install a bundled extension by copying its on-disk source directory. */
 export async function installBundledExtension(
   bundled: Pick<BundledExtension, "id" | "sourcePath">,

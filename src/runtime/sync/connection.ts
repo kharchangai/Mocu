@@ -9,7 +9,7 @@ export const connectionSchema = z.object({
   url:z.string().url(),id:z.string(),scope:z.string(),token:z.string().min(32),managed:z.boolean().optional(),
 }).strict();
 export type Connection= z.infer<typeof connectionSchema>;
-export type OutboxEntry={live?:boolean;id:string;connectionId:string;url:string;graph:System;dependencies:Record<string,System>;input:RunRequest['input'];placement:RunRequest['placement'];snapshotId?:string;snapshotMode?:'wrap'|'workspace';approval?:RunRequest['approval'];policyContext?:RunRequest['policyContext'];deadline?:number;target?:{chatId:string;projectPath:string}};
+export type OutboxEntry={live?:boolean;id:string;connectionId:string;url:string;graph:System;dependencies:Record<string,System>;input:RunRequest['input'];placement:RunRequest['placement'];snapshotId?:string;snapshotMode?:'wrap'|'workspace';approval?:RunRequest['approval'];policyContext?:RunRequest['policyContext'];deadline?:number;target?:{chatId:string;projectPath:string;userMessageId?:string;live?:boolean}};
 export type ScopedRun={id:string;status:string;result?:{output?:unknown;trace?:BuildRun;changeset?:unknown[]};error?:string;target?:{chatId:string;projectPath:string}};
 
 export function remapAgentSystems(graph:System,nodes:System['nodes']){

@@ -17,11 +17,16 @@ export async function loadCatalog() {
   return { agents, skills, extensions, servers };
 }
 
-export type ResourceDraft = Selection & { description: string; content: string; commands?: ExtensionCommand[]; model?: string; reasoningEffort?: GatewayReasoningEffort | null };
+export type ResourceDraft = Selection & { description: string; content: string; commands?: ExtensionCommand[]; model?: string; reasoningEffort?: GatewayReasoningEffort | null; buildSystemIds?: string[] };
 
-export async function createResource(kind: 'agent' | 'skill' | 'extension', title: string, draft?: ResourceDraft) {
+export function resourceSlug(title: string) {
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
   if (!slug || /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(slug)) throw new Error('Use a name with letters or numbers.');
+  return slug;
+}
+
+export async function createResource(kind: 'agent' | 'skill' | 'extension', title: string, draft?: ResourceDraft) {
+  const slug = resourceSlug(title);
   const root = await appDataDir();
   const folder = await join(root, kind === 'agent' ? 'agents' : kind === 'skill' ? 'skills' : 'extensions', kind === 'extension' ? `com.mocu.${slug}` : slug);
   if (await exists(folder)) throw new Error('A resource with that name already exists.');
@@ -32,6 +37,7 @@ export async function createResource(kind: 'agent' | 'skill' | 'extension', titl
     await writeTextFile(await join(folder, `${slug}.json`), JSON.stringify({
       agentName: title, description: draft?.description ?? '', mainInstruction: draft?.content || 'Describe what this agent should do with the input and what it should return.',
       agents: [], extensions: [], skills: [], tools: [], ...selected, toolSelectionConfigured: true, llm: draft?.model || null, reasoningEffort:draft?.reasoningEffort ?? null,
+      buildSystemIds:draft?.buildSystemIds,
     }, null, 2));
     return title;
   }

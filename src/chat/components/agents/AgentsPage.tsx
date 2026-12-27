@@ -1,5 +1,6 @@
 import { AgentThinking } from './AgentThinking';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { DESKTOP_RESOURCES_CHANGED } from '../../../automation/desktop-events';
 import { open } from '@tauri-apps/plugin-dialog';
 import { Bot, Download, LoaderCircle, Pencil, RefreshCw, Trash2, Upload, X } from 'lucide-react';
 import { IntegrationActions, IntegrationEmpty, IntegrationSearch } from '../../../components/IntegrationControls';
@@ -90,7 +91,12 @@ export function AgentsPage() {
     }
   }, []);
 
-  useEffect(() => { void loadAgents(); }, [loadAgents]);
+  useEffect(() => {
+    const refresh = () => { void loadAgents(); };
+    refresh();
+    window.addEventListener(DESKTOP_RESOURCES_CHANGED, refresh);
+    return () => window.removeEventListener(DESKTOP_RESOURCES_CHANGED, refresh);
+  }, [loadAgents]);
 
   useEffect(() => {
     if (!editing) return;

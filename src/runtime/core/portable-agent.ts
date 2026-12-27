@@ -3,7 +3,7 @@ import type { PortableAgent, PortableTool } from '../contracts/portable';
 export type AgentMessage={role:'system'|'user'|'assistant'|'tool';content:string|null;tool_call_id?:string;tool_calls?:AgentCall[]};
 export type AgentCall={id:string;type:'function';function:{name:string;arguments:string}};
 export type AgentReply={content:string|null;tool_calls?:AgentCall[]};
-export type AgentModel=(messages:AgentMessage[],tools:PortableTool[],signal:AbortSignal)=>Promise<AgentReply>;
+export type AgentModel=(messages:AgentMessage[],tools:PortableTool[],signal:AbortSignal,reasoningEffort?:PortableAgent['reasoningEffort'])=>Promise<AgentReply>;
 
 export async function executePortableAgent(
   agent:PortableAgent,input:unknown,model:AgentModel,invoke:(tool:PortableTool,args:unknown)=>Promise<unknown>,signal:AbortSignal,

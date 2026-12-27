@@ -62,6 +62,12 @@ npm run tauri build   # produce an installer for this OS
 
 Per-OS setup steps (Windows, macOS, Ubuntu/Debian) are in the [install guide](https://kharchangai.github.io/Mocu/install.html).
 
+## Desktop CLI
+
+Open Mocu and copy the example from **Settings → CLI** to discover JSON commands for documents, Build workflows, schedules and more. The [desktop CLI guide](install-resources/docs/mocu-desktop-cli.md) shows how to call them from a terminal or another program.
+
+Use the [Mocu plugin for ChatGPT](install-resources/docs/mocu-chatgpt.md) to install those commands in ChatGPT Desktop or connect privately from a cloud chat.
+
 ## Experimental personal server
 
 The Windows app can install, connect and update a Linux VPS from the **Server** tab using SSH credentials. The tab shows live worker heartbeats, availability, execution activity and approvals. The desktop build includes the server bundle, and Mocu manages the private connection in the background. Compatible managed Linux VPS hosts also receive

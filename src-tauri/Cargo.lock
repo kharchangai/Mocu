@@ -2809,6 +2809,7 @@ name = "mocu"
 version = "0.3.6"
 dependencies = [
  "base64 0.22.1",
+ "dirs",
  "image 0.25.10",
  "rayon",
  "rdev",

@@ -41,8 +41,8 @@ export async function pairDesktopWorker(url:string,code:string,model:string,proj
 export function unpairDesktopWorker(){localStorage.removeItem(key);}
 
 function modelHost(name:string):ModelHost{
-  const chat:AgentModel=async(messages,tools,signal)=>{
-    const llm=await getAsyncLLMByModel(name,{maxTokens:1024});
+  const chat:AgentModel=async(messages,tools,signal,reasoningEffort)=>{
+    const llm=await getAsyncLLMByModel(name,{maxTokens:1024,reasoningEffort});
     const bound=tools.length?llm.bindTools(tools.map(tool=>({type:'function' as const,function:{name:tool.name,description:tool.description??tool.ref+'/'+tool.command,parameters:tool.inputSchema??{type:'object',additionalProperties:true}}}))):llm;
     const mapped=messages.map(message=>{
       if(message.role==='system')return new SystemMessage(message.content??'');

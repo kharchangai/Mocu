@@ -4,7 +4,7 @@ import { getJevDecision } from '../tools/decision/Jev_model';
 import { combineAbortSignals, raceWithAbort, throwIfAborted } from './abort';
 
 const FIRST_REVIEW_MS = 60_000;
-const LIMIT_MS = 10 * 60_000;
+import { executionLimits } from '../execution-limits';
 const DECISION_LIMIT_MS = 8_000;
 const KEEP_WAITING = [30, 60, 120, 240, 480] as const;
 const OUTPUT_HISTORY_LIMIT = 32;
@@ -175,7 +175,8 @@ export async function superviseTool<T>(options: ToolOptions, execute: (signal?: 
       controller.abort();
     };
   });
-  const hardTimer = setTimeout(() => stop(new ToolDurationError('The tool reached the 10-minute execution limit.')), LIMIT_MS);
+  const LIMIT_MS = executionLimits().toolSeconds * 1000;
+  const hardTimer = setTimeout(() => stop(new ToolDurationError(LIMIT_MS === 600000 ? 'The tool reached the 10-minute execution limit.' : 'Tool execution timeout after ' + LIMIT_MS / 1000 + ' seconds.')), LIMIT_MS);
 
   const review = async (): Promise<void> => {
     if (settled || signal.aborted) return;

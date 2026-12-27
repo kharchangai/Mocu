@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { ArrowLeft, ArrowUpRight, FileCode2 } from "lucide-react";
@@ -56,7 +56,11 @@ const toAssetUrl = (filePath: string): string => {
   return `${origin}/${path}`;
 };
 
-export function ExtensionAppsPage({ onBrowseExtensions }: { onBrowseExtensions: () => void }) {
+export function ExtensionAppsPage({ onBrowseExtensions, requestedApp, onOpenRequested }: {
+  onBrowseExtensions: () => void;
+  requestedApp?: { id: string };
+  onOpenRequested?: () => void;
+}) {
   const [query, setQuery] = useState("");
   const [apps, setApps] = useState<AppLaunchItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -290,7 +294,7 @@ export function ExtensionAppsPage({ onBrowseExtensions }: { onBrowseExtensions: 
     return () => window.removeEventListener("message", handleAppMessage);
   }, [selectedApp, appUrl, pendingSelection, pendingFolder]);
 
-  const openApp = async (app: AppLaunchItem) => {
+  const openApp = useCallback(async (app: AppLaunchItem) => {
     setError(null);
     setSelectionResult(null);
     setSelectedApp(app);
@@ -307,7 +311,15 @@ export function ExtensionAppsPage({ onBrowseExtensions }: { onBrowseExtensions: 
       setSelectedApp(null);
       setError(reason instanceof Error ? reason.message : String(reason));
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!requestedApp || loading) return;
+    const app = apps.find(item => item.extensionId === requestedApp.id);
+    if (app) void openApp(app);
+    else setError("Installed extension app not found.");
+    onOpenRequested?.();
+  }, [requestedApp, loading, apps, openApp, onOpenRequested]);
 
   const finishSelectionRequest = (allowed: boolean) => {
     if (!pendingSelection) return;

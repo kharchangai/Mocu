@@ -35,6 +35,7 @@ import { runTest } from './test';
 
 import { startExtensionHost } from './extensions/services/host-service';
 import { connectPinnedMcpServers } from './chat/services/pinnedMcpAutoConnect';
+import { startDesktopCli } from './automation/desktop-bridge';
 
 type ActivityEvent = {
   text: string;
@@ -124,6 +125,10 @@ function App() {
   });
 
   useEffect(()=>{if(!isChatWindow)return;const stopSync=startRemoteSync();const stopWorker=startDesktopWorker();return ()=>{stopSync();stopWorker();};},[isChatWindow]);
+
+  useEffect(() => {
+    if (isChatWindow && firstRunComplete) void startDesktopCli();
+  }, [isChatWindow, firstRunComplete]);
 
   useEffect(() => {
     const syncRoute = () => {

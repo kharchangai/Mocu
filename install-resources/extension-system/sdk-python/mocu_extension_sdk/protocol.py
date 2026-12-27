@@ -4,6 +4,9 @@ import json
 import sys
 import threading
 import time
+from threading import local
+
+_parent = local()
 from concurrent.futures import Future, TimeoutError as FutureTimeoutError
 from typing import Any, Callable
 
@@ -57,6 +60,8 @@ class JsonRpcProtocol:
         }
 
         if params is not None:
+            if method == "mocu.agents.run" and getattr(_parent, "key", None):
+                params = {**params, "mocuParent": _parent.key}
             message["params"] = params
 
         self._write_message(message)
@@ -194,6 +199,8 @@ class JsonRpcProtocol:
         params: Any,
     ) -> None:
         try:
+            context = params.get("context") if isinstance(params, dict) else None
+            _parent.key = context.get("mocuParent") if isinstance(context, dict) else None
             result = handler(params)
 
             self._write_message({

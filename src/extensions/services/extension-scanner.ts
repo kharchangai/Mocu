@@ -22,7 +22,7 @@ function isRuntime(value: unknown): value is ExtensionRuntime {
   return value === "node" || value === "python";
 }
 
-function parseManifest(
+export function parseManifest(
   rawContent: string,
   manifestPath: string,
 ): ExtensionManifest {

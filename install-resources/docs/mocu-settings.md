@@ -34,6 +34,8 @@ In plan mode, ordinary chat and project requests use the account model. Saved ag
 
 In chat and projects, open **Thinking** next to the model to choose a level supported by the active model. **Default** uses the model’s own default. Mocu remembers the selection for each conversation and applies it when the active model supports it. Media generation, speech, embeddings, Perplexity and dedicated extraction or decision services require their respective API settings. Account limits and API charges are separate.
 
+In the development checkout, the **Server** and **PC + backup** chat destinations use separate per-conversation model and thinking selections from **This PC**. The server software must support the thinking field, and the model must advertise supported levels. If a previously selected level is unavailable, update the server or select the model again to reset that choice before sending. See [Personal server](mocu-server.md) for connection and execution options.
+
 ## Shared LLM gateway
 
 Mocu is model-agnostic. Configure the shared gateway with:

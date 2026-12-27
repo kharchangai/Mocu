@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { isTauri } from '@tauri-apps/api/core';
-import { exists, remove } from '@tauri-apps/plugin-fs';
+import { exists, remove, stat } from '@tauri-apps/plugin-fs';
 import { BellRing, Bot, X } from 'lucide-react';
 
 import {
@@ -91,6 +91,8 @@ import type {
   RecentChat,
 } from './types/chat';
 
+import { attachDesktopWorkspace } from '../automation/desktop-workspace';
+import { scanInstalledExtensions } from '../extensions/services/extension-scanner';
 import './ChatPage.css';
 import './resource-pages.css';
 
@@ -148,6 +150,7 @@ function isFilesystemRootPath(path: string): boolean {
 }
 
 function ChatPage() {
+  const [desktopApp, setDesktopApp] = useState<{ id: string }>();
   const [
     activeItem,
     setActiveItem,
@@ -779,6 +782,36 @@ function ChatPage() {
       ],
     );
 
+  useEffect(() => attachDesktopWorkspace({
+    chats: () => chats,
+    projects: () => projectWorkspaces,
+    openChat: handleSelectRecentChat,
+    newChat: handleStartNormalChat,
+    renameChat,
+    deleteChat: handleDeleteChat,
+    openProject: async path => {
+      if (!(await stat(path)).isDirectory) throw new Error('Choose an existing project folder');
+      await handleOpenProject(path);
+    },
+    createProject: handleCreateProject,
+    updateProject: (path, name, description) => setProjectWorkspaces(current =>
+      upsertProjectWorkspace(current, { path, name, description })),
+    deleteProject: handleDeleteProject,
+    closeProject: handleExitProject,
+    navigate: page => {
+      if (!CHAT_PAGE_ITEMS.includes(page as ChatSidebarItemId)) throw new Error('Unknown Mocu page: ' + page);
+      handleSidebarSelect(page as ChatSidebarItemId);
+    },
+    openApp: async id => {
+      if (!(await scanInstalledExtensions()).some(item => item.manifest.id === id && item.manifest.app)) {
+        throw new Error('Installed extension app not found');
+      }
+      setDesktopApp({ id });
+      handleSidebarSelect('app');
+    },
+  }), [chats, projectWorkspaces, handleSelectRecentChat, handleStartNormalChat, renameChat,
+    handleDeleteChat, handleOpenProject, handleCreateProject, handleDeleteProject, handleExitProject, handleSidebarSelect]);
+
   const renderConversation = () => (
       <div className="chat-conversation-main">
 
@@ -853,7 +886,8 @@ function ChatPage() {
         );
 
       case 'app':
-        return <ExtensionAppsPage onBrowseExtensions={() => handleSidebarSelect('extensions')} />;
+        return <ExtensionAppsPage requestedApp={desktopApp} onOpenRequested={() => setDesktopApp(undefined)}
+          onBrowseExtensions={() => handleSidebarSelect('extensions')} />;
 
       case 'build':
         return <BuildPage onOpenServer={()=>handleSidebarSelect('server')} />;

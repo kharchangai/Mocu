@@ -26,6 +26,7 @@ export type ServerWorkerStatus = {
 export type ServerStatus = {
   version: 1;
   liveRuns?: boolean;
+  chatReasoning?: boolean;
   serverTime: number;
   heartbeatTimeoutMs: number;
   workers: ServerWorkerStatus[];

@@ -53,6 +53,11 @@ export async function prepareChat(profile:Connection,root:string,id:string,text:
   const inferred=mapping||paths.length?[]:await discoverFiles(root,text);
   const graph=chatGraph(id,text,resources,Boolean(paths.length||inferred.length||mapping?.head));
   const bundle=await collectPortableGraph(graph,{chatModel:resources.agent?undefined:(await readSettings()).expensiveModel,serverGui:profile.managed,serverOnly:profile.managed&&!resources.live});
+  const assistant=bundle.graph.nodes.find(node=>node.id==='assistant')?.portableAgent;
+  if(assistant){
+    if(resources.model)assistant.model=resources.model;
+    if(resources.reasoningEffort)assistant.reasoningEffort=resources.reasoningEffort;
+  }
   // Chat selections are already encoded in the agent grants. They are not executable Build steps.
   bundle.graph.nodes=bundle.graph.nodes.filter(n=>['input','agent','system'].includes(n.kind));
   bundle.graph.edges=bundle.graph.edges.filter(e=>bundle.graph.nodes.some(n=>n.id===e.from));

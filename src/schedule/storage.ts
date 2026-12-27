@@ -177,10 +177,10 @@ export async function updateSchedule(
   });
 }
 
-export async function deleteSchedule(id: string): Promise<boolean> {
+export async function deleteSchedule(id: string, matches: (item: ScheduleItem) => boolean = () => true): Promise<boolean> {
   return mutate(async () => {
     const items = await listSchedules();
-    const next = items.filter((item) => item.id !== id);
+    const next = items.filter((item) => item.id !== id || !matches(item));
     if (next.length === items.length) {
       return false;
     }

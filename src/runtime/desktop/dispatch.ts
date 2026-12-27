@@ -2,8 +2,9 @@ import type { System } from '../core/graph';
 import { builtinTool, portableAgentSchema,uploadedModelCommand,uploadedModelRef } from '../contracts/portable';
 import type { ServerWorkerStatus } from '../contracts/server-status';
 import { validateRelativePath } from '../sync/project';
+import type { PortableAgent } from '../contracts/portable';
 
-export type ChatResources={live?:boolean;agent?:string;systems?:string[];skills:string[];extensions:string[];files:string[]};
+export type ChatResources={live?:boolean;agent?:string;model?:string;reasoningEffort?:PortableAgent['reasoningEffort'];systems?:string[];skills:string[];extensions:string[];files:string[]};
 // Cross-script hints always require a user-confirmed match.
 export function agentKey(value:string){
   const letters:Record<string,string>={ت:'t',ط:'t',ل:'l',گ:'g',ک:'k',ك:'k',ر:'r',م:'m',ن:'n',ب:'b',پ:'p',د:'d',س:'s',ص:'s',ث:'s',ز:'z',ذ:'z',ف:'f',چ:'ch',ج:'j',ه:'h',خ:'kh',ش:'sh',ق:'gh',غ:'gh',و:'v',ی:'y'};
@@ -45,6 +46,7 @@ async function capability(prefix:string,value:string){
   const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)));
   return prefix+'.'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
 }
+export const serverModelCapability = (model: string) => capability('model', model);
 export async function checkServer(bundle:{graph:System;dependencies:Record<string,System>},workers?:ServerWorkerStatus[]){
   const required=new Map<string,string>([['build.data.v1','Build']]);
   const model=async (name:string)=>{

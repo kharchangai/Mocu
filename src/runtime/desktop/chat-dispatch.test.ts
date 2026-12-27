@@ -1,6 +1,6 @@
 import {it,expect,vi} from 'vitest';
 import {prepareChat} from './chat-dispatch';
-import {validateRelease} from '../core/portable-execution';
+import {executeRelease,validateRelease} from '../core/portable-execution';
 import {candidatePaths} from './task-files';
 
 vi.mock('../../chat/agent/agent-loader',()=>({listAvailableAgents:async()=>[
@@ -33,6 +33,28 @@ it('publishes real named dependencies and no local paths for an arbitrary saved 
 });
 it('only suggests explicit relative paths and excludes credential files',()=>{
   expect(candidatePaths('Read docs/ and src/a.ts .env private.key credentials.json ../outside.md')).toEqual(['docs','src/a.ts']);
+});
+
+it('runs server chat with the chosen model and thinking level on the provider request', async()=>{
+  const {configuredModel,modelCapability}=await import('../../../server/worker/model');
+  const profile={id:'c',token:'test',scope:'p',url:'http://localhost'};
+  const workers=[{id:'vps',kind:'server' as const,state:'ready' as const,lastSeen:1,activeRun:null,capabilities:['build.data.v1',modelCapability('chosen-model')]}];
+  const resources={skills:[],extensions:[],files:[],model:'chosen-model',reasoningEffort:'high' as const};
+  const bundle=await prepareChat(profile,'','job','Question',resources,workers);
+  const fetch=vi.fn(async(_url:URL,_options:RequestInit)=>Response.json({choices:[{message:{content:'Answer'}}]}));
+  vi.stubEnv('MOCU_MODELS','');
+  vi.stubEnv('MOCU_MODEL_NAME','chosen-model');
+  vi.stubEnv('MOCU_MODEL_BASE_URL','https://provider.invalid/v1');
+  vi.stubEnv('MOCU_MODEL_API_KEY','fixture');
+  vi.stubGlobal('fetch',fetch);
+  try {
+    const result=await executeRelease(bundle.graph,'Question',new AbortController().signal,'job',undefined,undefined,configuredModel());
+    expect(result.output).toBe('Answer');
+    expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toMatchObject({model:'chosen-model',reasoning:{effort:'high'}});
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
 });
 
 it('adds real server tools to default server chat only when the worker grants them', async()=>{

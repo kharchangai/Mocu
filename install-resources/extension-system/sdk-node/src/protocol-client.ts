@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+const parentCommand = new AsyncLocalStorage<string | undefined>();
 import { createInterface } from "node:readline";
 
 import { HOST_METHODS } from "@mocu/extension-contracts";
@@ -85,6 +87,10 @@ export class JsonRpcProtocolClient {
 
     const id = this.nextRequestId++;
 
+    const mocuParent = parentCommand.getStore();
+    if (method === HOST_METHODS.agentsRun && mocuParent && typeof params === "object") {
+      params = { ...params, mocuParent };
+    }
     const request: JsonRpcRequest = {
       jsonrpc: "2.0",
       id,
@@ -193,7 +199,9 @@ export class JsonRpcProtocolClient {
     }
 
     try {
-      const result = await handler(request.params);
+      const context = (request.params as { context?: { mocuParent?: unknown } } | null)?.context;
+      const key = context?.mocuParent;
+      const result = await parentCommand.run(typeof key === "string" ? key : undefined, () => handler(request.params));
 
       const response: JsonRpcSuccess = {
         jsonrpc: "2.0",

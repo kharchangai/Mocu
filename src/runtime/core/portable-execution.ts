@@ -131,8 +131,9 @@ export async function executeRelease(value:unknown,input:unknown,signal:AbortSig
             if(chain.length>8)throw new Error('Child agent nesting limit');
             const selected=exact(definition.model);
             if(definition.tools.length&&!selected.chat)throw new Error('Model does not support tool calls');
+            if(definition.reasoningEffort&&!selected.chat)throw new Error('Model does not support selecting a thinking level');
             return executePortableAgent(definition,args,async(messages,grants)=>{
-              return journal('model',async()=>selected.chat?selected.chat(messages,grants,signal):{content:await selected.complete({system:String(messages[0].content),prompt:String(messages[1].content)},signal)});
+              return journal('model',async()=>selected.chat?selected.chat(messages,grants,signal,definition.reasoningEffort):{content:await selected.complete({system:String(messages[0].content),prompt:String(messages[1].content)},signal)});
             },async(tool,parameters)=>{
               if(tool.kind==='agent'){
                 const child=agent.library&&Object.prototype.hasOwnProperty.call(agent.library,tool.ref)?agent.library[tool.ref]:undefined;

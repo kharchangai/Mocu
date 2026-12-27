@@ -8,8 +8,8 @@ const replySchema=z.object({content:z.string().nullable(),tool_calls:z.array(z.o
 export function uploadedModelHost(name:string,host:ToolHost|undefined):ModelHost|undefined{
   const ref=uploadedModelRef(name);
   if(!ref||!host)return;
-  const chat:AgentModel=async(messages,tools,signal)=>{
-    const reply=await host.invoke('extension',ref,uploadedModelCommand,{messages,tools},signal);
+  const chat:AgentModel=async(messages,tools,signal,reasoningEffort)=>{
+    const reply=await host.invoke('extension',ref,uploadedModelCommand,{messages,tools,...(reasoningEffort?{reasoningEffort}:{})},signal);
     if(reply&&typeof reply==='object'&&'error' in reply)throw Error(String(reply.error).slice(0,500));
     return replySchema.parse(reply);
   };

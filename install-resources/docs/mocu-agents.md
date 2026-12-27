@@ -38,6 +38,7 @@ A **saved specialist agent** is a reusable AI persona defined once and invoked f
 - **agents** — other saved agents it can delegate to; these are its sub-agents.
 - **extensions** — extensions enabled for it.
 - **llm** — an optional specific model. An empty value means the default model.
+- **buildSystemIds** — optional exact saved Build workflow IDs this agent may call. An explicit empty list grants no workflow access.
 
 Agents are stored under Mocu’s app-data `agents` folder and listed on the **Agents** page in the sidebar. Users can create, edit, and delete agents there.
 
@@ -48,6 +49,8 @@ Agents are stored under Mocu’s app-data `agents` folder and listed on the **Ag
 - Agents do **not** run autonomously in chat. They are offered to the model as callable tools, and the model invokes an agent when the request matches.
 
 Chat’s `/agent` tool is separate from the extension SDK APIs for discovering and invoking saved agents.
+
+In the current development checkout, a local saved agent can list or run its authorized workflows through `use_build_system`. When the caller supplies a workflow selection, the permitted IDs are its intersection with the saved list (or the caller's selection if the saved list is absent). If both are absent, the runner exposes no callable workflows. `inspect_build_run` can inspect the enclosing workflow's history during a step, or permitted workflow history for a standalone agent. To attach a workflow on the canvas or grant package references, see [Build](mocu-build.md#reuse-a-saved-workflow).
 
 ## Creating and managing agents from chat
 
