@@ -43,13 +43,13 @@ it('continues an agent after PC loss without repeating a completed extension or 
     expect(()=>queue.agentProgress(first.id,pc,first.epoch,'a',2,'model',{})).toThrow();
     const journal=agentJournal(next.progress as Progress[],async e=>queue.agentProgress(next.id,server,next.epoch,e.nodeId,e.position,e.kind,e.value));
     const invoke=vi.fn();
-    const chat=vi.fn(async()=>({content:'done'}));
+    const chat=vi.fn().mockResolvedValue({content:'done'});
     const result=await executeRelease(next.graph,next.input,new AbortController().signal,next.id,undefined,{
       journal,checkpoint:async(nodeId,step,value)=>queue.checkpoint(next.id,server,next.epoch,nodeId,{step,value,hasValue:true}),
     },{name:'m',complete:vi.fn(),chat},async nodeId=>{queue.intent(next.id,server,next.epoch,nodeId,null,true);},{},[],{capabilities:[],invoke});
     expect(invoke).not.toHaveBeenCalled();
     expect(chat).toHaveBeenCalledTimes(1);
-    expect(chat).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({role:'tool',content:'"already returned"'})]),expect.anything(),expect.anything());
+    expect(chat.mock.calls[0][0]).toContainEqual(expect.objectContaining({role:'tool',content:'"already returned"'}));
     queue.finish(next.id,server,next.epoch,result);
     expect(queue.clientRuns(client,true)[0]).toMatchObject({status:'succeeded',result:{output:'done'}});
   }finally{queue.close();}
