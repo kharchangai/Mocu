@@ -168,6 +168,7 @@ import {
   type FindFileInput,
 } from "./tools/filesystem";
 import { askUserTool, askUserForClarification } from "./tools/ask-user-tool";
+import { createPluginManager } from "./tools/plugin-manager";
 
 import {
   saveProjectMemory,
@@ -1795,8 +1796,9 @@ const callProjectAgentWithHistorySession =
     });
     const triggers=triggerManager(normalizedProjectPath);
     const liveShares=liveShareManager(normalizedProjectPath);
+    const pluginManager = createPluginManager(normalizedProjectPath);
     const availableTools = [
-      ...(!suppressMemorySave ? [background,triggers,liveShares] : []),
+      ...(!suppressMemorySave ? [background,triggers,liveShares,pluginManager] : []),
       askUserTool, scheduleTool, desktopVisionTool, desktopNotificationTool, generateImageTool, generateVideoTool, terminalTool, perplexitySearchTool, summarizeTextTool,
       textToSpeechTool, speechControlTool, skillLoaderTool, createAgentTool,
       ...agentManagementTools,
@@ -1828,6 +1830,7 @@ const callProjectAgentWithHistorySession =
     const catalog = new Map(availableTools.map(item => [item.name, item] as const));
     const active = initialProjectTools(userText, [...catalog.keys()]);
     if (!suppressMemorySave) {active.add(background.name);active.add(liveShares.name);}
+    if (!suppressMemorySave && /plugins?|mcp|پلاگین|افزونه/i.test(userText)) active.add(pluginManager.name);
     if (!suppressMemorySave && /trigger|automation|whenever|every time|تریگر|تریگرها|خودکار|هر وقت|هر زمان|هر بار/i.test(userText)) active.add(triggers.name);
     if (/[a-z]:[\\/]/i.test(userText)) {
       active.add(findFileTool.name);
@@ -1895,6 +1898,11 @@ const callProjectAgentWithHistorySession =
     const bindActive = () => llm.bindTools(toolDefinitions as Parameters<typeof llm.bindTools>[0]);
     let llmWithTools = bindActive();
     const toolExecutor = createProjectToolExecutor(terminalTool, runnableConfig, currentUserMessage);
+    if (!suppressMemorySave) toolExecutor.registerTool({
+      name: pluginManager.name,
+      description: pluginManager.description,
+      execute: (args, context) => pluginManager.invoke(pluginManager.schema.parse(args), toolInvocationConfig(runnableConfig, context)),
+    });
     const javascriptDemoTool = createJavaScriptDemoTool(normalizedProjectPath);
     toolExecutor.registerTool({
       name: javascriptDemoTool.name,

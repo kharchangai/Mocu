@@ -64,7 +64,7 @@ Per-OS setup steps (Windows, macOS, Ubuntu/Debian) are in the [install guide](ht
 
 ## Desktop CLI
 
-Open Mocu and copy the example from **Settings → CLI** to discover JSON commands for documents, Build workflows, schedules and more. The [desktop CLI guide](install-resources/docs/mocu-desktop-cli.md) shows how to call them from a terminal or another program.
+Open Mocu and copy the example from **Settings → Command Line & Integrations** to discover JSON commands for documents, Build workflows, schedules and more. The [desktop CLI guide](install-resources/docs/mocu-desktop-cli.md) shows how to call them from a terminal or another program. Use the same Settings section to copy a [local MCP configuration](install-resources/docs/mocu-desktop-cli.md#connect-another-app-with-mcp) for Claude Desktop, VS Code or another app that supports MCP over stdio.
 
 Use the [Mocu plugin for ChatGPT](install-resources/docs/mocu-chatgpt.md) to install those commands in ChatGPT Desktop or connect privately from a cloud chat.
 

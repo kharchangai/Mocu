@@ -265,8 +265,25 @@ export async function importMcpServers(
 ): Promise<{ imported: number; warnings: string[] }> {
   const { importMcpServersDocument } = await import('./config');
   const result = importMcpServersDocument(text);
+  const { imported, warnings } = await persistMcpImport(result, false);
+  return { imported, warnings };
+}
 
+export async function installMcpPlugin(text: string, root?: string) {
+  const { preparePluginImport } = await import('./plugin-import');
+  return persistMcpImport(preparePluginImport(text, root), true);
+}
+
+async function persistMcpImport(
+  result: ReturnType<typeof import('./config').importMcpServersDocument>,
+  skipExisting: boolean,
+) {
+  const installedIds: string[] = [];
   for (const config of result.servers) {
+    if (skipExisting && await getStoredMcpConfig(config.id)) {
+      result.warnings.push(`“${config.name}” is already installed and was skipped.`);
+      continue;
+    }
     await saveStoredMcpConfig(config);
     const secrets = result.secrets[config.id] ?? {};
     const existing = await getStoredMcpSecrets(config.id);
@@ -278,10 +295,11 @@ export async function importMcpServers(
         ? { headers: { ...(existing.headers ?? {}), ...secrets.headers } }
         : {}),
     });
+    installedIds.push(config.id);
   }
 
   notifyListeners();
-  return { imported: result.servers.length, warnings: result.warnings };
+  return { imported: installedIds.length, installedIds, warnings: result.warnings };
 }
 
 /** Lists stored servers with current connection status and tool counts. */

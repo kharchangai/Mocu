@@ -39,6 +39,17 @@ The available schema for this run is authoritative. Saved-agent tool groups such
 - `extract_typed_fields` takes state (text, object or array), fields and optional reference_date. Example fields: {"deadline":{"type":"date"},"quantity":{"type":"number"}}. Types include text, number, date, datetime, time, duration, list, estimate and forecast. Requires the OpenRouter API key. Keep estimates distinct from observed facts.
 - `find_relevant_skills` takes userRequest and returns candidate names and descriptions. Use load_skill with an exact skillName before applying instructions.
 
+## Plugin discovery and installation
+
+`manage_plugins` is a foreground desktop chat tool for finding compatible MCP connections. It is not available to background project runs.
+
+| Action | Key parameters | Result |
+|---|---|---|
+| `search` | `name` (1–100 characters), optional `source` (`all`, `online`, `local`; default searches both) | Candidate IDs, source, optional version, installation availability and setup issues. Search uses the public MCP Registry and a bounded scan of Downloads and the project. |
+| `install` | `candidate` (ID from the latest search in this run) | Shows a native confirmation before saving and connecting new entries. A declined install does not save or launch anything. Existing IDs are skipped; connection errors can leave a saved but disconnected entry. |
+
+Search before installing, ask the user to choose if distinct matches fit, and install only on an explicit request and native approval. Do not retry a declined install or invent candidate IDs or credentials. Select the connected server using `/mcp` in the next message. See [Plugins](mocu-mcp.md#find-and-install-a-plugin-from-chat) for supported configurations and limitations.
+
 ## Media and previews
 
 - `generate_image` takes prompt and optional resolution (1K, 2K, 4K), aspect_ratio and input_references. Use the configured image API and only relevant reference images.

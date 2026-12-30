@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { expect, it, vi } from 'vitest';
-import { createChatGptServer } from './chatgpt-tools';
+import { createDesktopMcpServer } from './desktop-mcp-tools';
 
 it('discovers new commands and passes arguments and desktop errors over MCP', async () => {
   const schema = { type: 'object', properties: { confirm: { const: true }, input: {} } };
@@ -11,7 +11,7 @@ it('discovers new commands and passes arguments and desktop errors over MCP', as
     if (!('confirm' in args)) throw new Error('Desktop confirmation required');
     return { id: 'operation-id' };
   });
-  const server = createChatGptServer(callDesktop);
+  const server = createDesktopMcpServer(callDesktop);
   const client = new Client({ name: 'test-client', version: '1' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);

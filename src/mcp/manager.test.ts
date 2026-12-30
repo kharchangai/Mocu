@@ -18,6 +18,7 @@ import {
   refreshServerTools,
   saveMcpServer,
   importMcpServers,
+  installMcpPlugin,
 } from './manager';
 import { getMcpServerTools } from './manager';
 import {
@@ -141,6 +142,23 @@ describe('MCP manager (stdio, real fixture server)', () => {
     await expect(
       callMcpTool('fixture', 'echo', { text: 'x' }),
     ).rejects.toBeInstanceOf(McpTransportError);
+  });
+
+  it('installs a local plugin without starting it or replacing an installed connection', async () => {
+    const config = JSON.stringify({ mcpServers: { fixture: {
+      command: process.execPath,
+      args: ['${PLUGIN_ROOT}/fixture-server.mjs'],
+    } } });
+    const root = fileURLToPath(new URL('./testing', import.meta.url));
+    await expect(installMcpPlugin(config)).rejects.toThrow('Choose the plugin folder');
+    expect(await listMcpServers()).toEqual([]);
+    expect((await installMcpPlugin(config, root)).imported).toBe(1);
+    expect((await installMcpPlugin(config, root + '-other')).imported).toBe(0);
+    expect(await listMcpServers()).toMatchObject([{ status: 'disconnected', toolCount: 0 }]);
+    await expect(connectMcpServer('fixture')).rejects.toBeInstanceOf(McpApprovalRequiredError);
+    await connectMcpServer('fixture', { approve: true });
+    expect((await callMcpTool('fixture', 'echo', { text: 'installed plugin' })).text)
+      .toBe('echo: installed plugin');
   });
 
   it('distinguishes tool-reported errors from protocol and transport errors', async () => {

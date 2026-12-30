@@ -786,7 +786,7 @@ export function ChatSidebar({
             {([
               ['Automation', [['schedule','Schedule',CalendarDays],['triggers','Triggers',Zap]]],
               ['Workspace', [['agents','Agents',Bot],['skills','Skills',Star],['docs','Docs',BookOpen],['notes','Notes',StickyNote]]],
-              ['Integrations', [['extensions','Extensions',Puzzle],['mcp','MCP',Cable],['app','Apps',AppWindow]]],
+              ['Integrations', [['extensions','Extensions',Puzzle],['mcp','Plugins',Cable],['app','Apps',AppWindow]]],
             ] as const).map(([title,items])=><section key={title}>
               <h3>{title}</h3>
               {items.map(([id,label,Icon])=><NavButton key={id} label={label} icon={<Icon size={16}/>} active={activeItem===id}

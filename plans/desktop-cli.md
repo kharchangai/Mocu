@@ -2,7 +2,7 @@
 
 **Goal and scope:** Make Mocu's desktop operations callable from other programs through discoverable JSON commands. Reuse application services and their existing permissions, while keeping local automation distinct from Personal Server administration.
 
-**State (2026-12-27, local changes on `618c8d3`):** The CLI now covers the principal desktop workflows across chat, projects, Build, documents, notes, schedules, triggers, agents, skills, extensions, MCP, settings, ChatGPT account, the paired server, shares and mirrors. Long-running commands report operation IDs. The [guide](../install-resources/docs/mocu-desktop-cli.md) records supported operations and remaining gaps.
+**State (2026-12-28, committed at `4e16a3e`):** The CLI now covers the principal desktop workflows across chat, projects, Build, documents, notes, schedules, triggers, agents, skills, extensions, MCP, settings, ChatGPT account, the paired server, shares and mirrors. Long-running commands report operation IDs. The [guide](../install-resources/docs/mocu-desktop-cli.md) records supported operations and remaining gaps.
 
 **Evidence:** The [desktop command tests](../src/automation/desktop-commands.test.ts) use the same Build store and executor to create, amend, run, trace and delete a data workflow. See [project status](../PROJECT_STATUS.md) for checks and [architecture](../ARCHITECTURE.md#startup) for the service boundary.
 
@@ -14,4 +14,6 @@ The overrideInput regression passed in Vitest. After reload verify system.run ad
 
 The [ChatGPT plugin](../install-resources/docs/mocu-chatgpt.md) uses the same CLI session. A local stdio MCP client found 162 commands and read the Build list on December 27. Next, register a private tunnel with the intended ChatGPT workspace and verify tool discovery and a harmless read from a ChatGPT conversation.
 
-For local threads, use the repository's Mocu Local plugin source instead of the tunnel. The packaged launch command worked against the live desktop; verify discovery and installation from the ChatGPT Desktop Plugins picker.
+For local threads, use the repository's Mocu Local plugin source instead of the tunnel. The packaged launch command worked against the live desktop; verify discovery and installation from the ChatGPT Desktop Plugins picker, confirm the local Mocu plugin icon appears in the composer, discover the catalog and run a harmless `system.list` from a local thread. The icon is a local manifest/asset change, not verified in the UI. Keep private-tunnel acceptance separate.
+
+Local changes on 2026-12-28 bundle the shared stdio bridge and add copyable local MCP settings for VS Code and clients that use `mcpServers`. See the [setup guide](../install-resources/docs/mocu-desktop-cli.md#connect-another-app-with-mcp). Next, copy the settings from an installed build into each client, discover commands and run `system.list`. Record the client version, session target, configuration location and actual result. For VS Code, distinguish editor discovery from a harmless call in a current Copilot session; if needed, follow the guide for native Copilot Global configuration on the same host. Test Claude Desktop separately after fully quitting and reopening it. Leave the existing ChatGPT plugin and tunnel checks separate. These checks are pending.

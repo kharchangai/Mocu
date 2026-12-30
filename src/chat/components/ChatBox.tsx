@@ -250,6 +250,8 @@ function getProjectAgentFailureDetails(
 
 type ChatBoxProps = {
   chatId: string | null;
+  initialDraft?: string;
+  onInitialDraftUsed?: () => void;
   messages: ChatMessage[];
   agentName?: string;
   projectPath?: string;
@@ -311,6 +313,8 @@ function convertToLangChainMessages(
 
 export function ChatBox({
   chatId,
+  initialDraft = '',
+  onInitialDraftUsed,
   messages,
   agentName = 'Mocu',
   projectPath = '',
@@ -334,7 +338,10 @@ export function ChatBox({
 
   const askUserQuestion = useSyncExternalStore(subscribeToAskUserQuestions, () => getPendingAskUserQuestion(chatId));
 
-  const [draftMessage, setDraftMessage] = useState('');
+  const [draftMessage, setDraftMessage] = useState(initialDraft);
+  useEffect(() => {
+    if (initialDraft) onInitialDraftUsed?.();
+  }, [initialDraft, onInitialDraftUsed]);
   const [rerunModelByMessageId, setRerunModelByMessageId] = useState<
     Record<string, { model: string | null; reasoningEffort: GatewayReasoningEffort | null }>
   >({});
@@ -1905,6 +1912,7 @@ export function ChatBox({
         key={`chat-input-${chatId ?? 'new-chat'}`}
         chatId={chatId}
         value={draftMessage}
+        autoFocus={Boolean(initialDraft)}
         askUserQuestion={askUserQuestion}
         onAskUserAnswer={handleAskUserAnswer}
         onValueChange={setDraftMessage}

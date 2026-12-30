@@ -12,7 +12,8 @@
     "server:check": "tsc --noEmit -p tsconfig.server.json",
     "server:build": "npm run server:check && node server/build.mjs",
     "mocu": "node server/dist/mocu.mjs",
-    "chatgpt:build": "esbuild cli/chatgpt.ts --bundle --platform=node --format=cjs --target=node22 --outfile=plugins/mocu/dist/bridge.cjs"
+    "desktop-mcp:build": "esbuild cli/desktop-mcp.ts --bundle --platform=node --format=cjs --target=node22 --outfile=plugins/mocu/dist/bridge.cjs",
+    "chatgpt:build": "npm run desktop-mcp:build"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "^0.84.1",

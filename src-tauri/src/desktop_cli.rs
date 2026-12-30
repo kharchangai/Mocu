@@ -228,6 +228,24 @@ pub fn desktop_cli_example() -> Result<String, String> {
 }
 
 #[tauri::command]
+pub fn desktop_mcp_launch(app: AppHandle) -> Result<Value, String> {
+    let mut bridge = app
+        .path()
+        .resolve(
+            "install-resources/mcp/bridge.cjs",
+            tauri::path::BaseDirectory::Resource,
+        )
+        .map_err(|error| error.to_string())?;
+    if cfg!(debug_assertions) && !bridge.is_file() {
+        bridge = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins/mocu/dist/bridge.cjs");
+    }
+    if !bridge.is_file() {
+        return Err("The desktop MCP bridge is missing. Rebuild or update Mocu.".into());
+    }
+    Ok(json!({ "command": "node", "args": [bridge] }))
+}
+
+#[tauri::command]
 pub fn desktop_cli_ready(
     window: WebviewWindow,
     state: State<'_, DesktopCli>,

@@ -10,7 +10,7 @@ With the desktop app running, `mocu desktop` calls the same local services used 
 
 ## Open Mocu and run a command
 
-Mocu starts its local CLI automatically. In an installed build, open **Settings → CLI**, then copy and run the example command in your terminal. It uses the bundled `mocu-cli` executable via its full path, so you do not need to change your PATH, install Node.js, or set a token. If that executable is already on your PATH, just use `mocu-cli commands`. Replace `commands` with the operation you want.
+Mocu starts its local CLI automatically. In an installed build, open **Settings → Command Line & Integrations**, then copy and run the example command in your terminal. It uses the bundled `mocu-cli` executable via its full path, so you do not need to change your PATH, install Node.js, or set a token. If that executable is already on your PATH, just use `mocu-cli commands`. Replace `commands` with the operation you want.
 
 In a source checkout, start Mocu as usual with `npm run tauri dev` and use `npm run mocu -- desktop commands` from the repository root. For machine use, run `node server/dist/mocu.mjs desktop commands` to get JSON without npm's script banner.
 
@@ -26,7 +26,21 @@ mocu-cli system.create --file graph.json
 mocu-cli system.run --file run.json
 ```
 
-`commands` returns command names, descriptions and JSON input schemas. Arguments can be provided as one JSON object via `--file <path>`, `--stdin`, or `--json <object>`. Calls without arguments send `{}`.
+`commands` returns command names, descriptions and JSON input schemas. Arguments can be provided as one JSON object via `--file <path>`, `--stdin`, or `--json <object>`. Calls without arguments send `{}`. The local protocol caps each request and response at 8 MiB. Use paged reads for large results where the command supports them.
+
+## Connect another app with MCP
+
+1. Open Mocu and finish first-run setup. Keep it open and run the other app under the same operating system account. Make sure the client can find Node.js 22 or later. If the client cannot find `node`, set `command` to the absolute path to the Node executable.
+2. In Mocu, open **Settings → Command Line & Integrations → Connect another app (MCP)**. Choose a format and copy the configuration. For VS Code, add the `mocu` entry under `servers` in `.vscode/mcp.json` or in your user MCP configuration. For Claude Desktop, add it under `mcpServers` in `claude_desktop_config.json`. Keep any existing entries. Other clients that support local MCP over stdio can use the same command and arguments in their own configuration format.
+3. Reload the configuration in your client (fully quit and reopen Claude Desktop), enable the Mocu server, and try `mocu_run` with `{"command":"system.list"}`. Use `mocu_commands` to discover commands and query an exact command's argument schema.
+
+For VS Code's current Copilot harness, editor-managed `servers` entries may be forwarded, but editor discovery alone does not establish that the Copilot session can call the tools. For new Copilot configurations, use the generic `mcpServers` preset with the same local command and arguments in Copilot Global (`~/.copilot/mcp-config.json`, or `$COPILOT_HOME/mcp-config.json` when set). Follow the [Copilot MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration#editor-forwarding-to-copilot) for entry fields such as `type: "stdio"` and selected tool names. Keep the harness on the Mocu host. The older Local harness is [scheduled for removal in February 2027](https://code.visualstudio.com/docs/agent-customization/migrate-customizations). Live Copilot acceptance has not been verified.
+
+The desktop build bundles the MCP bridge; a source checkout can also build it with `npm run desktop-mcp:build`. The bridge uses the same command catalog and approvals as the CLI. A connected client can access the local Mocu profile and receive its tool results, so configure it only in apps you trust. No MCP listener or tunnel is needed for local clients. Programs without MCP support can call the CLI directly; see the [ChatGPT plugin guide](mocu-chatgpt.md) for ChatGPT's own setup.
+
+If Settings says **The MCP bridge is unavailable in this build.**, use a build containing the bridge or rebuild from the source checkout. If the client connects but Mocu reports that it is still starting or awaiting initial setup, finish setup in Mocu and retry the read-only discovery or `system.list` command. The MCP client connecting is not, by itself, proof that desktop commands are ready.
+
+## Available desktop operations
 
 | Area | Operations |
 | --- | --- |
@@ -53,7 +67,7 @@ To replace saved Input node values for one `system.run`, pass `{"id":"<system ID
 
 The CLI returns a run ID immediately. Pass that ID to `run.get` to check status and read the result, or to `run.cancel` to request cancellation. Take the `historyId` from the completed job to read `run.trace`. Run status and cancellation handles are kept for recent runs during this desktop session. Recorded traces use the ordinary Build history. Cancellation cannot reverse actions already started. If a call times out, check the current state before retrying it.
 
-Commands that can take longer return an operation ID. Read them with `job.get` using that ID; for local Build runs use `run.get`. Open the target with `chat.open` or `chat.new` before `chat.send`. Include the target `chatId`, or `null` for an empty composer. Read the messages with `chat.get` after the send finishes.
+Commands that can take longer return an operation ID. Read them with `job.get` using that ID; for local Build runs use `run.get`. The current desktop command layer permits up to four active CLI Build runs and, separately, up to four active general CLI operations; each retains up to 32 recent job records in this desktop session. Completed records can be evicted as new jobs arrive. Open the target with `chat.open` or `chat.new` before `chat.send`. Include the target `chatId`, or `null` for an empty composer. Read the messages with `chat.get` after the send finishes.
 
 Use `agent.logs` to find recent local saved-agent runs. It accepts `agentId`, `extensionId`, ISO timestamps `since` and `until`, or `buildRunId` from `run.history`. The updated Node and Python SDKs forward an active Build command token on agent requests. Rebuild extensions shipping older SDKs or copy `context.mocuParent` into the params of `mocu.agents.run`. For unlinked requests filter by extension and time. Pass the returned diagnostic ID to `agent.log`:
 

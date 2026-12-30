@@ -480,7 +480,7 @@ export function importMcpServersDocument(
   }
 
   const servers: McpServerConfig[] = [];
-  const secrets: Record<string, { env?: Record<string, string>; headers?: Record<string, string> }> = {};
+  const secrets: Record<string, { env?: Record<string, string>; headers?: Record<string, string> }> = Object.create(null);
   const usedIds = new Set<string>();
 
   for (const [rawId, rawEntry] of Object.entries(entries)) {

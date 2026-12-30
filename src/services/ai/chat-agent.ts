@@ -170,6 +170,7 @@ import {
   type FindFileInput,
 } from "./tools/filesystem";
 import { askUserTool, askUserForClarification } from "./tools/ask-user-tool";
+import { createPluginManager } from "./tools/plugin-manager";
 
 import {
   buildDocsContextPrompt,
@@ -1595,8 +1596,10 @@ export const callChatAgent =
      */
     const graphDigestTool = createGraphDigestTool();
     const graphToolLogTool = createGraphToolLogTool();
+    const pluginManager = createPluginManager(typeof runnableConfig.configurable?.projectPath === "string" ? runnableConfig.configurable.projectPath : undefined);
     const llmWithTools = llm.bindTools([
       askUserTool,
+      pluginManager,
       generateImageTool,
       generateVideoTool,
       scheduleTool,
@@ -1631,6 +1634,11 @@ export const callChatAgent =
      * responsible for actually invoking the requested tool.
      */
     const toolExecutor = createToolExecutor(terminalTool, runnableConfig, currentUserMessage, typeof runnableConfig.configurable?.projectPath === "string" ? runnableConfig.configurable.projectPath : "");
+    toolExecutor.registerTool({
+      name: pluginManager.name,
+      description: pluginManager.description,
+      execute: (args, context) => pluginManager.invoke(pluginManager.schema.parse(args), toolInvocationConfig(runnableConfig, context)),
+    });
     toolExecutor.registerTool({
       name: askUserTool.name,
       description: askUserTool.description,

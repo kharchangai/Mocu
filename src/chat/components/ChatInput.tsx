@@ -132,6 +132,7 @@ export type AskUserQuestion = {
 
 export type ChatInputProps = {
   value?: string;
+  autoFocus?: boolean;
   chatId?: string | null;
   projectPath?: string;
   isLoading?: boolean;
@@ -224,6 +225,7 @@ const mergeMcpServersById = (
 
 export function ChatInput({
   value = '',
+  autoFocus = false,
   chatId = null,
   projectPath = '',
   isLoading = false,
@@ -2384,6 +2386,7 @@ export function ChatInput({
 
             <textarea
             ref={textareaRef}
+            autoFocus={autoFocus}
             value={safeValue}
             readOnly={speech.isRecording}
             onChange={handleMessageChange}

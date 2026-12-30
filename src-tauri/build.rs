@@ -83,6 +83,12 @@ fn prepare_install_resources() -> Result<(), Box<dyn std::error::Error>> {
         fs::create_dir_all(staged.join("server"))?;
         fs::copy(server, staged.join("server/mocu.mjs"))?;
     }
+    let desktop_mcp = project_root.join("plugins/mocu/dist/bridge.cjs");
+    println!("cargo:rerun-if-changed={}", desktop_mcp.display());
+    if desktop_mcp.is_file() {
+        fs::create_dir_all(staged.join("mcp"))?;
+        fs::copy(desktop_mcp, staged.join("mcp/bridge.cjs"))?;
+    }
     Ok(())
 }
 

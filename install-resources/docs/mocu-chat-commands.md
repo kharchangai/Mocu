@@ -70,7 +70,7 @@ See [Mocu Built-in Tools Reference](mocu-tools-reference.md) for the full tool l
 - [Mocu Projects](mocu-projects.md) — project chat, project memory
 - [Mocu Skills](mocu-skills.md) — `/skill` and the Skills page
 - [Mocu Extensions](mocu-extensions.md) — `/extension` and the Extensions page
-- [Mocu MCP Servers](mocu-mcp.md) — `/mcp` and the MCP page
+- [Mocu MCP Servers](mocu-mcp.md) — `/mcp` and the Plugins tab
 - [Mocu Agents](mocu-agents.md) — `/agent` and the Agents page
 - [Mocu Built-in Tools Reference](mocu-tools-reference.md) — agent tools and parameters
 

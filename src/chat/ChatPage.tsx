@@ -688,6 +688,13 @@ function ChatPage() {
     setActiveItem('new-chat');
   }, [startNewChat]);
 
+  const [pluginChatDraft, setPluginChatDraft] = useState('');
+  const clearPluginChatDraft = useCallback(() => setPluginChatDraft(''), []);
+  const handleFindPlugin = useCallback((name: string) => {
+    handleStartNormalChat();
+    setPluginChatDraft(`Find and install the MCP plugin for ${name}.`);
+  }, [handleStartNormalChat]);
+
   const handleToggleChats =
     useCallback((): void => {
       handleSidebarSelect('chats');
@@ -819,6 +826,8 @@ function ChatPage() {
           onOpenServer={()=>handleSidebarSelect('server')}
           key={activeChatId ?? currentProjectPath}
           chatId={activeChatId}
+          initialDraft={pluginChatDraft}
+          onInitialDraftUsed={clearPluginChatDraft}
           messages={
             activeChat?.messages ?? []
           }
@@ -882,7 +891,7 @@ function ChatPage() {
 
       case 'mcp':
         return (
-          <McpPage />
+          <McpPage onFindInChat={handleFindPlugin} />
         );
 
       case 'app':

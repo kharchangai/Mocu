@@ -37,11 +37,22 @@ export const Settings: React.FC<SettingsProps> = ({
 }) => {
   const [cliCommand, setCliCommand] = useState("");
   const [cliStatus, setCliStatus] = useState("");
+  const [mcpLaunch, setMcpLaunch] = useState<{ command: string; args: string[] } | null>(null);
+  const [mcpFormat, setMcpFormat] = useState("mcpServers");
+  const [mcpStatus, setMcpStatus] = useState("");
+  const mcpConfig = mcpLaunch ? JSON.stringify(mcpFormat === "servers"
+    ? { servers: { mocu: { type: "stdio", ...mcpLaunch } } }
+    : { mcpServers: { mocu: mcpLaunch } }, null, 2) : "";
   useEffect(() => {
     let active = true;
     void invoke<string>("desktop_cli_example").then((command) => {
       if (active) setCliCommand(command);
     }).catch(() => {});
+    void invoke<{ command: string; args: string[] }>("desktop_mcp_launch").then((launch) => {
+      if (active) setMcpLaunch(launch);
+    }).catch(() => {
+      if (active) setMcpStatus("The MCP bridge is unavailable in this build.");
+    });
     return () => { active = false; };
   }, []);
   // Shared LLM gateway settings
@@ -934,7 +945,7 @@ export const Settings: React.FC<SettingsProps> = ({
           </div>
         </section>
         <section className="settings-section">
-          <h5 className="settings-section-label" data-settings-section="cli" tabIndex={-1}>Command Line</h5>
+          <h5 className="settings-section-label" data-settings-section="cli" tabIndex={-1}>Command Line &amp; Integrations</h5>
           <div className="settings-card">
             <p className="settings-card-description">Use the CLI from a terminal on this computer while Mocu is running.</p>
             {cliCommand && <div className="settings-field">
@@ -948,6 +959,28 @@ export const Settings: React.FC<SettingsProps> = ({
               }}>Copy command</button>
               {cliStatus && <p role="status">{cliStatus}</p>}
             </div>}
+          </div>
+          <div className="settings-card">
+            <h4 className="settings-card-title">Connect another app (MCP)</h4>
+            <p className="settings-card-description">Add Mocu as a local MCP server. Keep Mocu open and make sure the client can run Node.js 22 or later.</p>
+            {mcpLaunch && <div className="settings-field">
+              <label className="settings-label" htmlFor="desktop-mcp-format">Client configuration format</label>
+              <select id="desktop-mcp-format" className="settings-input" value={mcpFormat} onChange={(event) => {
+                setMcpFormat(event.target.value);
+                setMcpStatus("");
+              }}>
+                <option value="mcpServers">Claude Desktop and other clients (mcpServers)</option>
+                <option value="servers">VS Code (servers)</option>
+              </select>
+              <textarea aria-label="Mocu MCP configuration" className="settings-input" rows={10} value={mcpConfig} readOnly onFocus={(event) => event.currentTarget.select()} />
+              <button type="button" className="settings-button-secondary" onClick={() => {
+                void navigator.clipboard.writeText(mcpConfig).then(
+                  () => setMcpStatus("Configuration copied."),
+                  () => setMcpStatus("Select the configuration above to copy it."),
+                );
+              }}>Copy configuration</button>
+            </div>}
+            {mcpStatus && <p role="status">{mcpStatus}</p>}
           </div>
         </section>
         <section className="settings-section">

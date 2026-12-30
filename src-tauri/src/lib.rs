@@ -151,6 +151,7 @@ pub fn run() {
             trigger_webhook::trigger_webhook,
             desktop_cli::desktop_cli_ready,
             desktop_cli::desktop_cli_example,
+            desktop_cli::desktop_mcp_launch,
             desktop_cli::desktop_cli_take,
             desktop_cli::desktop_cli_finish,
             chatgpt_account::chatgpt_status,

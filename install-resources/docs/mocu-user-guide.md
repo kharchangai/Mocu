@@ -54,7 +54,7 @@ The left sidebar is Mocu’s main navigation:
 | **Docs** | Searchable knowledge documents. See [Mocu Knowledge Docs](mocu-knowledge-docs.md). |
 | **Notes** | Quick personal notes the AI remembers. See [Mocu Notes](mocu-notes.md). |
 | **Extensions** | Installable add-ons that give the AI new tools. See [Mocu Extensions](mocu-extensions.md). |
-| **MCP** | Connect external MCP servers to make their tools available. See [Mocu MCP Servers](mocu-mcp.md). |
+| **Plugins** | Find, import and connect compatible external MCP servers to make their tools available. See [Mocu MCP Servers](mocu-mcp.md). |
 | **Agents** | Create and manage custom specialist agents. See [Mocu Agents](mocu-agents.md). |
 | **Settings** | Configure API keys, models, speech, and retrieval. See [Mocu Settings](mocu-settings.md). |
 

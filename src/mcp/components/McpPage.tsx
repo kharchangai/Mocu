@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { confirm } from '@tauri-apps/plugin-dialog';
-import { LoaderCircle, Plus, RefreshCw, Upload } from 'lucide-react';
+import { Cable, ChevronDown, FileJson, Globe, LoaderCircle, MessageSquare, Plug, Plus, RefreshCw, Search } from 'lucide-react';
 import { IntegrationActions, IntegrationEmpty, IntegrationSearch } from '../../components/IntegrationControls';
 import { ResourceDeleteDialog } from '../../components/ResourceDeleteDialog';
 
-import { importMcpServers } from '../manager';
+import { normalizeMcpServerId } from '../config';
+import { PluginDialog, PluginImportDialog } from './PluginImportDialog';
 import {
   connectMcpServer,
   disconnectMcpServer,
@@ -86,8 +87,8 @@ function formToDraft(form: FormState): { config: McpServerConfig; secrets: Recor
   const connectTimeout = Number(form.connectTimeoutSeconds);
 
   const config: McpServerConfig = {
-    id: form.id,
-    name: form.name.trim() || form.id,
+    id: form.id.trim() || normalizeMcpServerId(form.name),
+    name: form.name.trim() || form.id.trim(),
     transport: form.transport,
     enabled: form.enabled,
     authType: form.authType,
@@ -135,8 +136,9 @@ function formToDraft(form: FormState): { config: McpServerConfig; secrets: Recor
   return { config, secrets };
 }
 
-export function McpPage() {
+export function McpPage({ onFindInChat }: { onFindInChat: (name: string) => void }) {
   const [servers, setServers] = useState<McpServerSummary[]>([]);
+  const [pluginName, setPluginName] = useState('');
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [loading, setLoading] = useState(true);
@@ -146,8 +148,7 @@ export function McpPage() {
   const [serverToDelete, setServerToDelete] = useState<McpServerSummary | null>(null);
 
   const [showImport, setShowImport] = useState(false);
-  const [importText, setImportText] = useState('');
-  const [importWarnings, setImportWarnings] = useState<string[]>([]);
+  const [installMessage, setInstallMessage] = useState('');
 
   const [editorTarget, setEditorTarget] = useState<
     { mode: 'add' } | { mode: 'edit'; serverId: string } | null
@@ -253,12 +254,14 @@ export function McpPage() {
     [refresh],
   );
 
-  const openAdd = useCallback(() => {
-    setForm(emptyForm());
+  const openAdd = useCallback((transport: FormState['transport'] = 'streamable-http') => {
+    setPageError(null);
+    setForm({ ...emptyForm(), transport });
     setEditorTarget({ mode: 'add' });
   }, []);
 
   const openEdit = useCallback((summary: McpServerSummary) => {
+    setPageError(null);
     const { config } = summary;
     setForm({
       id: config.id,
@@ -289,6 +292,11 @@ export function McpPage() {
     }
 
     const { config, secrets } = formToDraft(form);
+    if (editorTarget.mode === 'add' && (await listMcpServers()).some(
+      ({ config: existing }) => existing.id === normalizeMcpServerId(config.id),
+    )) {
+      throw new Error('A connection with this ID already exists. Choose a different name or server ID.');
+    }
 
     // Encode the secret-shaped values into the secrets record shape used by
     // the storage layer.
@@ -312,14 +320,6 @@ export function McpPage() {
     setEditorTarget(null);
     await refresh();
   }, [editorTarget, form, refresh]);
-
-  const handleImport = useCallback(async (): Promise<void> => {
-    const result = await importMcpServers(importText);
-    setImportWarnings(result.warnings);
-    if (result.imported > 0) {
-      await refresh();
-    }
-  }, [importText, refresh]);
 
   const handleTest = useCallback(
     (summary: McpServerSummary): Promise<void> =>
@@ -443,49 +443,69 @@ export function McpPage() {
   });
 
   return (
-    <section className="mcp-page integration-page">
-      <header className="mcp-header">
-        <div className="mcp-heading">
-          <h1>MCP Servers</h1>
-          <p>Connect tool servers and choose them in chat with <code>/mcp</code>.</p>
-        </div>
-
-        <div className="mcp-header-actions">
-          <button
-            type="button"
-            className="mcp-button"
-            disabled={loading}
-            onClick={() => void refresh()}
-          >
-            <RefreshCw size={16} aria-hidden="true" /> Refresh
-          </button>
-          <button
-            type="button"
-            className="mcp-button"
-            onClick={() => {
-              setPageError(null);
-              setImportWarnings([]);
-              setShowImport(true);
-            }}
-          >
-            <Upload size={16} aria-hidden="true" /> Import JSON
-          </button>
-          <button
-            type="button"
-            className="mcp-button mcp-button--primary"
-            onClick={openAdd}
-          >
-            <Plus size={16} aria-hidden="true" /> Add Server
-          </button>
-        </div>
+    <section className="mcp-page integration-page plugins-page">
+      <div className="plugins-workspace">
+      <header className="plugins-heading">
+        <h1>Plugins</h1>
+        <p>Bring tools from other apps into your Mocu chats.</p>
       </header>
 
+      <section className="plugins-discover" aria-labelledby="plugins-discover-title">
+        <div className="plugins-discover-heading">
+          <span className="plugins-discover-icon" aria-hidden="true"><Search size={20} /></span>
+          <div>
+            <h2 id="plugins-discover-title">Find a plugin</h2>
+            <p>Ask Mocu to look in the MCP Registry and on this computer.</p>
+          </div>
+        </div>
+        <form className="plugins-find-form" onSubmit={(event) => {
+          event.preventDefault();
+          if (pluginName.trim()) onFindInChat(pluginName.trim());
+        }}>
+          <label htmlFor="plugin-find-name">Plugin name</label>
+          <div className="plugins-find-controls">
+            <input id="plugin-find-name" value={pluginName} onChange={(event) => setPluginName(event.target.value)}
+              placeholder="e.g. Obsidian" required maxLength={100} autoComplete="off" aria-describedby="plugins-find-hint" />
+            <button type="submit" className="mcp-button mcp-button--primary ts-button" disabled={!pluginName.trim()}>
+              <MessageSquare size={16} aria-hidden="true" /> Find in chat
+            </button>
+          </div>
+          <p id="plugins-find-hint">Opens a draft in a new chat for you to review and send.</p>
+        </form>
+        <details className="plugins-manual">
+          <summary><Plus size={16} aria-hidden="true" /> Add manually <ChevronDown size={16} aria-hidden="true" /></summary>
+          <div className="plugins-manual-actions">
+          <button type="button" className="mcp-button mcp-button--primary ts-button" onClick={() => {
+            setInstallMessage('');
+            setShowImport(true);
+          }}><FileJson size={17} aria-hidden="true" /> Import JSON</button>
+          <button type="button" className="mcp-button" onClick={() => openAdd()}>
+            <Globe size={17} aria-hidden="true" /> Server URL
+          </button>
+          <button type="button" className="mcp-button" onClick={() => openAdd('stdio')}>
+            <Cable size={17} aria-hidden="true" /> Local command
+          </button>
+          </div>
+        </details>
+      </section>
+
+      <section className="plugins-library" aria-labelledby="plugins-library-title">
+      <header className="plugins-library-heading">
+        <div>
+          <h2 id="plugins-library-title">Installed plugins</h2>
+          <p>Choose a connected plugin in chat with <code>/mcp</code>.</p>
+        </div>
+        <button type="button" className="mcp-button" disabled={loading} onClick={() => void refresh()}>
+          <RefreshCw size={15} aria-hidden="true" /> Refresh
+        </button>
+      </header>
+      {sortedServers.length > 0 && (
       <div className="integration-toolbar">
-        <IntegrationSearch label="Search servers" query={query} onChange={setQuery} resultLabel={loading ? undefined : `${visibleServers.length} found`} />
+        <IntegrationSearch label="Search installed plugins" query={query} onChange={setQuery} resultLabel={loading ? undefined : `${visibleServers.length} found`} />
         <label className="integration-filter">
           <span>Status</span>
           <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-            <option value="all">All servers</option>
+            <option value="all">All statuses</option>
             <option value="connected">Connected</option>
             <option value="disconnected">Disconnected</option>
             <option value="connecting">Connecting</option>
@@ -494,22 +514,27 @@ export function McpPage() {
           </select>
         </label>
       </div>
-      <details className="integration-help">
-        <summary>How server access works</summary>
-        <p>Agents can use a server after you select it with <code>/mcp</code> in chat. Importing saves the settings. Connecting a local server starts a process after you approve it.</p>
-      </details>
+      )}
+      {installMessage && <p className="plugins-install-status" role="status">{installMessage} Connect a plugin to see its tools.</p>}
 
       {pageError && !showImport && !editorTarget && <pre className="mcp-error" role="alert">{pageError}</pre>}
       {loading && <p className="mcp-status">Loading MCP servers…</p>}
       {Object.keys(busyMessages).length > 0 && <div className="mcp-operation-status" role="status" aria-live="polite"><LoaderCircle size={16} />{Object.values(busyMessages)[0]}</div>}
 
       {!loading && visibleServers.length === 0 && (
-        <IntegrationEmpty title={sortedServers.length ? 'No matching servers' : 'No servers configured'}>
-          {!sortedServers.length && <button type="button" className="mcp-button mcp-button--primary" onClick={openAdd}>Add a server</button>}
-        </IntegrationEmpty>
+        sortedServers.length ? (
+          <IntegrationEmpty title="No matching plugins">
+            <button type="button" className="mcp-button" onClick={() => { setQuery(''); setStatusFilter('all'); }}>Clear filters</button>
+          </IntegrationEmpty>
+        ) : (
+          <div className="plugins-empty">
+            <Plug size={19} aria-hidden="true" />
+            <p><strong>No plugins installed yet.</strong> Your connections will appear here after installation.</p>
+          </div>
+        )
       )}
 
-      <div className="mcp-grid">
+      {visibleServers.length > 0 && <div className="mcp-grid">
         {visibleServers.map((summary) => {
           const { config } = summary;
           const busy = busyIds.has(config.id);
@@ -556,7 +581,7 @@ export function McpPage() {
                     disabled={busy || summary.status === 'connecting'}
                     onClick={() => void handleTest(summary)}
                   >
-                    {busy ? 'Connecting?' : summary.status === 'error' ? 'Retry connection' : 'Connect'}
+                    {busy ? 'Connecting…' : summary.status === 'error' ? 'Retry connection' : 'Connect'}
                   </button>
                 ) : (
                   <button
@@ -645,67 +670,37 @@ export function McpPage() {
             </article>
           );
         })}
+      </div>}
+      </section>
+
+      <details className="plugins-compatibility">
+        <summary><ChevronDown size={15} aria-hidden="true" /> Which plugins work with Mocu?</summary>
+        <p>Mocu connects to plugins that provide an MCP server URL or a local MCP command. The ChatGPT app directory, OAuth sign-in, embedded app screens, and plugin skills or hooks are outside this installer.</p>
+        <p>Remote servers can use a bearer token or custom headers. Mocu asks before it starts a new local command.</p>
+      </details>
       </div>
 
-      {/* Import modal */}
       {showImport && (
-        <div className="mcp-modal-backdrop">
-          <div className="mcp-modal" role="dialog" aria-modal="true" aria-labelledby="mcp-import-title">
-            <h2 id="mcp-import-title">Import MCP servers</h2>
-            {pageError && <pre className="mcp-error" role="alert">{pageError}</pre>}
-            <div className="mcp-field">
-              <label htmlFor="mcp-import">mcpServers JSON</label>
-              <textarea
-                id="mcp-import"
-                autoFocus
-                value={importText}
-                onChange={(event) => setImportText(event.target.value)}
-                placeholder={`{\n  "mcpServers": {\n    "chrome-devtools": {\n      "command": "npx",\n      "args": ["-y", "chrome-devtools-mcp@latest"]\n    },\n    "remote-tools": {\n      "transport": "streamable-http",\n      "url": "https://example.com/mcp"\n    }\n  }\n}`}
-              />
-              <span className="mcp-field-hint">
-                Accepted transports: stdio, streamable-http, sse. Secret fields
-                (env/headers) are stored in the secrets store. Importing never
-                executes anything.
-              </span>
-            </div>
-
-            {importWarnings.length > 0 && (
-              <pre className="mcp-card-notes">{importWarnings.join('\n')}</pre>
-            )}
-
-            <div className="mcp-modal-actions">
-              <button
-                type="button"
-                className="mcp-button"
-                onClick={() => setShowImport(false)}
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                className="mcp-button mcp-button--primary"
-                disabled={!importText.trim()}
-                onClick={() => void withBusy('__import__', handleImport, 'Importing MCP servers…').catch(() => undefined)}
-              >
-                Import
-              </button>
-            </div>
-          </div>
-        </div>
+        <PluginImportDialog servers={servers} onClose={() => setShowImport(false)} onInstalled={(message) => {
+          setInstallMessage(message);
+          setShowImport(false);
+        }} />
       )}
 
-      {/* Add / edit modal */}
       {editorTarget && (
-        <div className="mcp-modal-backdrop">
-          <div className="mcp-modal" role="dialog" aria-modal="true" aria-labelledby="mcp-editor-title">
+        <PluginDialog titleId="mcp-editor-title" busy={busyIds.has('__form__')} onClose={() => {
+          setPageError(null);
+          setEditorTarget(null);
+        }}>
             <h2 id="mcp-editor-title">
-              {editorTarget.mode === 'add' ? 'Add MCP server' : `Edit ${editorTarget.serverId}`}
+              {editorTarget.mode === 'add' ? (form.transport === 'stdio' ? 'Add local command' : 'Add server URL') : `Edit ${form.name || editorTarget.serverId}`}
             </h2>
+            {editorTarget.mode === 'add' && <p className="plugins-dialog-intro">Save the connection, then connect it to discover its tools.</p>}
             {pageError && <pre className="mcp-error" role="alert">{pageError}</pre>}
 
             <div className="mcp-field-row">
               <div className="mcp-field">
-                <label htmlFor="mcp-id">Server ID</label>
+                <label htmlFor="mcp-id">Server ID (optional)</label>
                 <input
                   id="mcp-id"
                   value={form.id}
@@ -800,7 +795,7 @@ export function McpPage() {
                     onChange={(event) =>
                       setForm((current) => ({ ...current, args: event.target.value }))
                     }
-                    placeholder={'-y\nchrome-devtools-mcp@latest'}
+                    placeholder="Arguments from the plugin’s setup guide"
                   />
                 </div>
 
@@ -951,21 +946,21 @@ export function McpPage() {
               <button
                 type="button"
                 className="mcp-button"
-                onClick={() => setEditorTarget(null)}
+                disabled={busyIds.has('__form__')}
+                onClick={() => { setPageError(null); setEditorTarget(null); }}
               >
                 Cancel
               </button>
               <button
                 type="button"
                 className="mcp-button mcp-button--primary"
-                disabled={!form.id.trim()}
+                disabled={busyIds.has('__form__') || (!form.id.trim() && !form.name.trim())}
                 onClick={() => void withBusy('__form__', handleSaveForm, 'Saving MCP server…').catch(() => undefined)}
               >
-                Save
+                {busyIds.has('__form__') ? 'Saving…' : 'Save connection'}
               </button>
             </div>
-          </div>
-        </div>
+        </PluginDialog>
       )}
 
       {serverToDelete ? (

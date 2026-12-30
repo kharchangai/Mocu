@@ -1,13 +1,15 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "mocu",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Discover and run commands in the local Mocu desktop app.",
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "Mocu",
-        "shortDescription": "Connect to the Mocu app on this computer."
+        "shortDescription": "Connect to the Mocu app on this computer.",
+        "composerIcon": "./assets/mocu-avatar.png",
+        "logo": "./assets/mocu-avatar.png"
       }
     }
   }
