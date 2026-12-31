@@ -1,0 +1,168 @@
+{
+  "id": "com.mocu.codex-bridge",
+  "manifestVersion": 1,
+  "name": "Mocu Codex ACP",
+  "version": "2.0.0",
+  "runtime": "node",
+  "entry": "index.cjs",
+  "description": "Codex via ACP. Select an explicit sessionId. Use new_chat only on explicit request.",
+  "commands": [
+    {
+      "id": "list_chats",
+      "title": "list chats",
+      "description": "Find chats by query and offset",
+      "timeoutSeconds": 900,
+      "workflowInputs": [
+        "query",
+        "offset"
+      ]
+    },
+    {
+      "id": "ask",
+      "title": "ask",
+      "description": "Send prompt exactly as supplied with sessionId and unique requestId. For a legacy unlisted session include its original absolute cwd. No context wrapper. Use ask_interactive for chat approvals.",
+      "timeoutSeconds": 900,
+      "workflowInputs": [
+        "sessionId",
+        "requestId",
+        "prompt",
+        "cwd"
+      ],
+      "streaming": true
+    },
+    {
+      "id": "new_chat",
+      "title": "new chat",
+      "description": "Explicitly start a chat with absolute cwd, requestId and first prompt",
+      "timeoutSeconds": 900,
+      "workflowInputs": [
+        "cwd",
+        "requestId",
+        "prompt"
+      ],
+      "streaming": true
+    },
+    {
+      "id": "history",
+      "title": "history",
+      "description": "Read selected sessionId without prompting",
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "options",
+      "title": "options",
+      "description": "Inspect sessionId settings",
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "connection",
+      "title": "connection",
+      "description": "Check ACP capabilities and login",
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "progress",
+      "title": "progress",
+      "description": "Poll sessionId and requestId with optional event offset",
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "steer",
+      "title": "steer",
+      "description": "Send prompt to active sessionId and requestId",
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "cancel",
+      "title": "cancel",
+      "description": "Cancel active sessionId and requestId",
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "rename",
+      "title": "rename",
+      "description": "Set title for sessionId",
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "fork",
+      "title": "fork",
+      "description": "Branch from sessionId",
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "quota",
+      "title": "quota",
+      "description": "Read Codex quota if supported",
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "goal",
+      "title": "goal",
+      "description": "sessionId, action (set with objective, pause, resume, clear). Start or resume from app only.",
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "archive",
+      "title": "archive",
+      "description": "Archive explicit sessionId only on user request",
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "unarchive",
+      "title": "unarchive",
+      "description": "Restore explicit sessionId",
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "rewind",
+      "title": "rewind",
+      "description": "Rewind explicit sessionId to cursorId only on user request",
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "stop_task",
+      "title": "stop_task",
+      "description": "Stop asyncTaskId with active sessionId and requestId",
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "consent",
+      "title": "consent",
+      "description": "App only. Accept once or deny an active permission.",
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "project_options",
+      "title": "project options",
+      "description": "Get model choices for an absolute cwd.",
+      "timeoutSeconds": 900
+    },
+    {
+      "id": "ask_interactive",
+      "title": "ask interactive",
+      "description": "Chat only. Same as ask, with one-time approval prompts.",
+      "timeoutSeconds": 900,
+      "interactive": true,
+      "streaming": true
+    },
+    {
+      "id": "new_chat_interactive",
+      "title": "new chat interactive",
+      "description": "Chat only. Explicit first prompt, requestId and cwd with approval.",
+      "timeoutSeconds": 900,
+      "interactive": true,
+      "streaming": true
+    },
+    {
+      "id": "login",
+      "title": "ورود با ChatGPT",
+      "description": "App only. Authenticate in the browser with ACP.",
+      "timeoutSeconds": 300
+    }
+  ],
+  "app": {
+    "entry": "ui/app.html",
+    "title": "Codex ACP"
+  }
+}

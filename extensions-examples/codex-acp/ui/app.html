@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Codex ACP</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f8f8f5;color:#192e2a;font:14px/1.85 Tahoma,Arial,sans-serif}
+body,main,aside{height:100vh}body{display:grid;grid-template-columns:clamp(210px,28vw,330px) 1fr}
+aside{background:#e8ede7;padding:18px;overflow:auto}main{display:flex;flex-direction:column;min-width:0;padding:16px 5%}
+h1{font:600 23px Georgia;margin:0 auto 0 0}h2{font-size:16px;margin:0;overflow-wrap:anywhere}
+header,footer,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+button,input,textarea,select{font:inherit;color:inherit;border:1px solid #becac1;border-radius:7px;background:transparent;padding:5px 10px;max-width:100%}
+button{cursor:pointer}button:hover,button[aria-current=true]{background:#fff}button:disabled{opacity:.5;cursor:default}
+.primary{background:#175548;color:white;border:0;padding:6px 18px}.primary:hover{background:#216759}
+input,textarea{width:100%;background:#fff}textarea{resize:vertical;border:none;outline-offset:-2px}
+#sessions button{display:block;width:100%;text-align:right;border:none;padding:10px;margin:3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+small{display:block;color:#54675e;direction:ltr;text-align:right;font-size:12px;overflow:hidden;text-overflow:ellipsis}
+#log{flex:1;overflow:auto;min-height:110px;margin:14px 0;border-top:1px solid #d5dad6}
+article,pre{white-space:pre-wrap;overflow-wrap:anywhere;direction:auto;max-width:78ch;margin:15px auto}
+article{padding:10px 0;line-height:2}article.user{background:#e5eee7;padding:10px 16px;border-radius:12px}
+pre{font:13px/1.65 Consolas,monospace;direction:ltr}form{background:white;border:1px solid #c6d0c8;border-radius:12px;padding:8px}
+#notice{color:#8e441f}details{max-height:34vh;overflow:auto}summary{cursor:pointer}footer{justify-content:space-between}
+#file{max-width:210px;border:none;font-size:12px}#approval{background:#fff4d2;padding:10px;white-space:pre-wrap}
+@media(max-width:620px){body{display:block}aside{height:28vh}main{height:72vh;padding:8px}aside{padding:8px}}
+</style>
+<aside>
+<header><h1 dir="ltr">Codex ACP</h1><button id="fresh">چت تازه</button></header>
+<p><input id="query" placeholder="عنوان، پوشه یا شناسه" aria-label="جست‌وجو"></p>
+<div class="row"><button id="search">جست‌وجو</button><button id="account">اتصال و سهمیه</button></div>
+<div id="sessions"></div><button hidden id="more">بیشتر</button>
+</aside>
+<main>
+<header><h2 id="heading">یک گفتگو انتخاب کنید</h2><button id="reload">تاریخچه</button><button id="options">مدل و تنظیمات</button></header>
+<details id="target"><summary>شناسه و پوشهٔ پروژه</summary>
+<input id="sid" dir="ltr" placeholder="sessionId" aria-label="شناسه جلسه">
+<input id="cwd" dir="ltr" placeholder="C:\project" aria-label="مسیر پروژه">
+<label id="temporary" hidden><input style="width:auto" id="temp" type="checkbox"> چت موقت، فقط برای یک پیام</label>
+<div class="row"><button id="open">باز کردن</button><button id="branch">انشعاب</button><button id="rename">تغییر نام</button></div>
+<details><summary>مدیریت گفتگو و کارها</summary>
+<div class="row"><button id="archive">بایگانی</button><button id="restore">بازگرداندن شناسهٔ بالا</button></div>
+<input id="cursor" dir="ltr" placeholder="cursorId" aria-label="نقطهٔ بازگشت">
+<button id="rewind">بازگشت به نقطهٔ انتخابی</button>
+<input id="objective" placeholder="هدف جلسه">
+<div class="row"><button id="setGoal">ثبت هدف</button><button id="pauseGoal">مکث</button><button id="resumeGoal">ادامهٔ هدف</button><button id="clearGoal">پاک کردن هدف</button></div>
+<input id="task" dir="ltr" placeholder="asyncTaskId"><button id="stopTask">توقف کار پس‌زمینه</button>
+</details>
+</details>
+<div id="settings" class="row"></div>
+<button id="login" hidden>ورود با ChatGPT در مرورگر</button>
+<div id="notice" role="status"></div>
+<div id="log" aria-live="polite"></div>
+<div id="approval" hidden><div id="action"></div><button id="deny">رد</button> <button id="accept">فقط این بار</button></div>
+<form id="compose">
+<textarea rows="3" dir="auto" id="prompt" placeholder="پیام به Codex" aria-label="پیام"></textarea>
+<footer><input type="file" id="file" multiple accept="image/png,image/jpeg,image/webp,.txt,.md,.json,.csv,.ts,.js,.py,.rs">
+<div class="row"><button type="button" hidden id="cancel">لغو اجرا</button><button class="primary" id="send" disabled>ارسال</button></div></footer>
+</form>
+<script>
+const $ = id=>document.getElementById(id)
+const pending = new Map()
+window.addEventListener('message',e=>{
+  if(e.source!==parent || e.data?.type!=='mocu:response') return
+  const task=pending.get(e.data.requestId)
+  if(!task)return
+  pending.delete(e.data.requestId)
+  const result=e.data.result
+  const error=e.data.error || result?.error
+  if(error) task.reject(Error((result?.status ? result.status+' · ':'')+error))
+  else task.resolve(result)
+})
+function call(command,input={}) {
+  const requestId=crypto.randomUUID()
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{pending.delete(requestId);reject(Error('مهلت تمام شد. پیش از تلاش دوباره تاریخچه را بررسی کنید.'))},905000)
+    pending.set(requestId,{resolve:r=>{clearTimeout(timer);resolve(r)},reject:e=>{clearTimeout(timer);reject(e)}})
+    parent.postMessage({type:'mocu:request',requestId,method:'extension.execute',params:{command,input}},'*')
+  })
+}
+function show(error){$('notice').textContent=error.message}
+function bind(id,fn){$(id).onclick=()=>Promise.resolve().then(fn).catch(show)}
+function append(tag,text,style=''){
+  const node=document.createElement(tag)
+  node.dir='auto'
+  node.className=style
+  node.textContent=text
+  $('log').append(node)
+  $('log').scrollTop=$('log').scrollHeight
+  return node
+}
+let next,turn,permission,selected,revision=0
+function destination(){return {sessionId:$('sid').value.trim(),cwd:$('cwd').value.trim()}}
+async function search(offset=0){
+  const found=await call('list_chats',{query:$('query').value,offset})
+  if(!offset)$('sessions').replaceChildren()
+  if(!found.chats.length)$('notice').textContent='گفتگویی پیدا نشد. شناسهٔ کامل جلسه را امتحان کنید.'
+  next=found.nextOffset
+  $('more').hidden=next==null
+  for(const chat of found.chats){
+    const button=document.createElement('button')
+    button.textContent=chat.title || chat.sessionId
+    const project=document.createElement('small')
+    project.textContent=chat.cwd
+    button.append(project)
+    button.onclick=()=>select(chat).catch(show)
+    $('sessions').append(button)
+  }
+}
+async function select(chat){
+  if(turn)throw Error('ابتدا اجرای جاری را پایان دهید.')
+  selected=chat
+  const index=++revision
+  $('sid').value=chat.sessionId || ''
+  $('cwd').value=chat.cwd || ''
+  $('heading').textContent=chat.title || chat.sessionId || 'چت تازه'
+  $('target').open=!chat.sessionId || !chat.cwd
+  $('temporary').hidden=Boolean(chat.sessionId)
+  $('temp').checked=false
+  $('send').disabled=Boolean(chat.sessionId)
+  $('settings').replaceChildren()
+  $('log').replaceChildren()
+  $('file').value=''
+  $('cursor').value=$('objective').value=$('task').value=''
+  $('prompt').value=''
+  $('notice').textContent=chat.requiresProject?'برای ادامهٔ جلسه، پوشهٔ اصلی را وارد و «باز کردن» را انتخاب کنید.':''
+  if(!chat.sessionId)return
+  const history=await call('history',destination())
+  if(index!==revision)return
+  $('send').disabled=false
+  let last,node
+  for(const u of history.updates){
+    if(u._meta?.jetbrains?.air?.cursorId)append('small',u._meta.jetbrains.air.cursorId)
+    if(!['user_message_chunk','agent_message_chunk'].includes(u.sessionUpdate) || u.content.type!=='text')continue
+    if(last!==u.sessionUpdate)node=append('article','',u.sessionUpdate==='user_message_chunk'?'user':'')
+    last=u.sessionUpdate
+    node.textContent+=u.content.text
+  }
+  $('log').scrollTop=$('log').scrollHeight
+}
+bind('fresh',()=>select({}))
+bind('search',()=>search())
+$('query').onkeydown=e=>{if(e.key==='Enter')search().catch(show)}
+bind('more',()=>search(next))
+bind('open',()=>{if(!destination().sessionId)throw Error('شناسه را وارد کنید.');return select(destination())})
+bind('reload',()=>{if(!destination().sessionId)throw Error('شناسهٔ جلسه لازم است.');return select(destination())})
+bind('account',async()=>{
+  const info=await call('connection')
+  $('login').hidden=info.authenticated || !info.authMethods?.some(m=>m.id==='chatgpt')
+  $('notice').textContent=(info.authenticated?'متصل · ':'ورود لازم است · ')+info.agentInfo.name+' · '+info.agentInfo.version+' · ACP '+info.protocolVersion
+  append('pre',JSON.stringify({capabilities:info.agentCapabilities,extensions:info._meta,quota:await call('quota')},null,2))
+})
+bind('login',async()=>{
+  await call('login')
+  $('login').hidden=true
+  $('notice').textContent='ورود انجام شد'
+})
+function explicit(){
+  const target=destination()
+  if(turn || !target.sessionId || target.sessionId!==selected?.sessionId)throw Error('ابتدا جلسه را باز کنید و منتظر پایان اجرا بمانید.')
+  return target
+}
+bind('archive',async()=>{
+  const target=explicit()
+  if(!confirm('این گفتگو بایگانی شود؟ '+target.sessionId))return
+  await call('archive',target)
+  $('send').disabled=true
+  $('notice').textContent='بایگانی شد. برای بازیابی، شناسه را نگه دارید.'
+  await search()
+})
+bind('restore',async()=>{
+  if(turn || !destination().sessionId)throw Error('شناسهٔ جلسه لازم است.')
+  await call('unarchive',destination())
+  await select(destination())
+})
+bind('rewind',async()=>{
+  const target=explicit()
+  const cursorId=$('cursor').value.trim()
+  if(!cursorId)throw Error('شناسهٔ نقطهٔ بازگشت لازم است.')
+  if(!confirm('پیام‌های بعد از این نقطه کنار گذاشته شوند؟ '+cursorId))return
+  await call('rewind',{...target,cursorId})
+  await select(target)
+})
+for(const action of ['set','pause','resume','clear']){
+  bind(action+'Goal',async()=>{
+    await call('goal',{...explicit(),action,objective:$('objective').value})
+    $('notice').textContent='هدف · '+action
+  })
+}
+bind('stopTask',async()=>{
+  if(!turn || !$('task').value.trim())throw Error('شناسهٔ کار فعال لازم است.')
+  await call('stop_task',{...turn,asyncTaskId:$('task').value.trim()})
+})
+bind('branch',async()=>{
+  const r=await call('fork',explicit())
+  if(r.sessionId)await select({...destination(),sessionId:r.sessionId})
+})
+bind('rename',async()=>{
+  const title=$('query').value.trim()
+  if(!title)throw Error('نام تازه را در کادر جست‌وجو بنویسید.')
+  await call('rename',{...explicit(),title})
+  $('heading').textContent=title
+})
+bind('options',async()=>{
+  const session=await call(destination().sessionId?'options':'project_options',destination())
+  $('settings').replaceChildren()
+  for(const o of session.configOptions??[]){
+    if(!['mode','model','reasoning_effort','fast-mode','collaboration_mode'].includes(o.id))continue
+    const label=document.createElement('label')
+    label.textContent=o.name+' '
+    const field=document.createElement('select')
+    field.name=o.id
+    field.add(new Option(String(o.currentValue),''))
+    for(const entry of o.options??[]){
+      for(const item of entry.options??[entry])if(item.value!==undefined && (o.id!=='mode' || ['read-only','workspace-write'].includes(item.value)))field.add(new Option(item.name,item.value))
+    }
+    label.append(field)
+    $('settings').append(label)
+  }
+})
+async function decide(allow){
+  await call('consent',{...turn,id:permission.id,allow})
+  $('approval').hidden=true
+}
+bind('deny',()=>decide(false))
+bind('accept',()=>decide(true))
+bind('cancel',()=>call('cancel',turn))
+async function poll(current,node){
+  let offset=0
+  while(turn===current){
+    await new Promise(done=>setTimeout(done,650))
+    if(turn!==current)return
+    try{
+      const data=await call('progress',{...current,offset})
+      if(turn!==current)return
+      if(!current.sessionId && data.sessionId)current.sessionId=data.sessionId
+      permission=data.permission
+      $('approval').hidden=!permission
+      if(permission)$('action').textContent=[permission.title,...(permission.locations??[]).map(l=>l.path)].join('\n')
+      for(const event of data.events){
+        offset++
+        if(event.image && /^image\/(png|jpeg|webp)$/.test(event.image.mimeType)){
+          const img=document.createElement('img')
+          img.style.maxWidth='100%'
+          img.src='data:'+event.image.mimeType+';base64,'+event.image.data
+          $('log').append(img)
+        }else if(event.text)node.textContent+=event.text
+        else if(event.title || event.entries || event.diffs?.length || event.output?.length || event.usage || event.commands || event.asyncTaskId || event.subagent)append('pre',JSON.stringify(event,null,2))
+      }
+      $('log').scrollTop=$('log').scrollHeight
+    }catch(error){if(turn===current && !error.message.includes('No matching turn'))show(error)}
+  }
+}
+$('compose').onsubmit=async e=>{
+  e.preventDefault()
+  const prompt=$('prompt').value
+  if(!prompt.trim())return
+  if(turn){
+    try{await call('steer',{...turn,prompt});$('prompt').value=''}catch(error){show(error)}
+    return
+  }
+  const current={...destination(),requestId:crypto.randomUUID()}
+  if(!current.sessionId)delete current.sessionId
+  if(!current.sessionId && !current.cwd)return show(Error('مسیر کامل پوشهٔ پروژه را وارد کنید.'))
+  if(!selected || (current.sessionId || '')!== (selected.sessionId || '') || (current.sessionId && current.cwd!==(selected.cwd || '')))return show(Error('ابتدا مقصد را باز کنید.'))
+  turn=current
+  $('send').disabled=true
+  $('temp').disabled=true
+  $('sid').disabled=$('cwd').disabled=true
+  $('notice').textContent='در حال اتصال…'
+  try{
+    const images=[],resources=[]
+    for(const file of $('file').files){
+      if(file.size>5000000)throw Error('حد مجاز هر فایل ۵ مگابایت است.')
+      if(file.type.startsWith('image/')){
+        const reader=new FileReader()
+        const data=await new Promise((resolve,reject)=>{
+          reader.onload=()=>resolve(reader.result.split(',')[1])
+          reader.onerror=()=>reject(reader.error)
+          reader.readAsDataURL(file)
+        })
+        images.push({data,mimeType:file.type})
+      }else resources.push({uri:'mocu://attachment/'+encodeURIComponent(file.name),text:await file.text()})
+    }
+    const settings=Object.fromEntries([...document.querySelectorAll('select')].filter(o=>o.value).map(o=>[o.name,o.value]))
+    if(settings.mode==='workspace-write' && !confirm('اجازهٔ نوشتن در پوشهٔ پروژه برای این جلسه انتخاب شود؟'))return
+    append('article',prompt,'user')
+    const node=append('article','')
+    $('prompt').value=''
+    $('file').value=''
+    {
+      $('send').textContent='هدایت'
+      $('send').disabled=false
+      $('cancel').hidden=false
+      poll(current,node)
+    }
+    const result=await call(current.sessionId?'ask':'new_chat',{...current,prompt,images,resources,settings,ephemeral:$('temp').checked})
+    turn=null
+    node.textContent=result.answer || result.status
+    $('notice').textContent=result.status+(result.usage?.totalTokens?' · '+result.usage.totalTokens+' توکن':'')
+    if($('temp').checked){
+      $('notice').textContent='پایان گفتگوی موقت'
+      selected=null
+    }else if(result.sessionId){
+      selected={sessionId:result.sessionId,cwd:current.cwd}
+      $('temporary').hidden=true
+      $('sid').value=result.sessionId
+      $('target').open=false
+      $('heading').textContent=selected.title || result.sessionId
+    }
+  }catch(error){show(error);if(!$('prompt').value)$('prompt').value=prompt}
+  finally{
+    turn=null
+    $('cancel').hidden=$('approval').hidden=true
+    $('temp').disabled=false
+    $('sid').disabled=$('cwd').disabled=false
+    $('send').disabled=!selected
+    $('send').textContent='ارسال'
+  }
+}
+search().catch(show)
+</script>
+</html>

@@ -2,6 +2,10 @@
 
 Mocu is a Tauri 2 desktop application. React, TypeScript and Vite provide the interface under `src/`. The Rust host under `src-tauri/` provides desktop commands, resource installation, extension process hosting and MCP stdio hosting.
 
+## Codex ACP
+
+The [Codex extension](extensions-examples/codex-acp/index.cjs) owns Codex communication. The existing extension ID and command names keep saved workflows connected. Its [Apps page](extensions-examples/codex-acp/ui/app.html) uses the host's extension.execute contract. Agents, Build, triggers and schedules dispatch through the existing extension host. The [P75 entry](extensions-examples/codex-acp/p75.cjs) imports the same installed client and reads its locally provisioned target. Only the ACP adapter owns the Codex backend. History and live turn output are separate. Unattended permission requests fail closed.
+
 ## Startup
 
 Settings exposes the existing Expensive API tier as the default agent model. Build, Triggers and saved agents without an explicit model resolve this tier through [the model router](src/services/ai/llm.ts) in API mode. The Settings picker queries the configured API gateway independently of the active ChatGPT account catalog.
